@@ -14,6 +14,7 @@
 #include <string>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <cstdint>
 #include <mutex>
@@ -134,8 +135,10 @@ struct PerfFrame {
 	std::uint32_t primitives;
 	std::uint32_t mesh_queue;
 	std::uint32_t server_steps;
+	std::uint32_t server_active;
 };
-static_assert(sizeof(PerfFrame) == 28, "perf ring records contain 7 words");
+static_assert(sizeof(PerfFrame) == 32, "perf ring records contain 8 words");
+static_assert(offsetof(PerfFrame, server_active) == 28, "server_active is word 8");
 
 struct PerfRing {
 	std::uint32_t version;
@@ -428,7 +431,7 @@ void emscripten_wait_for_persistence()
 
 void emscripten_record_frame(float draw_ms, float swap_ms,
 		std::uint32_t drawcalls, std::uint32_t primitives,
-		std::uint32_t mesh_queue)
+		std::uint32_t mesh_queue, bool server_active)
 {
 	const double now = emscripten_get_now();
 	const double last = perf_last_frame_ms;
@@ -445,6 +448,7 @@ void emscripten_record_frame(float draw_ms, float swap_ms,
 	f.primitives = primitives;
 	f.mesh_queue = mesh_queue;
 	f.server_steps = g_server_step_count.load(std::memory_order_relaxed);
+	f.server_active = server_active ? 1 : 0;
 	perf_ring.written.store(n + 1, std::memory_order_release);
 }
 

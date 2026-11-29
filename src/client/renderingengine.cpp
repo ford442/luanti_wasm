@@ -54,15 +54,11 @@ void FpsControl::limit(IrrlichtDevice *device, f32 *dtime)
 	}
 #endif
 
-#ifdef __EMSCRIPTEN__
-	const float focused_fps_limit = g_settings->getFloat("fps_max");
-	porting::emscripten_publish_fps_limit(std::max(focused_fps_limit, 1.0f));
-	const float fps_limit = device->isWindowFocused()
-			? focused_fps_limit : g_settings->getFloat("fps_max_unfocused");
-#else
 	const float fps_limit = device->isWindowFocused()
 			? g_settings->getFloat("fps_max")
 			: g_settings->getFloat("fps_max_unfocused");
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_publish_fps_limit(std::max(fps_limit, 1.0f));
 #endif
 	const u64 frametime_min = 1000000.0f / std::max(fps_limit, 1.0f);
 

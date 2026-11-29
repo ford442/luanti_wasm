@@ -3816,7 +3816,7 @@ void Game::drawScene(ProfilerGraph *graph, RunStats *stats)
 		const video::SFrameStats &fs = this->driver->getFrameStats();
 		porting::emscripten_record_frame(stats->drawtime / 1000.0f,
 			swap_us / 1000.0f, fs.Drawcalls, fs.PrimitivesDrawn,
-			static_cast<u32>(client->getQueuedMeshCount()));
+			static_cast<u32>(client->getQueuedMeshCount()), server != nullptr);
 	}
 #endif
 

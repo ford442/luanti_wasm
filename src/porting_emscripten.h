@@ -121,7 +121,7 @@ void emscripten_wait_for_persistence();
 // (endScene/SwapWindow) alone.
 void emscripten_record_frame(float draw_ms, float swap_ms,
 		std::uint32_t drawcalls, std::uint32_t primitives,
-		std::uint32_t mesh_queue);
+		std::uint32_t mesh_queue, bool server_active);
 
 #else
 
@@ -214,7 +214,7 @@ inline void emscripten_wait_for_persistence()
 }
 
 inline void emscripten_record_frame(float, float, std::uint32_t, std::uint32_t,
-		std::uint32_t)
+		std::uint32_t, bool)
 {
 }
 

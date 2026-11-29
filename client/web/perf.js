@@ -48,7 +48,7 @@
 			return null;
 		var u32 = new Uint32Array(heap.buffer);
 		var word = base >>> 2;
-		if (u32[word] !== RING_VERSION || u32[word + 2] !== 7)
+		if (u32[word] !== RING_VERSION || u32[word + 2] !== 8)
 			return null;
 		return {
 			u32: u32,
@@ -77,7 +77,8 @@
 				"drawcalls": r.u32[at + 3],
 				"primitives": r.u32[at + 4],
 				"meshQueue": r.u32[at + 5],
-				"serverSteps": r.u32[at + 6]
+				"serverSteps": r.u32[at + 6],
+				"serverActive": r.u32[at + 7]
 			});
 		}
 		return {"first": first, "next": r.written, "frames": out};
@@ -122,9 +123,16 @@
 		for (var i = 0; i < frames.length; i++)
 			total += frames[i]["frameMs"];
 		var mesh = column("meshQueue");
-		var serverTime = total - (frames.length ? frames[0]["frameMs"] : 0);
-		var serverSteps = frames.length > 1 ?
-			(frames[frames.length - 1]["serverSteps"] - frames[0]["serverSteps"]) >>> 0 : 0;
+		var serverStart = frames.length;
+		var serverTime = 0;
+		while (serverStart > 0 && frames[serverStart - 1]["serverActive"]) {
+			serverStart--;
+			serverTime += frames[serverStart]["frameMs"];
+		}
+		if (serverStart < frames.length)
+			serverTime -= frames[serverStart]["frameMs"];
+		var serverSteps = serverStart < frames.length ?
+			(frames[frames.length - 1]["serverSteps"] - frames[serverStart]["serverSteps"]) >>> 0 : 0;
 		return {
 			"frames": frames.length,
 			"seconds": Math.round(total) / 1000,
@@ -135,7 +143,7 @@
 			"busyDrawMs": distribution(frames.map(function(f) {
 				return Math.max(0, f["drawMs"] - f["swapMs"]);
 			})),
-			"serverStepHz": serverTime > 0 && frames[frames.length - 1]["serverSteps"] ?
+			"serverStepHz": serverTime > 0 ?
 				Math.round(serverSteps / serverTime * 1e5) / 100 : null,
 			"drawcalls": distribution(column("drawcalls")),
 			"primitives": distribution(column("primitives")),
@@ -164,12 +172,14 @@
 			if (typeof opts["since"] === "number")
 				return summarize(read(r, opts["since"]).frames);
 			var seconds = typeof opts["seconds"] === "number" ? opts["seconds"] : 5;
-			var all = read(r, 0).frames;
 			var budget = seconds * 1000;
-			var start = all.length;
-			while (start > 0 && budget > 0)
-				budget -= all[--start]["frameMs"];
-			return summarize(all.slice(start));
+			var start = r.written;
+			var first = Math.max(r.written - r.capacity + 1, 0);
+			while (start > first && budget > 0) {
+				start--;
+				budget -= r.f32[r.frames + (start % r.capacity) * r.stride];
+			}
+			return summarize(read(r, start).frames);
 		}
 	};
 
@@ -217,14 +227,16 @@
 			return;
 		setScale(requested);
 		var scale = getScale();
-		var summary = perf.summary();
 		var element = overlay();
 		if (element) {
 			element.hidden = !visible;
-			element.textContent = "FPS " + summary["fps"].toFixed(2) +
-				"  ·  Scale " + scale +
-				"  ·  Server " + (summary["serverStepHz"] === null ? "—" :
-					summary["serverStepHz"].toFixed(2) + " steps/s");
+			if (visible) {
+				var summary = perf.summary();
+				element.textContent = "FPS " + summary["fps"].toFixed(2) +
+					"  ·  Scale " + scale +
+					"  ·  Server " + (summary["serverStepHz"] === null ? "—" :
+						summary["serverStepHz"].toFixed(2) + " steps/s");
+			}
 		}
 
 		var cursor = perf.cursor();
