@@ -707,6 +707,10 @@ void Server::AsyncRunStep(float dtime, bool initial_step)
 	if ((dtime == 0.0f) && !initial_step)
 		return;
 
+#ifdef __EMSCRIPTEN__
+	if (!initial_step)
+		porting::emscripten_server_step_record();
+#endif
 	ScopeProfiler sp(g_profiler, "Server::AsyncRunStep()", SPT_AVG);
 
 	/*

@@ -448,6 +448,10 @@ interface LuantiModule {
 		samples(since?: number): { first: number; next: number; frames: Array<Record<string, number>> };
 		summary(opts?: { seconds?: number; since?: number }): Record<string, any>;
 	};
+	luantiPerfToggle?: () => void;
+	_luanti_set_render_scale?: (scale: number) => void;
+	_luanti_get_render_scale?: () => number;
+	_luanti_get_fps_limit?: () => number;
 	/** webgl_compat.js: copies made for resizable-heap views (this thread only). */
 	luantiWebGLCompat?: { stats(): Record<string, number> };
 	/** present.js: shows a frame posted by the engine worker (offscreen mode). */

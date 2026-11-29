@@ -26,6 +26,13 @@ void emscripten_service_browser_frame();
 // Frame clock (application worker; the page reads it through the exports in
 // porting_emscripten.cpp). FpsControl::limit() reports every measured frame.
 void emscripten_frame_clock_record(float dtime);
+// Render scale is requested by the page and applied by the application worker.
+int emscripten_requested_render_scale();
+int emscripten_pipeline_render_scale();
+void emscripten_set_pipeline_render_scale(int scale);
+void emscripten_publish_render_scale(int scale);
+void emscripten_publish_fps_limit(float fps);
+void emscripten_server_step_record();
 // True while the embedder asked for the frame loop to stand still
 // (Module.luantiLauncher.setPaused). FpsControl::limit() then blocks.
 bool emscripten_engine_paused();
@@ -114,7 +121,7 @@ void emscripten_wait_for_persistence();
 // (endScene/SwapWindow) alone.
 void emscripten_record_frame(float draw_ms, float swap_ms,
 		std::uint32_t drawcalls, std::uint32_t primitives,
-		std::uint32_t mesh_queue);
+		std::uint32_t mesh_queue, bool server_active);
 
 #else
 
@@ -207,7 +214,7 @@ inline void emscripten_wait_for_persistence()
 }
 
 inline void emscripten_record_frame(float, float, std::uint32_t, std::uint32_t,
-		std::uint32_t)
+		std::uint32_t, bool)
 {
 }
 

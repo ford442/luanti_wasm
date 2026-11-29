@@ -14,6 +14,7 @@
 #include <string>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <cstdint>
 #include <mutex>
@@ -38,6 +39,11 @@ std::uint64_t last_ordinary_start_ms = 0;
 std::atomic<int> g_engine_paused{0};
 std::atomic<std::uint64_t> g_frame_clock_count{0};
 std::atomic<float> g_frame_clock_last_dtime{0.0f};
+std::atomic<int> g_requested_render_scale{1};
+std::atomic<int> g_applied_render_scale{1};
+std::atomic<float> g_fps_limit{60.0f};
+std::atomic<std::uint32_t> g_server_step_count{0};
+int pipeline_render_scale = 1; // application worker only
 
 const char *reason_name(porting::EmscriptenPersistenceReason reason)
 {
@@ -118,7 +124,7 @@ std::string video_texture_name;
 // browser main thread load `written` with Atomics.load and copy what they
 // need; at one record per frame the ring holds a little over two minutes at
 // 60 fps, far longer than any reader needs between reads.
-constexpr std::uint32_t PERF_RING_VERSION = 1;
+constexpr std::uint32_t PERF_RING_VERSION = 2;
 constexpr std::uint32_t PERF_RING_CAPACITY = 8192;
 
 struct PerfFrame {
@@ -128,8 +134,11 @@ struct PerfFrame {
 	std::uint32_t drawcalls;
 	std::uint32_t primitives;
 	std::uint32_t mesh_queue;
+	std::uint32_t server_steps;
+	std::uint32_t server_active;
 };
-static_assert(sizeof(PerfFrame) == 24, "perf.js reads 6 words per frame");
+static_assert(sizeof(PerfFrame) == 32, "perf ring records contain 8 words");
+static_assert(offsetof(PerfFrame, server_active) == 28, "server_active is word 8");
 
 struct PerfRing {
 	std::uint32_t version;
@@ -147,6 +156,27 @@ double perf_last_frame_ms = 0.0; // application worker only
 } // namespace
 
 extern "C" {
+
+EMSCRIPTEN_KEEPALIVE void luanti_set_render_scale(int scale)
+{
+	if (scale == 1 || scale == 2 || scale == 4)
+		g_requested_render_scale.store(scale, std::memory_order_release);
+}
+
+EMSCRIPTEN_KEEPALIVE int luanti_get_render_scale()
+{
+	return g_applied_render_scale.load(std::memory_order_acquire);
+}
+
+EMSCRIPTEN_KEEPALIVE std::uint32_t luanti_server_step_count()
+{
+	return g_server_step_count.load(std::memory_order_relaxed);
+}
+
+EMSCRIPTEN_KEEPALIVE double luanti_get_fps_limit()
+{
+	return g_fps_limit.load(std::memory_order_relaxed);
+}
 
 // Address of the frame statistics ring, for client/web/perf.js. The ring is a
 // static in shared memory, so the address is the same on every thread.
@@ -238,6 +268,36 @@ EMSCRIPTEN_KEEPALIVE void luanti_persistence_sync_failed(double generation)
 } // extern "C"
 
 namespace porting {
+
+int emscripten_requested_render_scale()
+{
+	return g_requested_render_scale.load(std::memory_order_acquire);
+}
+
+int emscripten_pipeline_render_scale()
+{
+	return pipeline_render_scale;
+}
+
+void emscripten_set_pipeline_render_scale(int scale)
+{
+	pipeline_render_scale = scale;
+}
+
+void emscripten_publish_render_scale(int scale)
+{
+	g_applied_render_scale.store(scale, std::memory_order_release);
+}
+
+void emscripten_publish_fps_limit(float fps)
+{
+	g_fps_limit.store(fps, std::memory_order_relaxed);
+}
+
+void emscripten_server_step_record()
+{
+	g_server_step_count.fetch_add(1, std::memory_order_relaxed);
+}
 
 void emscripten_validate_main_loop()
 {
@@ -371,7 +431,7 @@ void emscripten_wait_for_persistence()
 
 void emscripten_record_frame(float draw_ms, float swap_ms,
 		std::uint32_t drawcalls, std::uint32_t primitives,
-		std::uint32_t mesh_queue)
+		std::uint32_t mesh_queue, bool server_active)
 {
 	const double now = emscripten_get_now();
 	const double last = perf_last_frame_ms;
@@ -387,6 +447,8 @@ void emscripten_record_frame(float draw_ms, float swap_ms,
 	f.drawcalls = drawcalls;
 	f.primitives = primitives;
 	f.mesh_queue = mesh_queue;
+	f.server_steps = g_server_step_count.load(std::memory_order_relaxed);
+	f.server_active = server_active ? 1 : 0;
 	perf_ring.written.store(n + 1, std::memory_order_release);
 }
 

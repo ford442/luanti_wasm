@@ -20,26 +20,28 @@ struct CreatePipelineResult
 	std::unique_ptr<RenderPipeline> pipeline;
 };
 
-void createPipeline(const std::string &stereo_mode, IrrlichtDevice *device, Client *client, Hud *hud, CreatePipelineResult &result);
+static void populatePipeline(const std::string &stereo_mode, Client *client,
+		bool shadows, CreatePipelineResult &result);
 
 RenderingCore *createRenderingCore(const std::string &stereo_mode, IrrlichtDevice *device,
 		Client *client, Hud *hud)
 {
 	CreatePipelineResult created_pipeline;
-	createPipeline(stereo_mode, device, client, hud, created_pipeline);
+	created_pipeline.shadow_renderer = createShadowRenderer(device, client);
+	populatePipeline(stereo_mode, client, !!created_pipeline.shadow_renderer, created_pipeline);
 	return new RenderingCore(device, client, hud,
 			std::move(created_pipeline.shadow_renderer),
 			std::move(created_pipeline.pipeline),
 			created_pipeline.virtual_size_scale);
 }
 
-void createPipeline(const std::string &stereo_mode, IrrlichtDevice *device, Client *client, Hud *hud, CreatePipelineResult &result)
+static void populatePipeline(const std::string &stereo_mode, Client *client,
+		bool shadows, CreatePipelineResult &result)
 {
-	result.shadow_renderer = createShadowRenderer(device, client);
 	result.virtual_size_scale = v2f(1.0f);
 	result.pipeline = std::make_unique<RenderPipeline>();
 
-	if (result.shadow_renderer)
+	if (shadows)
 		result.pipeline->addStep<RenderShadowMapStep>();
 
 	if (stereo_mode == "none") {
@@ -67,3 +69,13 @@ void createPipeline(const std::string &stereo_mode, IrrlichtDevice *device, Clie
 	errorstream << "Invalid rendering mode: " << stereo_mode << std::endl;
 	populatePlainPipeline(result.pipeline.get(), client);
 }
+
+#ifdef __EMSCRIPTEN__
+void RenderingCore::rebuildPipeline(const std::string &stereo_mode)
+{
+	CreatePipelineResult replacement;
+	populatePipeline(stereo_mode, client, !!shadow_renderer, replacement);
+	pipeline = std::move(replacement.pipeline);
+	virtual_size_scale = replacement.virtual_size_scale;
+}
+#endif

@@ -301,6 +301,26 @@ Module.luantiPerf.summary({seconds: 10})   // last 10 s: fps, frameMs.p95, ...
 const c = Module.luantiPerf.cursor(); /* ... */ Module.luantiPerf.summary({since: c})
 ```
 
+The browser automatically adjusts world `undersampling` between 1, 2 and 4
+using frame times. The canvas, HUD and pointer coordinates remain in CSS
+pixels; only the 3D world is rendered at reduced resolution. Use `?scale=1`,
+`?scale=2` or `?scale=4` to pin the scale, for example when comparing
+benchmarks. `?perf=1` shows the page overlay; the engine's debug HUD key also
+toggles it. The overlay uses the default five-second `summary()` window; server
+step rate is available for the internal server, not a remote server.
+
+The first-playable gate can exercise both pinned and adaptive scaling:
+
+```bash
+python3 util/wasm/test_first_playable.py --scale 1
+python3 util/wasm/test_first_playable.py --scale 2
+python3 util/wasm/test_first_playable.py --force-slow-scale
+```
+
+Repeat with `--render proxy` and `--render offscreen` to cover both modes.
+The forced-slow run substitutes slow controller statistics; it still renders
+and digs through the real engine.
+
 Baselines are recorded in `wasm_porting.md` ("Frame-time baseline").
 
 ## Startup, heap and size
