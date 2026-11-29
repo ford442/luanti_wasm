@@ -6,6 +6,9 @@
 #include "plain.h"
 #include "secondstage.h"
 #include "settings.h"
+#ifdef __EMSCRIPTEN__
+#include "porting_emscripten.h"
+#endif
 #include "client/camera.h"
 #include "client/client.h"
 #include "client/clientmap.h"
@@ -106,7 +109,12 @@ std::unique_ptr<RenderStep> create3DStage(Client *client, v2f scale)
 
 static v2f getDownscaleFactor()
 {
+#ifdef __EMSCRIPTEN__
+	// Keep the adaptive override out of Settings so a config write cannot save it.
+	u16 undersampling = porting::emscripten_pipeline_render_scale();
+#else
 	u16 undersampling = MYMAX(g_settings->getU16("undersampling"), 1);
+#endif
 	return v2f(1.0f / undersampling);
 }
 

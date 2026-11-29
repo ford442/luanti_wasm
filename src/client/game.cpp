@@ -1894,6 +1894,11 @@ void Game::toggleFog()
 
 void Game::toggleDebug()
 {
+#ifdef __EMSCRIPTEN__
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (Module['luantiPerfToggle']) Module['luantiPerfToggle']();
+	});
+#endif
 	LocalPlayer *player = client->getEnv().getLocalPlayer();
 	bool has_debug = client->checkPrivilege("debug");
 	bool has_basic_debug = has_debug || (player->hud_flags & HUD_FLAG_BASIC_DEBUG);

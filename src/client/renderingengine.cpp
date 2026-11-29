@@ -54,9 +54,16 @@ void FpsControl::limit(IrrlichtDevice *device, f32 *dtime)
 	}
 #endif
 
+#ifdef __EMSCRIPTEN__
+	const float focused_fps_limit = g_settings->getFloat("fps_max");
+	porting::emscripten_publish_fps_limit(std::max(focused_fps_limit, 1.0f));
+	const float fps_limit = device->isWindowFocused()
+			? focused_fps_limit : g_settings->getFloat("fps_max_unfocused");
+#else
 	const float fps_limit = device->isWindowFocused()
 			? g_settings->getFloat("fps_max")
 			: g_settings->getFloat("fps_max_unfocused");
+#endif
 	const u64 frametime_min = 1000000.0f / std::max(fps_limit, 1.0f);
 
 	u64 time = porting::getTimeUs();
@@ -267,7 +274,7 @@ RenderingEngine::~RenderingEngine()
 
 	g_settings->deregisterAllChangedCallbacks(this);
 
-	core.reset();
+	finalize();
 	m_device->closeDevice();
 	m_device->drop();
 	s_singleton = nullptr;
@@ -454,20 +461,52 @@ std::vector<video::E_DRIVER_TYPE> RenderingEngine::getSupportedVideoDrivers()
 	return drivers;
 }
 
+#ifdef __EMSCRIPTEN__
+static bool usesStereoPipeline(const std::string &mode)
+{
+	return mode == "anaglyph" || mode == "sidebyside" ||
+			mode == "topbottom" || mode == "crossview";
+}
+#endif
+
 void RenderingEngine::initialize(Client *client, Hud *hud)
 {
 	const std::string &draw_mode = g_settings->get("3d_mode");
+#ifdef __EMSCRIPTEN__
+	m_pipeline_draw_mode = draw_mode;
+	m_pipeline_requested_scale = porting::emscripten_requested_render_scale();
+	porting::emscripten_set_pipeline_render_scale(m_pipeline_requested_scale);
+#endif
 	core.reset(createRenderingCore(draw_mode, m_device, client, hud));
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_publish_render_scale(
+			usesStereoPipeline(m_pipeline_draw_mode) ? 1 : m_pipeline_requested_scale);
+#endif
 }
 
 void RenderingEngine::finalize()
 {
 	core.reset();
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_set_pipeline_render_scale(1);
+	porting::emscripten_publish_render_scale(1);
+#endif
 }
 
 void RenderingEngine::draw_scene(video::SColor skycolor, bool show_hud,
 		bool draw_wield_tool, bool draw_crosshair)
 {
+#ifdef __EMSCRIPTEN__
+	const int requested = porting::emscripten_requested_render_scale();
+	if (requested != m_pipeline_requested_scale) {
+		if (!usesStereoPipeline(m_pipeline_draw_mode)) {
+			porting::emscripten_set_pipeline_render_scale(requested);
+			core->rebuildPipeline(m_pipeline_draw_mode);
+			porting::emscripten_publish_render_scale(requested);
+		}
+		m_pipeline_requested_scale = requested;
+	}
+#endif
 	core->draw(skycolor, show_hud, draw_wield_tool, draw_crosshair);
 }
 

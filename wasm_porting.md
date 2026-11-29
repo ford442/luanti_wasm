@@ -1457,8 +1457,8 @@ supplied to the one binary, not a second build), the `mimalloc` trial
 Still open: a SIMD second flavour (only if SIMD becomes the shipped build),
 shipping the second `wasm-opt` pass from a post-link step once its frame time
 is measured, the probe on a real phone (iOS Safari in particular), the
-mimalloc trial on the pinned 6.0.3 SDK, re-enabling `enable_post_processing`
-(see "Render thread"), and dynamic resolution scaling / perf overlay.
+mimalloc trial on the pinned 6.0.3 SDK, and re-enabling `enable_post_processing`
+(see "Render thread").
 
 ---
 

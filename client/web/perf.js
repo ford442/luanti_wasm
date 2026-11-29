@@ -23,7 +23,7 @@
 	if (typeof window === "undefined" || typeof Module === "undefined")
 		return;
 
-	var RING_VERSION = 1;
+	var RING_VERSION = 2;
 	// Header words: version, capacity, words per frame, written.
 	var HEADER_WORDS = 4;
 
@@ -48,7 +48,7 @@
 			return null;
 		var u32 = new Uint32Array(heap.buffer);
 		var word = base >>> 2;
-		if (u32[word] !== RING_VERSION)
+		if (u32[word] !== RING_VERSION || u32[word + 2] !== 7)
 			return null;
 		return {
 			u32: u32,
@@ -76,7 +76,8 @@
 				"swapMs": r.f32[at + 2],
 				"drawcalls": r.u32[at + 3],
 				"primitives": r.u32[at + 4],
-				"meshQueue": r.u32[at + 5]
+				"meshQueue": r.u32[at + 5],
+				"serverSteps": r.u32[at + 6]
 			});
 		}
 		return {"first": first, "next": r.written, "frames": out};
@@ -121,6 +122,9 @@
 		for (var i = 0; i < frames.length; i++)
 			total += frames[i]["frameMs"];
 		var mesh = column("meshQueue");
+		var serverTime = total - (frames.length ? frames[0]["frameMs"] : 0);
+		var serverSteps = frames.length > 1 ?
+			(frames[frames.length - 1]["serverSteps"] - frames[0]["serverSteps"]) >>> 0 : 0;
 		return {
 			"frames": frames.length,
 			"seconds": Math.round(total) / 1000,
@@ -128,6 +132,11 @@
 			"frameMs": distribution(column("frameMs")),
 			"drawMs": distribution(column("drawMs")),
 			"swapMs": distribution(column("swapMs")),
+			"busyDrawMs": distribution(frames.map(function(f) {
+				return Math.max(0, f["drawMs"] - f["swapMs"]);
+			})),
+			"serverStepHz": serverTime > 0 && frames[frames.length - 1]["serverSteps"] ?
+				Math.round(serverSteps / serverTime * 1e5) / 100 : null,
 			"drawcalls": distribution(column("drawcalls")),
 			"primitives": distribution(column("primitives")),
 			"meshQueue": distribution(mesh),
@@ -163,4 +172,96 @@
 			return summarize(all.slice(start));
 		}
 	};
+
+	var params = new URLSearchParams(window.location.search);
+	var scaleParam = params.get("scale");
+	var pinned = scaleParam === "1" || scaleParam === "2" || scaleParam === "4" ?
+		Number(scaleParam) : 0;
+	var visible = params.get("perf") === "1";
+	var lastFrame = 0;
+	var displayInterval = 1000 / 60;
+	var lastCursor = 0;
+	var slowSince = 0;
+	var cheapSince = 0;
+	var lastChange = 0;
+	var requested = pinned || 1;
+
+	// Estimate the display interval independently of the engine, which may be
+	// capped below the display refresh rate or be waiting on the GPU.
+	/** @param {number} now */
+	function displayTick(now) {
+		var dt = now - lastFrame;
+		if (!lastCursor && lastFrame && dt >= 4 && dt <= 50)
+			displayInterval += (dt - displayInterval) * 0.1;
+		lastFrame = now;
+		requestAnimationFrame(displayTick);
+	}
+	requestAnimationFrame(displayTick);
+
+	function overlay() {
+		return document.getElementById("luanti-perf");
+	}
+
+	Module["luantiPerfToggle"] = function() {
+		visible = !visible;
+		var element = overlay();
+		if (element)
+			element.hidden = !visible;
+	};
+
+	function update() {
+		var perf = Module["luantiPerf"];
+		var setScale = Module["_luanti_set_render_scale"];
+		var getScale = Module["_luanti_get_render_scale"];
+		if (typeof setScale !== "function" || typeof getScale !== "function")
+			return;
+		setScale(requested);
+		var scale = getScale();
+		var summary = perf.summary();
+		var element = overlay();
+		if (element) {
+			element.hidden = !visible;
+			element.textContent = "FPS " + summary["fps"].toFixed(2) +
+				"  ·  Scale " + scale +
+				"  ·  Server " + (summary["serverStepHz"] === null ? "—" :
+					summary["serverStepHz"].toFixed(2) + " steps/s");
+		}
+
+		var cursor = perf.cursor();
+		var now = performance.now();
+		if (pinned || document.hidden || cursor === lastCursor || scale !== requested) {
+			slowSince = cheapSince = 0;
+			lastCursor = cursor;
+			return;
+		}
+		lastCursor = cursor;
+		var recent = perf.summary({"seconds": 1});
+		if (recent["seconds"] < 1 || recent["frames"] < 3) {
+			slowSince = cheapSince = 0;
+			return;
+		}
+		var fpsLimit = typeof Module["_luanti_get_fps_limit"] === "function" ?
+			Module["_luanti_get_fps_limit"]() : 60;
+		var interval = Math.max(displayInterval, 1000 / Math.max(1, fpsLimit));
+		if (recent["frameMs"]["p95"] > interval * 1.1) {
+			cheapSince = 0;
+			slowSince = slowSince || now;
+			if (now - slowSince >= 1000 && scale < 4) {
+				requested = scale * 2;
+				lastChange = now;
+				slowSince = 0;
+			}
+		} else if (recent["busyDrawMs"]["p95"] < interval * 0.7) {
+			slowSince = 0;
+			cheapSince = cheapSince || now;
+			if (now - cheapSince >= 3000 && now - lastChange >= 3000 && scale > 1) {
+				requested = scale / 2;
+				lastChange = now;
+				cheapSince = 0;
+			}
+		} else {
+			slowSince = cheapSince = 0;
+		}
+	}
+	setInterval(update, 250);
 })();

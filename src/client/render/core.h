@@ -8,6 +8,7 @@
 #include "irr_v2d.h"
 #include <SColor.h>
 #include <memory>
+#include <string>
 
 class IrrlichtDevice;
 
@@ -47,4 +48,7 @@ public:
 	v2u32 getVirtualSize() const;
 
 	ShadowRenderer *get_shadow_renderer() { return shadow_renderer.get(); };
+#ifdef __EMSCRIPTEN__
+	void rebuildPipeline(const std::string &stereo_mode);
+#endif
 };

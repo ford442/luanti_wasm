@@ -169,6 +169,10 @@ private:
 	v2u32 _getWindowSize() const;
 
 	std::unique_ptr<RenderingCore> core;
+#ifdef __EMSCRIPTEN__
+	std::string m_pipeline_draw_mode;
+	int m_pipeline_requested_scale = 1;
+#endif
 	IrrlichtDevice *m_device = nullptr;
 	video::IVideoDriver *driver;
 	MyEventReceiver *m_receiver = nullptr;

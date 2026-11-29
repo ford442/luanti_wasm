@@ -225,7 +225,7 @@ def dig_nodes(page: Page, console: list[str]) -> int:
 
 
 def run(page: Page, url: str, console: list[str], screenshots: Path | None,
-		require_place: bool, game: str) -> dict:
+		require_place: bool, game: str, scale: str | None, force_slow_scale: bool) -> dict:
 	world = f"{WORLDS}/{game}"
 	place_item = PLACE_ITEMS.get(game, "mapgen_stone")
 
@@ -270,7 +270,29 @@ def run(page: Page, url: str, console: list[str], screenshots: Path | None,
 	page.click("#luanti-play-button")
 	wait_for_world(page, console)
 	ticks = page.evaluate("window.luantiTicks")
+	if force_slow_scale:
+		page.evaluate("""() => {
+			const perf = Module.luantiPerf, summary = perf.summary;
+			perf.summary = function(opts) {
+				const result = summary(opts);
+				if (opts && opts.seconds === 1)
+					result.frameMs.p95 = 1000;
+				return result;
+			};
+		}""")
+		page.wait_for_function("Module._luanti_get_render_scale() >= 2", timeout=30_000)
 	page.wait_for_timeout(6000)
+	if scale or force_slow_scale:
+		if not force_slow_scale:
+			page.wait_for_function(
+				"scale => Module._luanti_get_render_scale() === Number(scale)",
+				arg=scale, timeout=30_000)
+		canvas = page.evaluate("""() => {
+			const c = Module.canvas, rect = c.getBoundingClientRect();
+			return {width: c.width, height: c.height, cssWidth: rect.width, cssHeight: rect.height};
+		}""")
+		assert canvas["width"] == round(canvas["cssWidth"]), canvas
+		assert canvas["height"] == round(canvas["cssHeight"]), canvas
 	shot("02-world")
 	grab_pointer(page)
 	send_chat(page, console, "/clearinv", "clears singleplayer's inventory")
@@ -328,12 +350,18 @@ def main() -> int:
 		help="game id to create the world in (default: %(default)s)")
 	parser.add_argument("--render", choices=("proxy", "offscreen", "auto"),
 		help="render mode (?render=); default: the build default")
+	parser.add_argument("--scale", choices=("1", "2", "4"),
+		help="pin world undersampling while exercising place and dig")
+	parser.add_argument("--force-slow-scale", action="store_true",
+		help="force slow frame statistics to exercise automatic scaling and digging")
 	parser.add_argument("--screenshot-dir")
 	parser.add_argument("--headed", action="store_true")
 	parser.add_argument("--require-place", action="store_true",
 		help="fail when fewer than %d nodes can be placed (see the known gate "
 			"failures in doc/compiling/wasm.md)" % PLACE_TARGET)
 	args = parser.parse_args()
+	if args.force_slow_scale and args.scale:
+		parser.error("--force-slow-scale cannot be combined with --scale")
 	if not args.browser:
 		parser.error("no browser executable was found; pass --browser")
 
@@ -372,10 +400,11 @@ def main() -> int:
 				page.on("websocket", lambda socket: websockets.append(socket.url))
 				url = (f"http://127.0.0.1:{server.server_address[1]}/luanti.html"
 					f"?game={args.game}&view=60"
-					+ (f"&render={args.render}" if args.render else ""))
+					+ (f"&render={args.render}" if args.render else "")
+					+ (f"&scale={args.scale}" if args.scale else ""))
 				try:
 					result = run(page, url, console, screenshots,
-						args.require_place, args.game)
+						args.require_place, args.game, args.scale, args.force_slow_scale)
 				except BaseException:
 					print("console tail at failure:\n" + "\n".join(
 						line[:200] for line in console[-40:]))
