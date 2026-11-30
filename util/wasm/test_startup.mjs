@@ -13,6 +13,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../client/web/startup.js", import.meta.url), "utf8");
+const heapLibrary = await readFile(new URL("../../client/web/heap_ceiling.js.in", import.meta.url), "utf8");
 
 const MIB = 1048576;
 const PAGE = 65536;
@@ -163,6 +164,34 @@ test("?maxmem lowers the first ceiling tried and never raises it past the build'
 	assert.equal(first("?maxmem=1.5"), 2147549184 / MIB);
 	// Below the start size the memory could not be created at all: raised to it.
 	assert.equal(first("?maxmem=100"), 256);
+});
+
+test("the granted ceiling is published before main, including a forced ceiling", () => {
+	for (const search of ["", "?maxmem=1024", "?maxmem=512", "?maxmem=100"]) {
+		const {module, events} = run({search});
+		const maximum = module.luantiStartup.memory.maximum;
+		assert.equal(module.luantiStartup.memory.reduced, maximum < BUILD.maximumMemory);
+		assert.equal(events.at(-1).type, "luanti:memory-ready");
+		let published = 0;
+		module._luanti_set_memory_ceiling = value => { published = value; };
+		for (const callback of module.preRun)
+			callback();
+		assert.equal(published, maximum);
+	}
+});
+
+test("the Emscripten heap limit reads the shared ceiling without signed overflow", () => {
+	let library;
+	let sharedCeiling = 0;
+	new Function("addToLibrary", "_luanti_get_memory_ceiling",
+		heapLibrary.replaceAll("@WASM_MAXIMUM_MEMORY@", String(BUILD.maximumMemory)))(
+		value => { library = value; }, () => sharedCeiling | 0);
+	assert.deepEqual(library.$getHeapMax__deps, ["luanti_get_memory_ceiling"]);
+	assert.equal(library.$getHeapMax(), BUILD.maximumMemory);
+	for (const ceiling of [512 * MIB, 1024 * MIB, BUILD.maximumMemory]) {
+		sharedCeiling = ceiling;
+		assert.equal(library.$getHeapMax(), ceiling);
+	}
 });
 
 test("?maxmem still falls back below the requested ceiling", () => {

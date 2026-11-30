@@ -360,6 +360,7 @@ interface LuantiModule {
 	_luanti_perf_ring?: () => number;
 	/** startup.js: the allocator's sbrk break, in bytes. */
 	_luanti_heap_break?: () => number;
+	_luanti_set_memory_ceiling: (bytes: number) => void;
 
 	// Luanti services; each is installed by the script named above it.
 	luantiNetwork?: LuantiNetwork;
@@ -433,7 +434,7 @@ interface LuantiModule {
 			buildMaximum?: number;
 			/** Ceiling of the memory in use (0 when none could be reserved). */
 			maximum?: number;
-			/** True when the build's own maximum was refused and a smaller ceiling is in use. */
+			/** True when the granted ceiling is below the build's own maximum. */
 			reduced?: boolean;
 			attempts?: Array<{ maximum: number; ok: boolean; ms: number; error?: string }>;
 		};
