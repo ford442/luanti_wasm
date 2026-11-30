@@ -1081,16 +1081,19 @@ launcher shows why ("This browser would not reserve shared WebAssembly memory
 disabled and the engine never starts. A page that is not cross-origin
 isolated gets its own message (missing COOP/COEP) before any probing.
 `Module.luantiStartup.memory` records the attempts, the granted ceiling, and
-whether it was reduced; the launcher also logs a reduction.
+whether it is below the build maximum, including when forced by `?maxmem=`.
+The launcher announces the reduction and caps the session's `--viewing-range`
+at 40 nodes for a reduced grant above 512 MiB, or 20 nodes at or below 512 MiB;
+the renderer derives its draw range from that setting. The selected preference
+is retained for later sessions with a larger grant.
 
-One limit of supplying the memory from outside: Emscripten's own
-`emscripten_resize_heap` still believes the maximum is the 2 GiB it was linked
-with, so near a smaller ceiling its growth attempts (20%, 10%, then 5% over
-what was asked for) fail with a logged "growMemory: Attempted to grow heap"
-before the allocation fails. That only shortens the last few percent of a
-heap that was going to be exhausted anyway.
+The Emscripten library override `client/web/heap_ceiling.js.in` supplies the
+granted limit to `getHeapMax`, which `emscripten_resize_heap` uses both to
+reject requests beyond the limit and to clamp its geometric growth. The page
+publishes it in shared memory during pre-run so all pthreads see the same cap.
+An embedder that supplies its own memory still owns its unknown ceiling.
 
-**Measured** (`util/wasm/test_memory_probe_browser.py`, headless Chrome on
+**Previous build measurements** (`util/wasm/test_memory_probe_browser.py`, headless Chrome on
 Linux x86-64 against the Release build; the browser's refusal is simulated by
 wrapping `WebAssembly.Memory`, which throws the same
 `RangeError: WebAssembly.Memory(): could not allocate memory` Chrome does):
@@ -1104,9 +1107,18 @@ wrapping `WebAssembly.Memory`, which throws the same
 
 The showcase does not outgrow the 256 MiB start size, so 512 MiB leaves it
 twice the heap it uses; a larger world or view distance has not been measured
-against the smaller ceilings. No real phone has been tried: whether Safari on
-iOS grants 1 GiB or 512 MiB shared memory is the open question, and the
-ceilings above are a guess until someone runs `?maxmem=` and the probe there.
+against the smaller ceilings. These numbers predate the heap-limit override
+and reduced range and do not establish that the new build avoids overshoots.
+
+| Ceiling | New build showcase heap | World finished loading | Growth overshoot |
+|---------|-------------------------|------------------------|------------------|
+| 2 GiB + 64 KiB | Not measured | Not measured | Not measured |
+| 1 GiB | Not measured | Not measured | Not measured |
+| 512 MiB | Not measured | Not measured | Not measured |
+
+The pinned 6.0.3 SDK download was refused (HTTP 403) in the implementation
+environment, so the new build could not be measured there. No iOS Safari device
+was available; its granted ceiling or exact refusal remains unobserved.
 
 ### SIMD
 

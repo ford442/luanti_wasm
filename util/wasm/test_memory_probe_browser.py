@@ -61,6 +61,7 @@ STATE = """() => ({
 	playLabel: document.getElementById('luanti-play-label').textContent,
 	error: (el => el.hidden ? '' : el.textContent)(document.getElementById('luanti-launch-error')),
 	loadingPhase: document.getElementById('luanti-loading-phase').textContent,
+	graphics: (el => el.hidden ? '' : el.textContent)(document.getElementById('luanti-memory-graphics')),
 	requests: window.__memoryRequests || [],
 })"""
 
@@ -103,6 +104,7 @@ def check_default(browser, base: str, args) -> dict | None:
 	assert not errors, errors
 	assert memory["state"] == "reserved" and not memory["reduced"], state
 	assert memory["maximum"] == SHIPPING_MAXIMUM, state
+	assert not state["graphics"], state
 	assert len(memory["attempts"]) == 1, state
 	print(f"default: reserved {memory['maximum'] // MIB} MiB in "
 		f"{memory['attempts'][0]['ms']:.1f} ms (build: {build})")
@@ -129,10 +131,11 @@ def check_simd_refusal(browser, base: str, args) -> None:
 	print("SIMD build without SIMD: refused before any memory was reserved:", state["error"][:90])
 
 
-def check_fallback(browser, base: str, args, limit_mib: int) -> None:
+def check_fallback(browser, base: str, args, limit_mib: int, forced: bool = False) -> None:
 	console: list[str] = []
 	errors: list[str] = []
-	page = open_page(browser, base, "game=luanti_web&view=60", limit_mib * MIB, console, errors)
+	query = "game=luanti_web&view=60" + (f"&maxmem={limit_mib}" if forced else "")
+	page = open_page(browser, base, query, None if forced else limit_mib * MIB, console, errors)
 	wait_for_launcher(page)
 	menu = page.evaluate(STATE)
 	startup = menu["startup"]
@@ -141,11 +144,15 @@ def check_fallback(browser, base: str, args, limit_mib: int) -> None:
 	assert startup["fatal"] is None, menu
 	assert memory["state"] == "reserved" and memory["reduced"], menu
 	assert memory["maximum"] <= limit_mib * MIB, menu
+	assert page.evaluate("Module._luanti_get_memory_ceiling() >>> 0") == memory["maximum"], menu
 	# The probed memory is the one in use: one successful shared reservation
 	# at the chosen ceiling, from the page, and none above it after the probe.
-	granted = [r for r in menu["requests"] if r["maximum"] <= limit_mib * MIB]
-	assert [r["maximum"] for r in granted] == [memory["maximum"]], menu
-	assert all(r["shared"] for r in menu["requests"]), menu
+	if not forced:
+		granted = [r for r in menu["requests"] if r["maximum"] <= limit_mib * MIB]
+		assert [r["maximum"] for r in granted] == [memory["maximum"]], menu
+		assert all(r["shared"] for r in menu["requests"]), menu
+	expected_range = 20 if memory["maximum"] <= 512 * MIB else 40
+	assert f"Graphics reduced to fit this device (view distance {expected_range})" in menu["graphics"], menu
 	assert not menu["playDisabled"], menu
 	assert menu["startup"]["heap"] >= memory["initial"], menu
 	assert menu["startup"]["heap"] <= memory["maximum"], menu
@@ -155,6 +162,10 @@ def check_fallback(browser, base: str, args, limit_mib: int) -> None:
 			for a in memory["attempts"]))
 
 	if args.play:
+		page.evaluate("""() => {
+			const callMain = Module.callMain;
+			Module.callMain = args => { window.__launchArgs = args; return callMain(args); };
+		}""")
 		page.click("#luanti-play-button")
 		page.wait_for_function(
 			"Module.luantiLauncher?.getState().phase === 'playing'", timeout=300_000)
@@ -163,8 +174,11 @@ def check_fallback(browser, base: str, args, limit_mib: int) -> None:
 		heap = playing["startup"]["heap"]
 		assert not errors, {"errors": errors, "console": console[-30:]}
 		assert heap <= playing["startup"]["memory"]["maximum"], playing
+		launch_args = page.evaluate("window.__launchArgs")
+		assert launch_args[launch_args.index("--viewing-range") + 1] == str(expected_range), launch_args
 		aborted = [line for line in console if "Aborted(" in line or "out of memory" in line.lower()]
 		assert not aborted, aborted
+		assert not [line for line in console if "growMemory: Attempted to grow heap" in line], console
 		print(f"limit {limit_mib} MiB: world entered, heap {heap // MIB} MiB of "
 			f"{playing['startup']['memory']['maximum'] // MIB} MiB")
 	page.context.close()
@@ -238,6 +252,7 @@ def main() -> int:
 						print("SIMD refusal: skipped (not a SIMD build; test_startup.mjs covers the logic)")
 					for limit in (int(value) for value in args.limits.split(",")):
 						check_fallback(browser, base, args, limit)
+						check_fallback(browser, base, args, limit, forced=True)
 					check_refused(browser, base, args)
 				finally:
 					browser.close()

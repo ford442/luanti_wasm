@@ -30,6 +30,7 @@ Scenarios (all by default, --scenario picks one):
               datagram.
   midjoin     The proxy dies mid-session: the launcher reports the lost link, and
               the transport recovers when the proxy is back.
+  memory      A reduced ceiling is shown and caps the launch view for this session.
 
 Run: python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"
 (needs `npm ci --prefix util/wasm/proxy` and Playwright for Python).
@@ -57,7 +58,7 @@ from serve import create_server
 from test_proxy_join import (failed_in_launcher, format_page_error, metric, proxy,
 	proxy_events, unused_port)
 
-SCENARIOS = ("no-proxy", "expired", "join", "origin", "proxy-down", "target", "midjoin")
+SCENARIOS = ("no-proxy", "expired", "join", "origin", "proxy-down", "target", "midjoin", "memory")
 PLAYER = "LauncherTest"
 EXAMPLE_PROXY = "wss://proxy.example.org/"
 
@@ -291,6 +292,33 @@ def scenario_join(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> 
 		return {"timings": timings, "probe": text}
 
 
+def scenario_memory(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> dict:
+	proxy_port = unused_port()
+	region = hosted(proxy_port)
+	write_config(site, default=region["url"], proxies=[region])
+	with proxy(repo, proxy_port, f"127.0.0.1:{echo.port}", base):
+		for maximum, expected in ((2147549184, 60), (1024 * 1048576, 40), (512 * 1048576, 20)):
+			open_launcher(page, base)
+			page.evaluate("""maximum => {
+				Module.luantiStartup = {memory: {
+					state: 'reserved', maximum, reduced: maximum < 2147549184
+				}};
+				window.dispatchEvent(new CustomEvent('luanti:memory-ready'));
+			}""", maximum)
+			notice = page.locator("#luanti-memory-graphics")
+			if expected == 60:
+				assert notice.is_hidden()
+			else:
+				assert notice.is_visible()
+				assert f"Graphics reduced to fit this device (view distance {expected})" in notice.inner_text()
+			join(page, "127.0.0.1", echo.port)
+			page.wait_for_function("__engine.started", timeout=30_000)
+			args = engine(page)["args"]
+			assert args[args.index("--viewing-range") + 1] == str(expected), args
+			assert page.evaluate("localStorage.getItem('luanti.viewDistance')") == "60"
+	return {"ranges": [60, 40, 20]}
+
+
 def scenario_origin(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> dict:
 	proxy_port = unused_port()
 	region = hosted(proxy_port)
@@ -438,6 +466,7 @@ def main() -> int:
 								"proxy-down": lambda: scenario_proxy_down(page, base, site, echo),
 								"target": lambda: scenario_target(page, base, site, repo, echo),
 								"midjoin": lambda: scenario_midjoin(page, base, site, repo, echo),
+								"memory": lambda: scenario_memory(page, base, site, repo, echo),
 							}
 							try:
 								results[name] = runners[name]()

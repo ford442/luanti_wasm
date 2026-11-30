@@ -45,6 +45,22 @@
 	else if (["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1)
 		ui.quality.value = shell.safeStorageGet("luanti.viewDistance");
 
+	function reducedRange() {
+		var memory = Module["luantiStartup"] && Module["luantiStartup"]["memory"];
+		if (!memory || !memory["reduced"] || !memory["maximum"])
+			return 0;
+		return memory["maximum"] <= 512 * 1048576 ? 20 : 40;
+	}
+
+	function showMemoryGraphics() {
+		var range = reducedRange();
+		var notice = document.getElementById("luanti-memory-graphics");
+		notice.hidden = !range;
+		notice.textContent = range ? "Graphics reduced to fit this device (view distance " + range + ")." : "";
+	}
+	window.addEventListener("luanti:memory-ready", showMemoryGraphics);
+	showMemoryGraphics();
+
 	/** @returns {LuantiSession} */
 	function validatedSession() {
 		var remote = state.activeMode === "remote";
@@ -75,7 +91,9 @@
 
 	/** @param {LuantiSession} session */
 	function argumentsForSession(session) {
-		var args = ["--go", "--viewing-range", session.view];
+		var range = reducedRange();
+		var view = range ? String(Math.min(Number(session.view), range)) : session.view;
+		var args = ["--go", "--viewing-range", view];
 		if (session.language)
 			args.push("--language", session.language);
 		if (session.mode === "remote")

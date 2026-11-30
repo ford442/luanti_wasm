@@ -34,6 +34,8 @@
 // A failed check dispatches "luanti:startup-error" (the launcher shows it) and
 // throws, which ends the evaluation of luanti.js.
 
+/* global wasmExports */
+
 (function() {
 	"use strict";
 	// pthread workers evaluate this file too. They receive the memory object
@@ -204,7 +206,8 @@
 			"initial": initial,
 			"buildMaximum": build["maximumMemory"],
 			"maximum": result["memory"] ? result["attempts"][result["attempts"].length - 1]["maximum"] : 0,
-			"reduced": !!result["memory"] && result["attempts"].length > 1,
+			"reduced": !!result["memory"] &&
+				result["attempts"][result["attempts"].length - 1]["maximum"] < build["maximumMemory"],
 			"attempts": result["attempts"]
 		};
 		if (!result["memory"]) {
@@ -215,7 +218,17 @@
 				last["error"] + ". Close other tabs and apps and reload, or try a desktop browser.");
 		}
 		Module["wasmMemory"] = result["memory"];
-		if (startup["memory"]["reduced"]) {
+		var preRun = Module["preRun"];
+		if (!Array.isArray(preRun))
+			preRun = preRun ? [preRun] : [];
+		Module["preRun"] = preRun;
+		preRun.push(function() {
+			// preRun precedes runtime initialization; the public Module export
+			// asserts against calls here in assertion-enabled Emscripten builds.
+			wasmExports["luanti_set_memory_ceiling"](startup["memory"]["maximum"]);
+		});
+		window.dispatchEvent(new CustomEvent("luanti:memory-ready"));
+		if (result["attempts"].length > 1) {
 			var refused = result["attempts"][0];
 			warn("Memory ceiling reduced to " + mib(startup["memory"]["maximum"]) + " MiB: the browser " +
 				"refused " + mib(refused["maximum"]) + " MiB (" + refused["error"] + ").");

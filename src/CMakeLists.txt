@@ -850,6 +850,8 @@ if(BUILD_CLIENT)
 		endif()
 		set(WASM_BUILD_INFO "${CMAKE_CURRENT_BINARY_DIR}/luanti-build-info.js")
 		configure_file("${CMAKE_SOURCE_DIR}/client/web/build-info.js.in" "${WASM_BUILD_INFO}" @ONLY)
+		set(WASM_HEAP_CEILING "${CMAKE_CURRENT_BINARY_DIR}/luanti-heap-ceiling.js")
+		configure_file("${CMAKE_SOURCE_DIR}/client/web/heap_ceiling.js.in" "${WASM_HEAP_CEILING}" @ONLY)
 		# Emscripten ports and WebAssembly-specific linker flags
 		target_compile_options(${PROJECT_NAME} PRIVATE
 			-pthread
@@ -898,6 +900,7 @@ if(BUILD_CLIENT)
 			# of a detached one.
 			-sEXPORTED_RUNTIME_METHODS=callMain,HEAPU8
 			-lidbfs.js
+			"SHELL:--js-library ${WASM_HEAP_CEILING}"
 			# First, so a browser that cannot run this build stops luanti.js
 			# before packages.js starts downloading or anything is reserved.
 			"SHELL:--pre-js ${WASM_BUILD_INFO}"
@@ -977,6 +980,7 @@ if(BUILD_CLIENT)
 		set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 			${WASM_BUILD_INFO}
 			${CMAKE_SOURCE_DIR}/client/web/startup.js
+			${WASM_HEAP_CEILING}
 			${CMAKE_SOURCE_DIR}/client/web/network.js
 			${CMAKE_SOURCE_DIR}/client/web/persistence.js
 			${CMAKE_SOURCE_DIR}/client/web/worlds.js

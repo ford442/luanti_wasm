@@ -1,0 +1,12 @@
+// Luanti
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 The Luanti Contributors
+
+// Override only Emscripten's heap limit; its normal growth and retry policy
+// remains unchanged. The getter reads shared memory on every pthread.
+addToLibrary({
+	$getHeapMax__deps: ["luanti_get_memory_ceiling"],
+	$getHeapMax: function() {
+		return (wasmExports["luanti_get_memory_ceiling"]() >>> 0) || @WASM_MAXIMUM_MEMORY@;
+	}
+});

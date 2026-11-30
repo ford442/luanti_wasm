@@ -37,6 +37,7 @@ std::uint64_t last_ordinary_start_ms = 0;
 
 // Frame clock and pause state, shared with the page through the exports below.
 std::atomic<int> g_engine_paused{0};
+std::atomic<std::uint32_t> g_memory_ceiling{0};
 std::atomic<std::uint64_t> g_frame_clock_count{0};
 std::atomic<float> g_frame_clock_last_dtime{0.0f};
 std::atomic<int> g_requested_render_scale{1};
@@ -156,6 +157,16 @@ double perf_last_frame_ms = 0.0; // application worker only
 } // namespace
 
 extern "C" {
+
+EMSCRIPTEN_KEEPALIVE void luanti_set_memory_ceiling(std::uint32_t bytes)
+{
+	g_memory_ceiling.store(bytes, std::memory_order_release);
+}
+
+EMSCRIPTEN_KEEPALIVE std::uint32_t luanti_get_memory_ceiling()
+{
+	return g_memory_ceiling.load(std::memory_order_acquire);
+}
 
 EMSCRIPTEN_KEEPALIVE void luanti_set_render_scale(int scale)
 {

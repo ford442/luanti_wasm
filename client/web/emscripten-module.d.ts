@@ -433,7 +433,7 @@ interface LuantiModule {
 			buildMaximum?: number;
 			/** Ceiling of the memory in use (0 when none could be reserved). */
 			maximum?: number;
-			/** True when the build's own maximum was refused and a smaller ceiling is in use. */
+			/** True when the granted ceiling is below the build's own maximum. */
 			reduced?: boolean;
 			attempts?: Array<{ maximum: number; ok: boolean; ms: number; error?: string }>;
 		};
@@ -466,6 +466,9 @@ interface LuantiModule {
 	/** Set and read by CIrrDeviceSDL.cpp alone: the page-state publisher it installs on the main thread. */
 	luantiPublishPageState?: () => void;
 }
+
+/** Raw Wasm exports are available before Emscripten initializes the runtime. */
+declare var wasmExports: { luanti_set_memory_ceiling(bytes: number): void };
 
 interface LuantiWebConfig {
 	serverListUrl: string;
