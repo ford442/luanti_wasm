@@ -32,6 +32,7 @@ function run({build = BUILD, limit = Infinity, search = "", isolated = true,
 	const created = [];
 	const events = [];
 	const warnings = [];
+	const wasmExports = {luanti_set_memory_ceiling: value => { module.publishedCeiling = value; }};
 	class FakeMemory {
 		constructor(descriptor) {
 			if (descriptor.maximum * PAGE > limit)
@@ -59,9 +60,9 @@ function run({build = BUILD, limit = Infinity, search = "", isolated = true,
 		}
 	}
 	const execute = new Function("Module", "window", "WebAssembly", "CustomEvent",
-		"performance", "URLSearchParams", "SharedArrayBuffer", "console", source);
+		"performance", "URLSearchParams", "SharedArrayBuffer", "console", "wasmExports", source);
 	const args = [module, worker ? undefined : window, fakeWebAssembly, FakeEvent,
-		{now: () => 0}, URLSearchParams, SharedArrayBuffer, {warn: m => warnings.push(m)}];
+		{now: () => 0}, URLSearchParams, SharedArrayBuffer, {warn: m => warnings.push(m)}, wasmExports];
 	let error = null;
 	try {
 		execute(...args);
@@ -172,20 +173,18 @@ test("the granted ceiling is published before main, including a forced ceiling",
 		const maximum = module.luantiStartup.memory.maximum;
 		assert.equal(module.luantiStartup.memory.reduced, maximum < BUILD.maximumMemory);
 		assert.equal(events.at(-1).type, "luanti:memory-ready");
-		let published = 0;
-		module._luanti_set_memory_ceiling = value => { published = value; };
 		for (const callback of module.preRun)
 			callback();
-		assert.equal(published, maximum);
+		assert.equal(module.publishedCeiling, maximum);
 	}
 });
 
 test("the Emscripten heap limit reads the shared ceiling without signed overflow", () => {
 	let library;
 	let sharedCeiling = 0;
-	new Function("addToLibrary", "_luanti_get_memory_ceiling",
+	new Function("addToLibrary", "wasmExports",
 		heapLibrary.replaceAll("@WASM_MAXIMUM_MEMORY@", String(BUILD.maximumMemory)))(
-		value => { library = value; }, () => sharedCeiling | 0);
+		value => { library = value; }, {luanti_get_memory_ceiling: () => sharedCeiling | 0});
 	assert.deepEqual(library.$getHeapMax__deps, ["luanti_get_memory_ceiling"]);
 	assert.equal(library.$getHeapMax(), BUILD.maximumMemory);
 	for (const ceiling of [512 * MIB, 1024 * MIB, BUILD.maximumMemory]) {

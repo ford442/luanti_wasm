@@ -7,6 +7,6 @@
 addToLibrary({
 	$getHeapMax__deps: ["luanti_get_memory_ceiling"],
 	$getHeapMax: function() {
-		return (_luanti_get_memory_ceiling() >>> 0) || @WASM_MAXIMUM_MEMORY@;
+		return (wasmExports["luanti_get_memory_ceiling"]() >>> 0) || @WASM_MAXIMUM_MEMORY@;
 	}
 });

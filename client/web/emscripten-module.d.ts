@@ -360,7 +360,6 @@ interface LuantiModule {
 	_luanti_perf_ring?: () => number;
 	/** startup.js: the allocator's sbrk break, in bytes. */
 	_luanti_heap_break?: () => number;
-	_luanti_set_memory_ceiling: (bytes: number) => void;
 
 	// Luanti services; each is installed by the script named above it.
 	luantiNetwork?: LuantiNetwork;
@@ -467,6 +466,9 @@ interface LuantiModule {
 	/** Set and read by CIrrDeviceSDL.cpp alone: the page-state publisher it installs on the main thread. */
 	luantiPublishPageState?: () => void;
 }
+
+/** Raw Wasm exports are available before Emscripten initializes the runtime. */
+declare var wasmExports: { luanti_set_memory_ceiling(bytes: number): void };
 
 interface LuantiWebConfig {
 	serverListUrl: string;

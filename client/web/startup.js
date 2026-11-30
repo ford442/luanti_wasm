@@ -34,6 +34,8 @@
 // A failed check dispatches "luanti:startup-error" (the launcher shows it) and
 // throws, which ends the evaluation of luanti.js.
 
+/* global wasmExports */
+
 (function() {
 	"use strict";
 	// pthread workers evaluate this file too. They receive the memory object
@@ -221,7 +223,9 @@
 			preRun = preRun ? [preRun] : [];
 		Module["preRun"] = preRun;
 		preRun.push(function() {
-			Module["_luanti_set_memory_ceiling"](startup["memory"]["maximum"]);
+			// preRun precedes runtime initialization; the public Module export
+			// asserts against calls here in assertion-enabled Emscripten builds.
+			wasmExports["luanti_set_memory_ceiling"](startup["memory"]["maximum"]);
 		});
 		window.dispatchEvent(new CustomEvent("luanti:memory-ready"));
 		if (result["attempts"].length > 1) {
