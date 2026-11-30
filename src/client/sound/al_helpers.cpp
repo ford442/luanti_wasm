@@ -9,8 +9,7 @@
 #include "al_helpers.h"
 
 #ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#include <cstdlib>
+#include <BrowserPageState.h>
 #endif
 
 namespace sound {
@@ -18,17 +17,22 @@ namespace sound {
 #ifdef __EMSCRIPTEN__
 std::string getWebAudioState()
 {
-	// Module.luantiAudioState comes from client/web/audio_unlock.js.
-	char *state = (char *)MAIN_THREAD_EM_ASM_PTR({
-		var s = (typeof Module !== "undefined" && Module["luantiAudioState"]) ?
-			Module["luantiAudioState"]() : "unknown";
-		return stringToNewUTF8(s);
-	});
-	if (!state)
-		return "unknown";
-	std::string out(state);
-	free(state);
-	return out;
+	const int state = irr::getBrowserAudioState();
+	std::string out;
+	for (const auto &entry : {
+			std::pair{irr::BROWSER_AUDIO_UNKNOWN, "unknown"},
+			std::pair{irr::BROWSER_AUDIO_NONE, "none"},
+			std::pair{irr::BROWSER_AUDIO_RUNNING, "running"},
+			std::pair{irr::BROWSER_AUDIO_SUSPENDED, "suspended"},
+			std::pair{irr::BROWSER_AUDIO_INTERRUPTED, "interrupted"},
+			std::pair{irr::BROWSER_AUDIO_CLOSED, "closed"}}) {
+		if (state & entry.first) {
+			if (!out.empty())
+				out += ',';
+			out += entry.second;
+		}
+	}
+	return out.empty() ? "unknown" : out;
 }
 #endif
 

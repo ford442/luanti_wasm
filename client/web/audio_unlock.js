@@ -62,6 +62,24 @@
 		return out;
 	}
 
+	/** @param {AudioEntry[]} list */
+	function publish(list) {
+		// BrowserAudioState in irr/include/BrowserPageState.h. Keep every
+		// distinct state so a running context cannot mask a suspended one.
+		var state = list.length ? 0 : 2;
+		for (var i = 0; i < list.length; i++) {
+			switch (list[i].audioCtx.state) {
+			case "running": state |= 4; break;
+			case "suspended": state |= 8; break;
+			case "interrupted": state |= 16; break;
+			case "closed": state |= 32; break;
+			default: state |= 1; break;
+			}
+		}
+		if (Module["luantiPublishAudioState"])
+			Module["luantiPublishAudioState"](state);
+	}
+
 	/** @param {AudioEntry} entry */
 	function watch(entry) {
 		if (!seen || seen.has(entry.audioCtx))
@@ -70,6 +88,7 @@
 		console.info("[audio] OpenAL context " + entry.id + ": AudioContext " +
 			entry.audioCtx.state + ", " + entry.audioCtx.sampleRate + " Hz");
 		entry.audioCtx.addEventListener("statechange", function() {
+			publish(contexts());
 			console.info("[audio] OpenAL context " + entry.id + ": AudioContext is now " +
 				entry.audioCtx.state);
 			// Emscripten's own once-only gesture listeners resume a suspended
@@ -111,6 +130,7 @@
 				});
 			})(entry);
 		}
+		publish(list);
 		return suspended;
 	}
 
@@ -135,6 +155,7 @@
 				});
 			})(list[i]);
 		}
+		publish(list);
 		return list.length;
 	}
 
@@ -152,6 +173,9 @@
 	Module["luantiUnpauseAudio"] = unhold;
 	Module["luantiAudioState"] = function() {
 		var list = contexts();
+		for (var i = 0; i < list.length; i++)
+			watch(list[i]);
+		publish(list);
 		if (!list.length)
 			return "none";
 		return list.map(function(e) { return e.audioCtx.state; }).join(",");
@@ -192,5 +216,6 @@
 		var list = contexts();
 		for (var i = 0; i < list.length; i++)
 			watch(list[i]);
+		publish(list);
 	}, 1000);
 })();

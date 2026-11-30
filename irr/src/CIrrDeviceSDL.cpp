@@ -33,6 +33,7 @@
 #include <cassert>
 
 #ifdef _IRR_EMSCRIPTEN_PLATFORM_
+#include "BrowserPageState.h"
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
@@ -649,9 +650,15 @@ struct BrowserPageState
 	std::atomic<s32> canvas_h;
 	std::atomic<s32> hidden;
 	std::atomic<s32> pointer_locked;
+	std::atomic<s32> audio{irr::BROWSER_AUDIO_UNKNOWN};
 };
 static_assert(sizeof(std::atomic<s32>) == 4, "page state is read as Int32Array");
 alignas(4) static BrowserPageState g_pageState;
+
+int irr::getBrowserAudioState()
+{
+	return g_pageState.audio.load(std::memory_order_relaxed);
+}
 
 static bool browserPageStateReady()
 {
@@ -688,6 +695,11 @@ static void installBrowserPageState()
 			new MutationObserver(publish).observe(c,
 				{attributes: true, attributeFilter: ['width', 'height']});
 		Module['luantiPublishPageState'] = publish;
+		Module['luantiPublishAudioState'] = function(state) {
+			Atomics.store(HEAP32, base + 7, state);
+		};
+		if (Module['luantiAudioState'])
+			Module['luantiAudioState']();
 		publish();
 	}, &g_pageState);
 }
