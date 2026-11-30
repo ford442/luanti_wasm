@@ -381,6 +381,8 @@ interface LuantiModule {
 	luantiResumeAudio?: (reason?: string) => number;
 	/** audio_unlock.js: comma-separated AudioContext states, or "none". */
 	luantiAudioState?: () => string;
+	/** SDL page-state word: BrowserAudioState mask, published by audio_unlock.js. */
+	luantiPublishAudioState?: (state: number) => void;
 	/** audio_unlock.js: suspend every OpenAL context and hold it there (embedder pause). */
 	luantiSuspendAudio?: (reason?: string) => number;
 	/** audio_unlock.js: release the hold and resume every stopped context. */
