@@ -785,6 +785,21 @@ steps streams on its own measured time (`OpenALSoundManager::run`), not on the
 frame's `dtime`, so a slow frame does not starve a stream. Check it with
 `util/wasm/test_runtime_media_browser.py`.
 
+Audio-state diagnostics no longer proxy to the page: `audio_unlock.js`
+publishes a `BrowserAudioState` bitmask into the shared page-state block
+installed by `installBrowserPageState()`. `getWebAudioState()` reads that
+atomic word, without `MAIN_THREAD_EM_ASM`, a JS string allocation, or a
+two-second main-thread poll. State-change events publish immediately once a
+context is watched; the existing one-second page timer discovers newly
+created/removed OpenAL contexts. Before installation the state is `unknown`.
+Multiple contexts retain all distinct states, including Safari's
+`interrupted`. `node --test util/wasm/test_audio_state.mjs` covers this bridge,
+unlock retries, browser suspension, embedder pause, and heap-view replacement.
+The bridge was also exercised in headless Chrome with a real `AudioContext`
+and shared `WebAssembly.Memory`: click-to-resume, suspension/visible-page
+resume, pause/unpause, and memory growth passed. This isolated check does not
+exercise the generated OpenAL client or establish audible song playback.
+
 * An optional tiny authoring mod (e.g. a clone-stick tool) — not a full
   modpack zoo.
 
@@ -1383,6 +1398,43 @@ visibility and pointer-lock state are published into shared memory by
 main-thread listeners (`installBrowserPageState()`), instead of synchronous
 `MAIN_THREAD_EM_ASM` / `emscripten_get_*_status` calls from the frame loop.
 OpenAL calls from the sound thread are still proxied synchronously.
+
+### AudioWorklet investigation (#138)
+
+The pinned Emscripten 6.0.3
+[`libopenal.js`](https://github.com/emscripten-core/emscripten/blob/6.0.3/src/lib/libopenal.js)
+does **not** branch on `AUDIO_WORKLET`: `alcCreateContext` creates an
+`AudioContext` and a 25 ms `setInterval` scheduler; playback uses
+`createBufferSource()` and `createPanner()`. `alBufferData` and `alSourcePlay`
+both remain `__proxy: 'sync'`.
+[`AUDIO_WORKLET`](https://github.com/emscripten-core/emscripten/blob/6.0.3/src/settings.js)
+enables the Wasm AudioWorklet API, not an alternative OpenAL mixer. Simply
+adding `-sAUDIO_WORKLET=1` cannot move this OpenAL scheduler into a worklet.
+The flag is therefore **not enabled** in the shipped preset.
+
+The requested Release comparison in the default `proxy` render mode remains
+unmeasured (2026-11-30):
+
+| Audio | Without `AUDIO_WORKLET` | With `AUDIO_WORKLET=1` | Main-thread ms/frame |
+|-------|------------------------|----------------------|----------------------|
+| Showcase song playing | not run | not run | unavailable |
+| Silent | not run | not run | unavailable |
+
+The pinned SDK installer was blocked by HTTP 403 from
+`storage.googleapis.com`; no generated client was available.
+`bench_frame_time.py` and `test_first_playable.py` both stopped at
+“generated client not found”. These are pending acceptance checks, **not**
+performance results. The current benchmark also needs an explicit song
+trigger and main-thread timing instrumentation before it can establish the
+requested comparison; a running `AudioContext` alone does not prove a song
+was requested or audible.
+
+Per-step OpenAL batching is also outstanding. Sound stepping interleaves
+source queries/error checks with uploads and Vorbis decoding; merely
+deferring calls loses ordering and buffer-lifetime guarantees, while proxying
+the entire step puts decoding on the main thread. Neither workaround is
+implemented. Native OpenAL, the mixer, render defaults and content are
+unchanged. A missing `sound_play` still leaves the band silent.
 
 ### Frame-time baseline
 
