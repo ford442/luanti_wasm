@@ -130,6 +130,13 @@ private:
 	//     replacements, force_placement, flagstring)
 	static int l_place_schematic(lua_State *L);
 
+#ifdef __EMSCRIPTEN__
+	// place_schematic_sliced(p, schematic, rotation,
+	//     replacements, force_placement, flagstring, callback)
+	// Web build only. Returns an id; callback(id) runs once it is all placed.
+	static int l_place_schematic_sliced(lua_State *L);
+#endif
+
 	// place_schematic_on_vmanip(vm, p, schematic, rotation,
 	//     replacements, force_placement, flagstring)
 	static int l_place_schematic_on_vmanip(lua_State *L);

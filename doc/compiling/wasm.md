@@ -207,6 +207,11 @@ Chrome. `--game devtest` runs the same gate against the bare engine sandbox
 instead of the showcase, which is the useful comparison when a failure might be
 content-specific.
 
+Every run also prints the engine's stall record for the session
+(`Module.luantiPerf`: the longest server step, and the worst Lua callback batch
+or schematic place; see "Server step budget" in `wasm_porting.md`).
+`--step-budget-ms 50` turns it into a failure when a server step took longer.
+
 What the automation cannot decide stays manual: how the game feels to walk
 around in, mouse-look, sound, the pause menu, GPU rendering (the headless run
 uses software GL), and step 8 through the engine's own settings UI. Neither

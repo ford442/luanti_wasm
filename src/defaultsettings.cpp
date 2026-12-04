@@ -473,6 +473,9 @@ void set_default_settings()
 	settings->setDefault("wasm_mesh_threads", "1");
 	// Minimum server Receive() wait in ms (0 = off).
 	settings->setDefault("wasm_server_min_receive_ms", "5");
+	// Nodes core.place_schematic_sliced() fills in one server step (at least
+	// one mapblock, 4096 nodes, whatever this says).
+	settings->setDefault("wasm_schematic_slice_nodes", "4096");
 
 	// The browser proxy protocol is IPv4-only. Singleplayer also uses the
 	// in-process IPv4 loopback implemented by the Emscripten socket adapter.

@@ -23,7 +23,11 @@
 	if (typeof window === "undefined" || typeof Module === "undefined")
 		return;
 
-	var RING_VERSION = 2;
+	var RING_VERSION = 3;
+	// Words per frame record; the engine's PerfFrame has to be exactly this.
+	var FRAME_WORDS = 11;
+	// EmscriptenStallKind in src/porting_emscripten.h.
+	var STALL_KINDS = ["none", "luaCallbacks", "schematicPlace"];
 	// Header words: version, capacity, words per frame, written.
 	var HEADER_WORDS = 4;
 
@@ -48,7 +52,7 @@
 			return null;
 		var u32 = new Uint32Array(heap.buffer);
 		var word = base >>> 2;
-		if (u32[word] !== RING_VERSION || u32[word + 2] !== 8)
+		if (u32[word] !== RING_VERSION || u32[word + 2] !== FRAME_WORDS)
 			return null;
 		return {
 			u32: u32,
@@ -78,7 +82,10 @@
 				"primitives": r.u32[at + 4],
 				"meshQueue": r.u32[at + 5],
 				"serverSteps": r.u32[at + 6],
-				"serverActive": r.u32[at + 7]
+				"serverActive": r.u32[at + 7],
+				"stallMs": r.f32[at + 8],
+				"stallKind": r.u32[at + 9],
+				"serverStepMs": r.f32[at + 10]
 			});
 		}
 		return {"first": first, "next": r.written, "frames": out};
@@ -111,6 +118,21 @@
 			"p99": round(percentile(sorted, 99)),
 			"max": round(sorted.length ? sorted[sorted.length - 1] : 0)
 		};
+	}
+
+	/**
+	 * The longest stall the engine reported in these frames: a server Lua
+	 * callback batch or a schematic place, and the frame it fell in.
+	 * @param {Array<Record<string, number>>} frames
+	 */
+	function worstStall(frames) {
+		var worst = {"ms": 0, "kind": "none", "frame": -1};
+		for (var i = 0; i < frames.length; i++) {
+			if (frames[i]["stallMs"] > worst["ms"])
+				worst = {"ms": frames[i]["stallMs"],
+					"kind": STALL_KINDS[frames[i]["stallKind"]] || "unknown", "frame": i};
+		}
+		return worst;
 	}
 
 	/** @param {Array<Record<string, number>>} frames */
@@ -148,7 +170,10 @@
 			"drawcalls": distribution(column("drawcalls")),
 			"primitives": distribution(column("primitives")),
 			"meshQueue": distribution(mesh),
-			"meshQueueLast": mesh.length ? mesh[mesh.length - 1] : 0
+			"meshQueueLast": mesh.length ? mesh[mesh.length - 1] : 0,
+			"stallMs": distribution(column("stallMs")),
+			"serverStepMs": distribution(column("serverStepMs")),
+			"worstStall": worstStall(frames)
 		};
 	}
 

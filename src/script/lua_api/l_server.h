@@ -46,6 +46,13 @@ private:
 	// print(text)
 	static int l_print(lua_State *L);
 
+#ifdef __EMSCRIPTEN__
+	// log_slow_callback(modname, callback_name, microseconds)
+	// Reported by core.run_callbacks (builtin/common/register.lua) for a
+	// callback that took core.slow_callback_us or longer. Web build only.
+	static int l_log_slow_callback(lua_State *L);
+#endif
+
 	// chat_send_all(text)
 	static int l_chat_send_all(lua_State *L);
 

@@ -8396,6 +8396,22 @@ Schematics
         * place_center_y
         * place_center_z
 
+* `core.place_schematic_sliced(pos, schematic, rotation, replacements, force_placement, flags, callback)`
+    * **Web (Emscripten) build only**; `nil` everywhere else, so check for it.
+    * The arguments are those of `core.place_schematic`, plus `callback`, an
+      optional function. Returns an id (a number) at once, and places the
+      schematic across later server steps: a few mapblocks per step
+      (`wasm_schematic_slice_nodes`, at least one block), at most one slice per
+      step however many placements are waiting. `callback(id)` is called once
+      the last slice is down.
+    * The end state is `core.place_schematic`'s (node, `param1` light and
+      `param2`), including the order of `place_center_*` and Y-slice handling;
+      the difference is that for part of that time the map is half placed.
+    * The schematic is not cached in the engine: a file, a table or a
+      registered schematic is read or copied for this placement and dropped
+      when it finishes, so a changed file is read anew next time.
+    * Returns nil if the schematic could not be loaded.
+
 * `core.place_schematic_on_vmanip(vmanip, pos, schematic, rotation, replacements, force_placement, flags)`:
     * This function is analogous to core.place_schematic, but places a
       schematic onto the specified VoxelManip object `vmanip` instead of the

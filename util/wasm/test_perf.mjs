@@ -10,16 +10,17 @@ import test from "node:test";
 const source = await readFile(new URL("../../client/web/perf.js", import.meta.url), "utf8");
 
 function harness(search = "") {
-	const heap = new SharedArrayBuffer(4 * (5 + 8192 * 8));
+	const heap = new SharedArrayBuffer(4 * (5 + 8192 * 11));
 	const u32 = new Uint32Array(heap);
 	const f32 = new Float32Array(heap);
-	u32.set([2, 8192, 8, 0], 1);
+	u32.set([3, 8192, 11, 0], 1);
 	let now = 0;
 	let timer;
 	let raf;
 	let scale = 1;
 	let steps = 0;
 	let serverActive = true;
+	let stall = null;
 	const element = {hidden: true, textContent: ""};
 	const document = {hidden: false, getElementById: () => element};
 	const module = {
@@ -34,15 +35,28 @@ function harness(search = "") {
 		module, {location: {search}}, document, {now: () => now}, URLSearchParams,
 		fn => { raf = fn; }, fn => { timer = fn; });
 
+	function stallNext(ms, kind, serverStepMs) {
+		stall = {ms, kind, serverStepMs};
+	}
+
 	function advance(frameMs, seconds, drawMs = 5) {
 		for (let elapsed = 0; elapsed < seconds * 1000; elapsed += 250) {
 			for (let n = 0; n < Math.round(250 / frameMs); n++) {
-				const at = 5 + (u32[4] % 8192) * 8;
+				const at = 5 + (u32[4] % 8192) * 11;
 				f32[at] = frameMs;
 				f32[at + 1] = drawMs;
 				f32[at + 2] = 1;
 				u32[at + 6] = serverActive ? ++steps : steps;
 				u32[at + 7] = Number(serverActive);
+				f32[at + 8] = 0;
+				u32[at + 9] = 0;
+				f32[at + 10] = 0;
+				if (stall) {
+					f32[at + 8] = stall.ms;
+					u32[at + 9] = stall.kind;
+					f32[at + 10] = stall.serverStepMs;
+					stall = null;
+				}
 				Atomics.add(u32, 4, 1);
 			}
 			for (let n = 0; n < 15; n++)
@@ -51,7 +65,7 @@ function harness(search = "") {
 			timer();
 		}
 	}
-	return {module, element, document, advance, getScale: () => scale,
+	return {module, element, document, advance, stallNext, getScale: () => scale,
 		setServerActive: value => { serverActive = value; }};
 }
 
@@ -105,4 +119,32 @@ test("a short spike eventually recovers and a hidden page does not adapt", () =>
 	h.document.hidden = true;
 	h.advance(40, 5);
 	assert.equal(h.getScale(), 1);
+});
+
+test("the worst stall of a window is reported with its kind", () => {
+	const h = harness("?scale=1");
+	const perf = h.module.luantiPerf;
+	h.advance(16, 1);
+	assert.deepEqual(perf.summary({seconds: 1}).worstStall, {ms: 0, kind: "none", frame: -1});
+	const start = perf.cursor();
+	h.stallNext(120, 1, 140);
+	h.advance(16, 0.25);
+	h.stallNext(310, 2, 0);
+	h.advance(16, 0.25);
+	h.stallNext(80, 1, 95);
+	h.advance(16, 0.25);
+	const summary = perf.summary({since: start});
+	assert.equal(summary.worstStall.ms, 310);
+	assert.equal(summary.worstStall.kind, "schematicPlace");
+	assert.equal(summary.stallMs.max, 310);
+	assert.equal(summary.serverStepMs.max, 140);
+	const frame = perf.samples(start).frames[summary.worstStall.frame];
+	assert.equal(frame.stallMs, 310);
+});
+
+test("a ring of another version is ignored", () => {
+	const h = harness();
+	const heap = h.module.HEAPU8;
+	new Uint32Array(heap.buffer)[1] = 2;
+	assert.equal(h.module.luantiPerf.available(), false);
 });

@@ -864,6 +864,59 @@ core.register_on_generated(function(minp, maxp, _seed)
 	finish(minp, maxp, constructs)
 end)
 
+-- The nodes of one placement of `piece` whose on_construct has to run once they
+-- are on the map. stamp() collects these as it writes; the engine's own place
+-- writes the nodes without it, so they are listed from the piece instead.
+local function piece_constructs(piece, op)
+	local construct = {}
+	for n, name in ipairs(piece.names) do
+		construct[n] = has_on_construct(name)
+	end
+	local out = {}
+	local nodes, params = {}, {}
+	for z = 0, piece.size.z - 1 do
+		for y = 0, piece.size.y - 1 do
+			schems.read_row(piece, y, z, 0, piece.size.x - 1, nodes, params)
+			for x = 0, piece.size.x - 1 do
+				local n = nodes[x + 1]
+				if n ~= 0 and construct[n] then
+					out[#out + 1] = {pos = vector.new(op.x0 + x, op.y0 + y, op.z0 + z),
+						name = piece.names[n]}
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Places every instance of `name` one after another with the engine's sliced
+-- place (web build): each server step fills a few mapblocks of one instance,
+-- so a whole map goes down over many short steps instead of one long one.
+-- The result is what stamp() writes: every node of the committed file, over
+-- whatever is there, minus the nodes it was saved to skip.
+local function restamp_sliced(name, minp, maxp, done)
+	local instances = pieces[name].instances
+	local piece = schems.load(name)
+	local constructs = {}
+
+	local function place(index)
+		local op = instances[index]
+		if not op then
+			finish(minp, maxp, constructs)
+			done(#instances)
+			return
+		end
+		for _, entry in ipairs(piece_constructs(piece, op)) do
+			constructs[#constructs + 1] = entry
+		end
+		core.place_schematic_sliced({x = op.x0, y = op.y0, z = op.z0}, piece.path,
+			"0", nil, true, "", function()
+				place(index + 1)
+			end)
+	end
+	place(1)
+end
+
 -- Re-apply one piece's placements to a world that already exists, for
 -- `/lw_schem place`. Unlike chunk generation this overwrites whatever is there,
 -- including edits, because putting the committed version back is the point.
@@ -879,6 +932,12 @@ local function restamp(name, done)
 	end
 	core.emerge_area(minp, maxp, function(_, _, remaining)
 		if remaining > 0 then
+			return
+		end
+		-- Only the web build has the sliced place; everywhere else the piece
+		-- goes in through a voxel manipulator in one go, as it always has.
+		if core.place_schematic_sliced then
+			restamp_sliced(name, minp, maxp, done)
 			return
 		end
 		local vm = VoxelManip()

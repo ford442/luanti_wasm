@@ -18,6 +18,9 @@
 #include "scripting_server.h"
 #include "server.h"
 #include "serverenvironment.h"
+#ifdef __EMSCRIPTEN__
+#include "porting_emscripten.h"
+#endif
 
 #include <algorithm>
 
@@ -680,8 +683,30 @@ int ModApiServer::l_serialize_roundtrip(lua_State *L)
 	return 1;
 }
 
+#ifdef __EMSCRIPTEN__
+// log_slow_callback(modname, callback_name, microseconds)
+int ModApiServer::l_log_slow_callback(lua_State *L)
+{
+	const std::string mod = readParam<std::string>(L, 1, "??");
+	const std::string name = readParam<std::string>(L, 2, "??");
+	const double us = luaL_checknumber(L, 3);
+
+	warningstream << "Slow server callback: mod \"" << mod << "\", "
+		<< name << " callback took " << us / 1000.0 << " ms (budget "
+		<< porting::EMSCRIPTEN_SLOW_CALLBACK_US / 1000 << " ms)" << std::endl;
+	return 0;
+}
+#endif
+
 void ModApiServer::Initialize(lua_State *L, int top)
 {
+#ifdef __EMSCRIPTEN__
+	// builtin/common/register.lua times each callback only where this is set,
+	// so native builds and the client run the plain loop.
+	API_FCT(log_slow_callback);
+	lua_pushinteger(L, porting::EMSCRIPTEN_SLOW_CALLBACK_US);
+	lua_setfield(L, top, "slow_callback_us");
+#endif
 	API_FCT(request_shutdown);
 	API_FCT(get_server_status);
 	API_FCT(get_server_uptime);

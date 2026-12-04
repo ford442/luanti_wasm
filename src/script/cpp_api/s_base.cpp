@@ -11,6 +11,9 @@
 #include "server/player_sao.h"
 #include "filesys.h"
 #include "porting.h"
+#ifdef __EMSCRIPTEN__
+#include "porting_emscripten.h"
+#endif
 #include "server.h"
 #if CHECK_CLIENT_BUILD()
 #include "client/client.h"
@@ -388,7 +391,18 @@ void ScriptApiBase::runCallbacksRaw(int nargs,
 	// Stack now looks like this:
 	// ... <error handler> <run_callbacks> <table> <mode> <arg#1> <arg#2> ... <arg#n>
 
+#ifdef __EMSCRIPTEN__
+	// The page shows the worst stall of each frame (Module.luantiPerf). Only
+	// the server's batches count: the client's own callbacks are not what a
+	// loading world waits for, and the mapgen/async states are separate Lua.
+	const u64 started_us = porting::getTimeUs();
+#endif
 	int result = lua_pcall(L, nargs + 2, 1, error_handler);
+#ifdef __EMSCRIPTEN__
+	if (m_type == ScriptingType::Server)
+		porting::emscripten_note_stall(porting::EmscriptenStallKind::LuaCallbacks,
+				static_cast<u32>(porting::getTimeUs() - started_us));
+#endif
 	if (result != 0)
 		scriptError(result, fxn);
 

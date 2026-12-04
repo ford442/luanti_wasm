@@ -29,6 +29,10 @@
 #include <string_view>
 #include <shared_mutex>
 #include <condition_variable>
+#ifdef __EMSCRIPTEN__
+#include <deque>
+#include <memory>
+#endif
 
 class BanManager;
 class ChatEvent;
@@ -49,6 +53,7 @@ class ServerInventoryManager;
 class ServerModManager;
 class ServerScripting;
 class ServerThread;
+class SlicedSchematicPlacement;
 class Settings;
 
 struct ChatEventChat;
@@ -319,6 +324,21 @@ public:
 
 	// Envlock and conlock should be locked when using scriptapi
 	inline ServerScripting *getScriptIface() { return m_script.get(); }
+
+#ifdef __EMSCRIPTEN__
+	/*
+		Web build: places a schematic a few mapblocks per server step instead
+		of in one call, so that a large one does not hold the thread for the
+		whole of it (src/mapgen/mg_schematic_sliced.h). Call with the envlock
+		held, as every Lua API function is.
+		@param callback_ref registry reference of a function to call with the
+			returned id once the last slice is placed, or LUA_NOREF
+		@return the placement's id
+	*/
+	u32 queueSlicedPlacement(std::unique_ptr<SlicedSchematicPlacement> placement,
+		int callback_ref, const std::string &origin);
+	size_t getSlicedPlacementCount() const { return m_sliced_placements.size(); }
+#endif
 
 	// actions: time-reversed list
 	// Return value: success/failure
@@ -679,6 +699,20 @@ private:
 
 	// Environment mutex (envlock)
 	std::mutex m_env_mutex;
+
+#ifdef __EMSCRIPTEN__
+	struct SlicedPlacementJob {
+		u32 id;
+		std::unique_ptr<SlicedSchematicPlacement> placement;
+		int callback_ref;
+		std::string origin;
+	};
+	// Behind m_env_mutex
+	std::deque<SlicedPlacementJob> m_sliced_placements;
+	u32 m_next_sliced_placement_id = 1;
+	// Places one slice of the oldest queued placement. Takes the envlock.
+	void stepSlicedPlacements();
+#endif
 
 	// World directory
 	std::string m_path_world;

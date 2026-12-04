@@ -1254,10 +1254,102 @@ settings (defaults keep the old behaviour until measured):
 | `wasm_mesh_app_thread_items` | `processOnThisThread(4)` every client step (`src/client/client.cpp`) | `4` (`0` = off) |
 | `wasm_mesh_threads` | forced one mesh thread (`mesh_generator_thread.cpp`) | `1` (`0` = normal auto) |
 | `wasm_server_min_receive_ms` | 5 ms `Receive()` floor (`server.cpp`) | `5` (`0` = off) |
+| `wasm_schematic_slice_nodes` | (new) nodes `core.place_schematic_sliced` fills per server step, never fewer than one mapblock | `4096` |
 
 Removing one: set it to `0` in `minetest.conf`, run
 `test_async_main_loop.py` and `test_first_playable.py`, and compare frame
 times and mesh latency before flipping the default.
+
+### Server step budget
+
+Goal: no server step holds its thread for more than 50 ms, and when one does,
+the page can say which one.
+
+**What the canvas waits for.** The engine runs on application workers
+(`-sPROXY_TO_PTHREAD=1`), and the server and emerge threads are workers of
+their own. A long Lua callback therefore stops the *server* (input handling,
+block sending, every other mod), and anything that needs the script lock. It
+does not stop the render loop, which does not take that lock. What a player
+sees is dig and place feedback arriving late, or blocks arriving late.
+
+**Recording it** (`Module.luantiPerf`, ring version 3). Each frame record
+carries three more numbers (`client/web/perf.js`):
+
+| Field | Meaning |
+|-------|---------|
+| `stallMs`, `stallKind` | the worst stall reported since the previous record: `luaCallbacks` (one batch of server Lua callbacks, `ScriptApiBase::runCallbacksRaw`) or `schematicPlace` (`core.place_schematic`, or one slice of a sliced place) |
+| `serverStepMs` | the longest `Server::AsyncRunStep` that ended since the previous record, including time spent waiting for the script lock an emerge thread holds during `on_generated` |
+
+`summary()` adds `stallMs`, `serverStepMs` (distributions) and `worstStall`
+(`{ms, kind, frame}`). A server Lua callback that runs 50 ms or longer is also
+one `warningstream` line, from `core.run_callbacks` (`builtin/common/register.lua`),
+which times each callback only where `core.slow_callback_us` is set (the web
+server's Lua, `l_server.cpp`):
+
+```
+WARNING[Emerge-0]: Slow server callback: mod "lw_world", register_on_generated callback took 196.203 ms (budget 50 ms)
+```
+
+Logging only: nothing interrupts a callback (a `lua_sethook` that yields
+mid-callback would corrupt the sandbox).
+
+**What actually runs long, measured.** Native Debug build, `luanti_web` world,
+the stages of one `lw_world` `on_generated` call (one mapchunk, 80x80x80
+nodes, over nine chunks):
+
+| Stage | ms |
+|-------|----|
+| `vm:get_data()` + `get_param2_data()` | 52-66 |
+| Lua stamp of every op and map inside the chunk | 7-25 |
+| `vm:set_data()` + `set_param2_data()` | 31-38 |
+| `vm:calc_lighting()` | 68-122 |
+| `vm:write_to_map()` + `update_liquids()` | 16-21 |
+| **whole callback** | **195-270** |
+
+Every chunk of the atlas pays this, because the sea is stamped too. The part
+that depends on the maps is the Lua stamp: the heaviest map per chunk (the
+snowy mountain, 44,800 cells) costs about 3 ms of Lua 5.1 on a CI-class CPU,
+`util/content/test_luanti_web_maps.py` (`test_stamp_work_per_call`) holds the
+cells one chunk may stamp at 48,000. The rest is the engine moving 512,000
+nodes through Lua tables and lighting them, which no map can slice. So the
+premise that `lw_world` places a whole schematic in one step does not hold:
+it never calls `core.place_schematic`. Slicing the *place* does not shorten
+`on_generated`; what would is not using Lua tables for the whole chunk (for
+example the engine's `place_schematic_on_vmanip`, or one box fill in C++).
+These are Debug-native numbers; the wasm figures come from
+`test_first_playable.py`, which prints the record on every run and fails above
+a budget when given `--step-budget-ms 50`. The budget is not on in CI until
+the record has been read from a real wasm build: a native Debug run of the
+same world is over it on the callback alone.
+
+**Sliced place** (`src/mapgen/mg_schematic_sliced.h`). `core.place_schematic_sliced`
+(web build only, documented in `doc/lua_api.md`) places a schematic a few
+mapblocks per server step: `Server::stepSlicedPlacements()` runs one slice of
+the oldest queued placement per step, under the envlock, and calls the Lua
+callback after the last. Native builds keep `core.place_schematic` as it was
+and do not have the function. The slicer itself is plain C++ (it needs no
+Emscripten), which is how `TestSchematicSliced` checks it: on a `DummyMap` the
+end state of a sliced place equals `Schematic::placeOnMap`'s for every node of
+the area and a block of margin (content, `param2` and the light in `param1`),
+for all four rotations, forced and unforced, and for one block or several per
+slice. It places from the bottom up: lit from the top down, the light differs
+from the one-shot result along slice borders. A schematic with probabilities
+other than "always" draws its random numbers in another order, so the nodes
+that survive differ, as they do between two `place_schematic` calls.
+
+`lw_world` uses it in `/lw_schem place` (`restamp`), the only place it puts a
+whole piece down in one go: on the web build each instance goes through the
+engine with `force_placement`, then `on_construct` and the infotext labels are
+applied, as the voxel-manipulator path does. Measured natively (Debug), with
+the guards swapped for a test macro and a probe mod that wrecks a map's
+footprint and puts it back: the Waterfall cascade (58,240 cells, the biggest
+box) goes down in 23 slices of 1.3-12 ms each at the default budget, and the
+snowy mountain (44,800) comes back exactly as the generator made it: same node
+and `param2` at every position, same infotexts, through either path.
+
+**Before the next maps (#130-#135).** `map.sqlite` I/O still goes through the
+browser main thread (#117), which stalls the server whatever Lua does;
+slicing on top of that still freezes proxy mode. Land #117 first.
 
 ### WebGL context
 

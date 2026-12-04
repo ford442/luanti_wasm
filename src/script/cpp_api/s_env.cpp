@@ -298,6 +298,30 @@ void ScriptApiEnv::readLBMs()
 	lua_pop(L, 1);
 }
 
+#ifdef __EMSCRIPTEN__
+void ScriptApiEnv::on_sliced_placement_done(int callback_ref, u32 id,
+	const std::string &origin)
+{
+	// The caller holds the envlock, which has to be taken before the script
+	// lock (see on_emerge_area_completion).
+	SCRIPTAPI_PRECHECKHEADER
+
+	int error_handler = PUSH_ERROR_HANDLER(L);
+
+	lua_rawgeti(L, LUA_REGISTRYINDEX, callback_ref);
+	luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
+	luaL_checktype(L, -1, LUA_TFUNCTION);
+
+	lua_pushinteger(L, id);
+
+	setOriginDirect(origin.c_str());
+
+	PCALL_RES(lua_pcall(L, 1, 0, error_handler));
+
+	lua_pop(L, 1); // Pop error handler
+}
+#endif
+
 void ScriptApiEnv::on_emerge_area_completion(
 	v3s16 blockpos, int action, ScriptCallbackState *state)
 {

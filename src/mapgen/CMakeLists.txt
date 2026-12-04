@@ -17,6 +17,7 @@ set(mapgen_SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/mg_decoration.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/mg_ore.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/mg_schematic.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/mg_schematic_sliced.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/treegen.cpp
 	PARENT_SCOPE
 )

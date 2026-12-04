@@ -13,6 +13,7 @@ class ServerMap;
 class MMVManip;
 class NodeResolver;
 class Server;
+class SlicedSchematicPlacement;
 
 /*
 	Minetest Schematic File Format
@@ -99,6 +100,8 @@ public:
 	void applyProbabilities(v3s16 p0,
 		std::vector<std::pair<v3s16, u8> > *plist,
 		std::vector<std::pair<s16, u8> > *splist);
+
+	friend class SlicedSchematicPlacement; // m_ndef
 
 	std::vector<content_t> c_nodes;
 	u32 flags = 0;
