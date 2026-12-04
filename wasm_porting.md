@@ -694,7 +694,7 @@ Bundle:
   `lw_world` keeps each loaded schematic run-length encoded, a row at a time,
   in two Lua strings (three bytes per run, three per row), so a map costs its
   runs rather than its box. Measured with `lw_world`'s own loader under Lua 5.1,
-  the nineteen maps keep **197 KiB** between them (19 KiB for the busiest, the
+  the twenty maps keep **212 KiB** between them (19 KiB for the busiest, the
   58,240-cell waterfall cascade; 17 KiB for the Halloween lane; 16 KiB for the 44,800-cell snow
   mountain), where the previous one-slot-per-cell arrays (node and `param2`,
   air included, 16 bytes a slot, rounded to a power of two) kept 10.0 MiB.
@@ -703,11 +703,15 @@ Bundle:
   now what limits a single map. `util/content/test_luanti_web_maps.py`
   repeats the measurement, round-trips every cell through the encoding, and
   fails past 512 KiB kept (64 KiB for one map), a 16 MiB load peak, 65,536
-  cells in one map, or 512,000 cells in the pack (a creep guard; the nineteen
-  maps are 511,110, the two Weeks on Fire islands 36,898 of them, the
+  cells in one map, or 540,000 cells in the pack (a creep guard; the twenty
+  maps are 539,622, the two Weeks on Fire islands 36,898 of them, the
   waterfall cascade 58,240, the two Christmas islands 70,080, Cliff Rim
-  Overlook 30,720, the sky arches 28,224 and the slot canyon 15,680). The history of the old caps is in
-  `games/luanti_web/docs/maps.md` ("Budget").
+  Overlook 30,720, the sky arches 28,224, the slot canyon 15,680 and the crater
+  rim 28,512). The slot canyon had left 890 cells of the old 512,000, so the
+  crater rim raised the cell cap on purpose to 540,000: measured, it keeps
+  15.7 KiB and peaks at 6.8 MiB while loading, so the kept-heap cap (512 KiB),
+  the per-map cap and the 16 MiB load peak did not move. The history of the old
+  caps is in `games/luanti_web/docs/maps.md` ("Budget").
 * Short sound effects as mono Vorbis under a few KiB each: the lighthouse horn
   and the thunder chapel's three thunder rolls
   (`games/luanti_web/mods/lw_maps/sounds/lw_thunder.{1,2,3}.ogg`, under

@@ -1530,6 +1530,34 @@ lw_maps.register({
 	}),
 })
 
+lw_maps.register({
+	id = "crater_rim",
+	title = "Crater rim",
+	blurb = "A full circuit of a lava crater's rim: four viewing platforms at " ..
+		"four heights, a glass bridge across part of the crater, and the lake " ..
+		"below changing angle with every step.",
+	-- East of Cliff Rim Overlook, by a spur from its east beach.
+	size = {x = 36, y = 22, z = 36},
+	origin = {x = 194, y = BASE, z = -13},
+	spawn = {x = 194, y = BASE + 4, z = 4},
+	-- The smoke caldera's overcast red hour, a little deeper and with the fog
+	-- a little closer: from the rim the far side of the crater is a warm
+	-- silhouette and the lava is the brightest thing in it.
+	day_night_ratio = 0.32,
+	sky = lw_maps.sky({
+		sky = "#4e2420", horizon = "#bc4a2a",
+		night_sky = "#261010", night_horizon = "#641e16", indoors = "#361814",
+		sun_tint = "#ff7438", moon_tint = "#9c4838",
+		fog = 56, fog_start = 0.2,
+	}),
+	-- Embers lifting off the lake (the generator's RC_VENT, RC_LAVA and
+	-- RC_FLOOR): a handful at a time, so the heat has something to rise
+	-- through.
+	ambient = {
+		{kind = "embers", min = {x = 13, y = 6, z = 13}, max = {x = 22, y = 7, z = 22}},
+	},
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------
