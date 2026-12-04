@@ -29,7 +29,7 @@ Layout, in the atlas the hub plaza sits in the middle of::
     [ wof christmas ]
              [ halloween ]------[ hub ]------[ fruit garden ]-[ christmas ]
                                   |
-    [ lighthouse ]  [ snow mountain ]   [ rainbow storm ]
+    [ lighthouse ]  [ snow mountain ]   [ rainbow storm ]-[ sky arches ]
 
 and the Around arena north-east of the hub, beyond the gallery, with the
 thunder chapel mirroring it north-west, beyond the library, and a larger
@@ -40,7 +40,8 @@ turns twice. The two Weeks on Fire islands are spurs: the laser serpent off
 the mouth of the caldera's tube, the mirror hall off the end of the bazaar's
 arcade, and so are the two Christmas islands: the village off the far end of
 the fruit garden's path, the Weeks on Fire Christmas off the south side of
-the serpent's field;
+the serpent's field, Cliff Rim Overlook is a spur off the Christmas village's
+east side, and the sky arches are a spur off the rainbow storm's east landing;
 lw_world/maps.lua has the legs, and games/luanti_web/docs/maps.md the recipe
 for adding a map.
 
@@ -3869,6 +3870,300 @@ def build_cliff_rim() -> Build:
 
 
 # --------------------------------------------------------------------------
+# 18. Sky arches
+# --------------------------------------------------------------------------
+
+# Four small platforms in the air, climbed in a square spiral by three thin
+# stair-arches: the causeway landing (south-west), the terrace (south-east),
+# the glass-floor platform (north-east) and the crown (north-west), each one
+# smaller and more open than the last. The box is mostly air on purpose: the
+# view is the point, and the sea under it is the "void" the fog hides.
+SKY_SIZE = (28, 36, 28)
+# The causeway lands on the west face, on the landing's middle row.
+SKY_SPAWN = (0, FLOOR, 4)
+SKY_RISE = 8                        # deck to deck, platform to platform
+
+# `deck` is the local y of the platform's top layer: the node you stand on.
+SKY_LANDING = dict(x0=0, x1=8, z0=0, z1=8, deck=SURFACE)
+SKY_TERRACE = dict(x0=20, x1=27, z0=1, z1=8, deck=SURFACE + SKY_RISE)
+SKY_GLASS = dict(x0=21, x1=27, z0=21, z1=27, deck=SURFACE + 2 * SKY_RISE)
+SKY_CROWN = dict(x0=2, x1=6, z0=22, z1=26, deck=SURFACE + 3 * SKY_RISE)
+SKY_PLATFORMS = (SKY_LANDING, SKY_TERRACE, SKY_GLASS, SKY_CROWN)
+
+# An arch is a three-wide deck, one node thick, from one platform's edge to
+# the next one's. `axis` is the way it runs, `step` the sign of that run,
+# `start` the first column along it and `lateral` the middle row across it.
+# `hoop` is what its rings are made of: stone, glass, polished stone.
+SKY_ARCHES = (
+	dict(axis="x", step=1, start=9, length=11, lateral=4,
+		src=SKY_LANDING, dst=SKY_TERRACE, hoop=BRICK),
+	dict(axis="z", step=1, start=9, length=12, lateral=24,
+		src=SKY_TERRACE, dst=SKY_GLASS, hoop=GLASS),
+	dict(axis="x", step=-1, start=20, length=14, lateral=24,
+		src=SKY_GLASS, dst=SKY_CROWN, hoop=POLISHED),
+)
+SKY_HOOP_SPACING = 3                # columns between rings
+SKY_HOOP_GAP = 2                    # chase places a platform crossing is worth
+
+SKY_DECK_STAIR_FACING = {("x", 1): EAST, ("x", -1): WEST, ("z", 1): NORTH, ("z", -1): SOUTH}
+
+
+def arch_profile(length: int, y_from: int, y_to: int) -> list[tuple[str, int]]:
+	"""The node (kind, y) of each column of a stair-arch, from deck to deck.
+
+	A walker climbs at most half a node at a time, so the deck is built in
+	half-node *levels* (twice the surface height) and each column is one of
+	three things: a block (``B``, its surface half a node over its centre), a
+	slab (``S``, at its centre) or a stair going up (``U``), which is a half
+	step in and another out. Between one column and the next the surface
+	rises at most one level; inside a stair it rises one more, so a flight of
+	stairs climbs a full node per column and slabs and blocks ease it in and
+	out. The arch only ever climbs: no step back down, no overshoot of the
+	deck it lands on.
+
+	The solver is a small dynamic programme over (exit level, kind) that
+	follows a smoothstep from one deck to the other, and charges a little for
+	every change of kind so that a flight stays a flight.
+	"""
+	start, end = 2 * y_from + 1, 2 * y_to + 1
+	options = []
+	for y in range(y_from, y_to + 2):
+		options += [("B", y, 2 * y + 1, 2 * y + 1), ("S", y, 2 * y, 2 * y),
+			("U", y, 2 * y, 2 * y + 1)]
+	best = {(start, "B"): (0.0, [])}
+	for index in range(length):
+		t = (index + 0.5) / length
+		target = start + (end - start) * t * t * (3 - 2 * t)
+		following = {}
+		for (level, last), (cost, path) in best.items():
+			for kind, y, entry, exit_ in options:
+				if not 0 <= entry - level <= 1 or exit_ > end:
+					continue
+				total = cost + ((entry + exit_) / 2 - target) ** 2
+				if kind != last:
+					total += 0.35
+				if (exit_, kind) not in following or total < following[(exit_, kind)][0]:
+					following[(exit_, kind)] = (total, path + [(kind, y)])
+		best = following
+	finals = [found for (level, _), found in best.items() if level >= end - 1]
+	if not finals:
+		raise SystemExit(f"no stair-arch from y {y_from} to y {y_to} in {length} columns")
+	return min(finals, key=lambda found: found[0])[1]
+
+
+_SKY_PROFILES: dict[int, list[tuple[str, int]]] = {}
+
+
+def sky_arch_nodes(index: int) -> list[tuple[str, int]]:
+	if index not in _SKY_PROFILES:
+		arch = SKY_ARCHES[index]
+		_SKY_PROFILES[index] = arch_profile(arch["length"],
+			arch["src"]["deck"], arch["dst"]["deck"])
+	return _SKY_PROFILES[index]
+
+
+def sky_arch_cell(index: int, column: int, across: int = 0) -> tuple[int, int]:
+	"""Local (x, z) of ``column`` along arch ``index``, ``across`` off its middle."""
+	arch = SKY_ARCHES[index]
+	along = arch["start"] + arch["step"] * column
+	if arch["axis"] == "x":
+		return along, arch["lateral"] + across
+	return arch["lateral"] + across, along
+
+
+def sky_arch_stand(index: int, column: int) -> tuple[int, int, int]:
+	"""Where feet go on the middle of a column: one above its node."""
+	x, z = sky_arch_cell(index, column)
+	return x, sky_arch_nodes(index)[column][1] + 1, z
+
+
+def sky_hoop_columns(index: int) -> list[int]:
+	"""The columns whose deck carries a ring: every third, clear of both ends."""
+	length = SKY_ARCHES[index]["length"]
+	return list(range(1, length - 1, SKY_HOOP_SPACING))
+
+
+def sky_hoop_places() -> list[list[int]]:
+	"""Each ring's place in the chase loop, in the order a visitor meets them.
+
+	The count runs on from ring to ring and jumps `SKY_HOOP_GAP` over each
+	platform, so the light that climbed one arch is climbing the next as you
+	cross the deck between them.
+	"""
+	places, count = [], 0
+	for index in range(len(SKY_ARCHES)):
+		columns = sky_hoop_columns(index)
+		places.append([count + n for n in range(len(columns))])
+		count += len(columns) + SKY_HOOP_GAP
+	return places
+
+
+def build_sky_arch(build: Build, index: int) -> None:
+	arch = SKY_ARCHES[index]
+	nodes = sky_arch_nodes(index)
+	forward = SKY_DECK_STAIR_FACING[(arch["axis"], arch["step"])]
+	for column, (kind, y) in enumerate(nodes):
+		for across in (-1, 0, 1):
+			x, z = sky_arch_cell(index, column, across)
+			if kind == "B":
+				build.set(x, y, z, BRICK)
+			elif kind == "S":
+				build.set(x, y, z, BRICK_SLAB)
+			else:
+				# The high side of a stair is the way it is climbed.
+				build.set(x, y, z, BRICK_STAIR, forward)
+
+	# The rings: a stone (or glass) hoop over the deck, an amber lantern at
+	# each shoulder, and at the crown a crystal under a chase controller.
+	places = sky_hoop_places()[index]
+	for column, place in zip(sky_hoop_columns(index), places):
+		y = nodes[column][1]
+		for side in (-2, 2):
+			x, z = sky_arch_cell(index, column, side)
+			build.set(x, y, z, arch["hoop"])
+			build.set(x, y + 1, z, LANTERN)
+			build.set(x, y + 2, z, arch["hoop"])
+		for across in (-1, 0, 1):
+			x, z = sky_arch_cell(index, column, across)
+			build.set(x, y + 3, z, arch["hoop"])
+		x, z = sky_arch_cell(index, column)
+		build.set(x, y + 3, z, CRYSTAL_DIM)
+		build.set(x, y + 4, z, CHASE, place % 8)
+
+
+def hang_rock(build: Build, box: dict, material: str) -> None:
+	"""An inverted stepped pyramid under a platform, ending in a lit crystal."""
+	x0, x1, z0, z1 = box["x0"], box["x1"], box["z0"], box["z1"]
+	y, inset = box["deck"] - 1, 0
+	while x0 + inset <= x1 - inset and z0 + inset <= z1 - inset:
+		narrow = min(x1 - x0, z1 - z0) + 1 - 2 * inset <= 2
+		build.box(x0 + inset, y, z0 + inset, x1 - inset, y, z1 - inset,
+			CRYSTAL if narrow else material)
+		if narrow:
+			return
+		inset, y = inset + 1, y - 1
+
+
+def edge_cells(box: dict) -> list[tuple[int, int]]:
+	cells = []
+	for x in range(box["x0"], box["x1"] + 1):
+		for z in range(box["z0"], box["z1"] + 1):
+			if x in (box["x0"], box["x1"]) or z in (box["z0"], box["z1"]):
+				cells.append((x, z))
+	return cells
+
+
+def lamp_post(build: Build, x: int, y: int, z: int, height: int = 2) -> None:
+	build.box(x, y, z, x, y + height - 1, z, COLUMN)
+	build.set(x, y + height, z, LANTERN)
+
+
+def rail(build: Build, box: dict, openings: list[tuple[int, int]]) -> None:
+	"""A fence round a platform's edge, but not across the way on or off it."""
+	for x, z in edge_cells(box):
+		if (x, z) not in openings:
+			build.set(x, box["deck"] + 1, z, FENCE)
+
+
+def build_sky_landing(build: Build) -> None:
+	p = SKY_LANDING
+	# The landing is an islet: rock to the seabed, paving at the causeway's
+	# own level, and a polished border so it reads as set apart from the sea.
+	build.box(p["x0"], 0, p["z0"], p["x1"], p["deck"] - 1, p["z1"], STONE)
+	build.box(p["x0"], p["deck"], p["z0"], p["x1"], p["deck"], p["z1"], PAVING)
+	for x, z in edge_cells(p):
+		build.set(x, p["deck"], z, POLISHED)
+	# A compass rose in the paving, round a gold stud.
+	cx, cz = 4, 4
+	for x in range(p["x0"], p["x1"] + 1):
+		for z in range(p["z0"], p["z1"] + 1):
+			if 2.2 <= math.hypot(x - cx, z - cz) <= 3.2:
+				build.set(x, p["deck"], z, POLISHED)
+	build.set(cx, p["deck"], cz, GOLD)
+	mouths = [(0, z) for z in (3, 4, 5)] + [(8, z) for z in (3, 4, 5)]
+	rail(build, p, mouths + [(0, 0), (0, 8), (8, 0), (8, 8)])
+	for x, z in ((0, 0), (0, 8), (8, 0), (8, 8)):
+		lamp_post(build, x, p["deck"] + 1, z)
+
+
+def build_sky_terrace(build: Build) -> None:
+	p = SKY_TERRACE
+	build.box(p["x0"], p["deck"], p["z0"], p["x1"], p["deck"], p["z1"], BRICK)
+	for x, z in edge_cells(p):
+		build.set(x, p["deck"], z, POLISHED)
+	cx, cz = 23.5, 4.5
+	for x in range(p["x0"], p["x1"] + 1):
+		for z in range(p["z0"], p["z1"] + 1):
+			if math.hypot(x - cx, z - cz) <= 1.5:
+				build.set(x, p["deck"], z, POLISHED)
+	hang_rock(build, p, STONE)
+	corners = [(p["x0"], p["z0"]), (p["x0"], p["z1"]), (p["x1"], p["z0"]), (p["x1"], p["z1"])]
+	mouths = [(p["x0"], z) for z in (3, 4, 5)] + [(x, p["z1"]) for x in (23, 24, 25)]
+	rail(build, p, mouths + corners)
+	for x, z in corners:
+		lamp_post(build, x, p["deck"] + 1, z)
+	# Two beds of glowing plants in the corners the rail leaves quiet.
+	for x, z in ((p["x1"] - 1, p["z0"] + 1), (p["x1"] - 1, p["z1"] - 1)):
+		build.set(x, p["deck"] + 1, z, GLOW_FERN)
+
+
+def build_sky_glass(build: Build) -> None:
+	p = SKY_GLASS
+	# The floor: a polished ring and, inside it, glass the whole way across.
+	build.box(p["x0"], p["deck"], p["z0"], p["x1"], p["deck"], p["z1"], POLISHED)
+	build.box(p["x0"] + 1, p["deck"], p["z0"] + 1, p["x1"] - 1, p["deck"], p["z1"] - 1, GLASS)
+	# A rim under the ring, nothing under the glass: look straight down.
+	for x, z in edge_cells(p):
+		build.set(x, p["deck"] - 1, z, POLISHED)
+	for x, z in ((p["x0"], p["z0"]), (p["x0"], p["z1"]), (p["x1"], p["z0"]), (p["x1"], p["z1"])):
+		lamp_post(build, x, p["deck"] + 1, z)
+	# A plumb line hung from the middle of the floor, ending in a lit
+	# crystal, so there is something to look down at that is far below.
+	cx, cz = 24, 24
+	build.box(cx, p["deck"] - 4, cz, cx, p["deck"] - 1, cz, FENCE)
+	build.set(cx, p["deck"] - 5, cz, CRYSTAL)
+
+
+def build_sky_crown(build: Build) -> None:
+	p = SKY_CROWN
+	build.box(p["x0"], p["deck"], p["z0"], p["x1"], p["deck"], p["z1"], POLISHED)
+	for x, z in edge_cells(p):
+		build.set(x, p["deck"], z, GOLD)
+	hang_rock(build, p, STONE)
+	top = p["deck"] + 5
+	# The open pavilion: four slender posts, a thin gold frame over them
+	# and, in the middle on a mast, the brightest light there is.
+	corners = [(p["x0"], p["z0"]), (p["x0"], p["z1"]), (p["x1"], p["z0"]), (p["x1"], p["z1"])]
+	for x, z in corners:
+		build.box(x, p["deck"] + 1, z, x, top - 1, z, COLUMN)
+		build.set(x, top, z, LANTERN)
+	for x in range(p["x0"] + 1, p["x1"]):
+		build.set(x, top, p["z0"], GOLD)
+		build.set(x, top, p["z1"], GOLD)
+	for z in range(p["z0"] + 1, p["z1"]):
+		build.set(p["x0"], top, z, GOLD)
+		build.set(p["x1"], top, z, GOLD)
+	cx, cz = 4, 24
+	build.set(cx, p["deck"] + 1, cz, GOLD)
+	build.box(cx, p["deck"] + 2, cz, cx, top - 1, cz, FENCE)
+	build.set(cx, top, cz, STAR)
+
+
+def build_sky_arches() -> Build:
+	sx, sy, sz = SKY_SIZE
+	build = Build(sx, sy, sz)
+	# The sea, at the atlas's own level, under everything.
+	build.box(0, 0, 0, sx - 1, SURFACE - 1, sz - 1, WATER)
+	build_sky_landing(build)
+	build_sky_terrace(build)
+	build_sky_glass(build)
+	build_sky_crown(build)
+	for index in range(len(SKY_ARCHES)):
+		build_sky_arch(build, index)
+	return build
+
+
+# --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
 
@@ -3916,6 +4211,7 @@ SPECS = [
 	MapSpec("map_christmas", XMAS_SIZE, XMAS_SPAWN, build_christmas),
 	MapSpec("map_wof_christmas", WOF_XMAS_SIZE, WOF_XMAS_SPAWN, build_wof_christmas),
 	MapSpec("map_cliff_rim", CLIFF_SIZE, CLIFF_SPAWN, build_cliff_rim),
+	MapSpec("map_sky_arches", SKY_SIZE, SKY_SPAWN, build_sky_arches),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
