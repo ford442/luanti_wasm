@@ -41,7 +41,8 @@ the mouth of the caldera's tube, the mirror hall off the end of the bazaar's
 arcade, and so are the two Christmas islands: the village off the far end of
 the fruit garden's path, the Weeks on Fire Christmas off the south side of
 the serpent's field, Cliff Rim Overlook is a spur off the Christmas village's
-east side, and the sky arches are a spur off the rainbow storm's east landing;
+east side, the sky arches are a spur off the rainbow storm's east landing, and
+the crater rim is a spur off Cliff Rim Overlook's east beach;
 lw_world/maps.lua has the legs, and games/luanti_web/docs/maps.md the recipe
 for adding a map.
 
@@ -4365,6 +4366,341 @@ def build_slot_canyon() -> Build:
 
 
 # --------------------------------------------------------------------------
+# 20. Crater rim
+# --------------------------------------------------------------------------
+#
+# The smoke caldera's grammar, opened out and turned inside out: nothing to
+# go down into and no tube to go through, only the rim. A wide, low crest
+# runs all the way round a crater with a lava lake at the bottom of it, rolling
+# up and down a few nodes as it goes, so every step round changes the angle on
+# the lava. Four viewing platforms stand out over the drop at four different
+# heights, and a glass bridge crosses part of the crater from the north
+# platform to the far side. The ring trail up the outer flank is the
+# caldera's, climbing from the west face round the south to the crest.
+RC_SIZE = (36, 22, 36)
+# The causeway lands on the west face, at the trailhead.
+RC_SPAWN = (0, FLOOR, 17)
+
+RC_VENT = (17.5, 17.5)              # centre of the crater, in x and z
+RC_BASE_RADIUS = 17.5               # where the outer flank meets the ash field
+RC_RIM_IN = 9.0                     # the crater's lip; the walkway starts here
+RC_RIM_OUT = 13.0                   # and ends here: four nodes wide
+RC_FLOOR = SURFACE + 2              # local y of the crater floor and the lava
+RC_BASIN = 6.5                      # flat floor inside this radius
+RC_LAVA = 5.4                       # and the lava lake inside that
+RC_WALL = 3.4                       # nodes of rise per node of radius, inside
+
+# The crest's tread height by bearing (degrees, east = 0, north = 90): flat
+# where a platform stands, easing between them at no more than a node every
+# two or three steps. A step up or down of one node at 283 is the walkway
+# changing level where the bridge's south foot begins. It is a list of
+# (bearing, tread y) in ascending order of bearing, and wraps.
+RC_PROFILE = (
+	(14, 13), (52, 15), (104, 15), (166, 17), (194, 17),
+	(256, 14), (282, 14), (283, 15), (306, 15), (346, 13),
+)
+
+# The four platforms, one per compass point, each a 6-wide deck cantilevered in
+# from the lip: (name, axis, how far from the vent its tip is, lateral span).
+# Their levels are the crest's own at that bearing (see RC_PROFILE).
+RC_DECK_SPAN = (15, 20)             # the lateral cells every deck covers
+RC_PLATFORMS = (
+	("east", "+x", 6.5),
+	("north", "+z", 6.0),
+	("west", "-x", 5.5),
+	("south", "-z", 4.5),
+)
+# The glass bridge: four wide, along z, off the vent's axis so that it
+# crosses the lava's near edge rather than its middle. From the north platform
+# to the south foot, both at the same level.
+RC_BRIDGE_X = (21, 24)
+RC_BRIDGE_LEVEL = 15
+RC_BRIDGE_Z = (8, 27)               # past the lip at both ends
+# Lamp posts on the crest's outer edge: sixteen of them, one per 22.5 degrees.
+# Each has a chase controller, its place being its bearing's, so a pair of lit
+# lanterns runs round the crater (lw_maps.CHASE_PERIOD is eight places).
+RC_POSTS = 16
+# Two basalt spires standing in the lake, so the lava has something to move
+# against as you walk round: (dx, dz from the vent, height above the floor).
+RC_SPIRES = ((-1.5, 1.0, 5), (2.5, -2.0, 3))
+
+
+def rc_polar(x: float, z: float) -> tuple[float, float]:
+	"""(radius, bearing in degrees) from the vent."""
+	dx, dz = x - RC_VENT[0], z - RC_VENT[1]
+	return math.hypot(dx, dz), math.degrees(math.atan2(dz, dx)) % 360
+
+
+def rc_crest(bearing: float) -> int:
+	"""Tread y of the crest at a bearing: piecewise linear through RC_PROFILE,
+	rounded to a node."""
+	n = len(RC_PROFILE)
+	a = bearing if bearing >= RC_PROFILE[0][0] else bearing + 360
+	for i in range(n):
+		a0, l0 = RC_PROFILE[i]
+		a1, l1 = RC_PROFILE[(i + 1) % n]
+		if i == n - 1:
+			a1 += 360
+		if a0 <= a <= a1:
+			t = (a - a0) / (a1 - a0)
+			return int(math.floor(l0 + (l1 - l0) * t + 0.5))
+	raise AssertionError(bearing)
+
+
+def rc_height(x: float, z: float) -> int:
+	"""Top of the crater's mass at (x, z), as a local y."""
+	radius, bearing = rc_polar(x, z)
+	crest = rc_crest(bearing)
+	if radius >= RC_BASE_RADIUS:
+		return SURFACE
+	if radius > RC_RIM_OUT:
+		return max(SURFACE, int(crest - (radius - RC_RIM_OUT) * (crest - SURFACE)
+			/ (RC_BASE_RADIUS - RC_RIM_OUT)))
+	if radius >= RC_RIM_IN:
+		return crest
+	if radius > RC_BASIN:
+		# The wall stops four short of the crest, so the lip overhangs and
+		# anything built out from it has a real drop under it.
+		return min(crest - 4, RC_FLOOR + int((radius - RC_BASIN) * RC_WALL))
+	return RC_FLOOR
+
+
+def rc_flank_radius(y: int, bearing: float) -> float:
+	"""Radius at which the outer flank is at height y, at a bearing."""
+	crest = rc_crest(bearing)
+	return RC_RIM_OUT + (crest - y) / (crest - SURFACE) * (RC_BASE_RADIUS - RC_RIM_OUT)
+
+
+def build_rc_mass(build: Build) -> None:
+	for x in range(build.sx):
+		for z in range(build.sz):
+			top = rc_height(x, z)
+			if top <= SURFACE:
+				continue
+			radius = rc_polar(x, z)[0]
+			build.box(x, FLOOR, z, x, top, z, BASALT)
+			if RC_RIM_IN <= radius <= RC_RIM_OUT:
+				# The walkway: a packed tread with a polished curb along the lip.
+				build.set(x, top, z, POLISHED if radius < RC_RIM_IN + 1 else PACKED_BASALT)
+			elif radius > RC_RIM_OUT and (x * 7 + z * 3) % 5 == 0:
+				# Weathered grey streaks down the flank.
+				build.set(x, top, z, STONE)
+			elif RC_BASIN < radius < RC_RIM_IN and (x * 3 + z * 5) % 7 == 0:
+				# Sulphur on the inner wall.
+				build.set(x, top, z, wool("yellow"))
+
+
+def build_rc_lake(build: Build) -> None:
+	cx, cz = RC_VENT
+	for x in range(build.sx):
+		for z in range(build.sz):
+			if rc_polar(x, z)[0] > RC_LAVA:
+				continue
+			build.set(x, RC_FLOOR, z, LAVA)
+			# A flicker over about one lava cell in three: the lake glows
+			# and dims in patches, never all at once.
+			if (x + 2 * z) % 3 == 0:
+				build.set(x, RC_FLOOR + 1, z, FLICKER)
+	for dx, dz, height in RC_SPIRES:
+		x, z = int(math.floor(cx + dx)), int(math.floor(cz + dz))
+		for y in range(RC_FLOOR, RC_FLOOR + height):
+			wide = y < RC_FLOOR + height - 2
+			for sx in (x, x + 1) if wide else (x,):
+				for sz in (z, z + 1) if wide else (z,):
+					build.set(sx, y, sz, BASALT)
+		build.set(x, RC_FLOOR + height - 1, z, LAVA_CRUST)
+	# A controller drives the lamp under it, so none is left over rock.
+	for x in range(build.sx):
+		for z in range(build.sz):
+			if build.get(x, RC_FLOOR + 1, z) == FLICKER and build.get(x, RC_FLOOR, z) != LAVA:
+				build.set(x, RC_FLOOR + 1, z, AIR)
+
+
+def build_rc_trail(build: Build) -> list[tuple[int, int, int]]:
+	"""The ring trail: a ledge cut into the flank, one node up every four
+	steps, round the south from the west face to where it meets the crest."""
+	path: list[tuple[int, int, int]] = []
+	y = FLOOR
+	angle = math.pi
+	step = 0
+	for _ in range(400):
+		bearing = math.degrees(angle) % 360
+		crest = rc_crest(bearing)
+		# Cut into the flank at the foot, easing out onto it as it climbs, so
+		# that the last treads meet the crest from outside rather than cutting
+		# through its edge.
+		ease = min(1.0, (y - FLOOR) / max(1, crest - 1 - FLOOR))
+		radius = rc_flank_radius(y, bearing) - 1.6 + 2.8 * ease
+		x = int(round(RC_VENT[0] + radius * math.cos(angle)))
+		z = int(round(RC_VENT[1] + radius * math.sin(angle)))
+		if not path or path[-1] != (x, y, z):
+			path.append((x, y, z))
+		for dx in (-1, 0, 1):
+			for dz in (-1, 0, 1):
+				if y > FLOOR:
+					build.box(x + dx, FLOOR, z + dz, x + dx, y - 1, z + dz, PACKED_BASALT)
+				build.set(x + dx, y, z + dz, PACKED_BASALT)
+				# Open to the sky: a ledge in the face, not a gallery.
+				build.clear(x + dx, y + 1, z + dz, x + dx, build.sy - 1, z + dz)
+		if y >= crest:
+			break
+		step += 1
+		angle += 1.0 / max(radius, 3.0)
+		if step % 4 == 0 and y < rc_crest(math.degrees(angle) % 360):
+			y += 1
+	else:
+		raise AssertionError("the crater rim's trail never reaches the crest")
+	return path
+
+
+RC_AXIS_BEARING = {"+x": 0, "+z": 90, "-x": 180, "-z": 270}
+
+
+def rc_deck(axis: str, tip: float) -> dict[tuple[int, int], int]:
+	"""The cells of one platform's deck, as {(x, z): tread y}: six across,
+	from the tip to a little way onto the walkway, all at the crest's level on
+	the platform's own bearing."""
+	lo, hi = RC_DECK_SPAN
+	level = rc_crest(RC_AXIS_BEARING[axis])
+	along_x = axis in ("+x", "-x")
+	sign = 1 if axis[0] == "+" else -1
+	cells = {}
+	for lateral in range(lo, hi + 1):
+		for d in range(RC_SIZE[0]):
+			x, z = (d, lateral) if along_x else (lateral, d)
+			offset = (x if along_x else z) - RC_VENT[0 if along_x else 1]
+			if offset * sign > 0 and tip <= abs(offset) <= RC_RIM_IN + 1.5:
+				cells[(x, z)] = level
+	return cells
+
+
+def build_rc_platforms(build: Build) -> tuple[dict, dict]:
+	"""Four decks and the glass bridge, with their rails. Returns the decks
+	by platform name and the bridge, each {(x, z): tread y}."""
+	decks = {name: rc_deck(axis, tip) for name, axis, tip in RC_PLATFORMS}
+	on_deck = {cell for cells in decks.values() for cell in cells}
+	bridge = {(x, z): RC_BRIDGE_LEVEL
+		for z in range(RC_BRIDGE_Z[0], RC_BRIDGE_Z[1] + 1)
+		for x in range(RC_BRIDGE_X[0], RC_BRIDGE_X[1] + 1) if (x, z) not in on_deck}
+	for cells in decks.values():
+		for (x, z), level in cells.items():
+			build.set(x, level, z, POLISHED)
+			build.clear(x, level + 1, z, x, level + 4, z)
+	for (x, z), level in bridge.items():
+		# Glass over the crater, polished where it lands on the crest.
+		over_crater = rc_polar(x, z)[0] < RC_RIM_IN
+		build.set(x, level, z, GLASS if over_crater else POLISHED)
+		build.clear(x, level + 1, z, x, level + 4, z)
+	# Rails on every edge with a drop behind it: glass across a platform's tip,
+	# so nothing stands between you and the lava, fence along the sides and the
+	# bridge.
+	whole = {cell: level for cells in decks.values() for cell, level in cells.items()}
+	whole.update(bridge)
+	tips = set()
+	for (name, axis, tip) in RC_PLATFORMS:
+		for cell in decks[name]:
+			offset = cell[0] - RC_VENT[0] if axis in ("+x", "-x") else cell[1] - RC_VENT[1]
+			if abs(offset) < tip + 1:
+				tips.add(cell)
+	for (x, z), level in whole.items():
+		if rc_polar(x, z)[0] >= RC_RIM_IN:
+			continue
+		for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+			n = (x + dx, z + dz)
+			if n not in whole and rc_height(*n) < level:
+				build.set(x, level + 1, z, GLASS if (x, z) in tips else FENCE)
+				break
+	return decks, bridge
+
+
+def build_rc_posts(build: Build, reserved: set) -> list[tuple[int, int, int]]:
+	"""Lanterns on the crest's outer edge, chasing round the crater."""
+	placed = []
+	for k in range(RC_POSTS):
+		bearing = 360 / RC_POSTS * (k + 0.5)
+		angle = math.radians(bearing)
+		x = int(round(RC_VENT[0] + (RC_RIM_OUT - 0.6) * math.cos(angle)))
+		z = int(round(RC_VENT[1] + (RC_RIM_OUT - 0.6) * math.sin(angle)))
+		level = rc_crest(bearing)
+		if (x, z) in reserved or build.get(x, level, z) != PACKED_BASALT \
+				or any(build.get(x, level + dy, z) != AIR for dy in (1, 2, 3)):
+			continue
+		build.set(x, level + 1, z, COLUMN)
+		build.set(x, level + 2, z, LANTERN)
+		build.set(x, level + 3, z, CHASE, k % 8)
+		placed.append((x, level, z))
+	return placed
+
+
+def build_rc_furniture(build: Build, decks: dict) -> None:
+	"""Lamp posts where each deck meets the walkway, and what makes the
+	highest platform not the others: a gold-trimmed canopy."""
+	lo, hi = RC_DECK_SPAN
+	for name, axis, tip in RC_PLATFORMS:
+		cells = decks[name]
+		xs = [c[0] for c in cells]
+		zs = [c[1] for c in cells]
+		level = next(iter(cells.values()))
+		outer = {"+x": (max(xs), None), "-x": (min(xs), None),
+			"+z": (None, max(zs)), "-z": (None, min(zs))}[axis]
+		for lateral in (lo, hi):
+			x, z = (outer[0], lateral) if outer[0] is not None else (lateral, outer[1])
+			build.set(x, level + 1, z, COLUMN)
+			build.set(x, level + 2, z, LANTERN)
+		if name == "west":
+			x0, x1 = min(xs) + 1, max(xs) - 1
+			for x, z in ((x0, lo), (x0, hi), (x1, lo), (x1, hi)):
+				build.box(x, level + 1, z, x, level + 3, z, COLUMN)
+			for x in range(x0, x1 + 1):
+				for z in (lo, hi):
+					build.set(x, level + 4, z, GOLD)
+			for z in range(lo, hi + 1):
+				for x in (x0, x1):
+					build.set(x, level + 4, z, GOLD)
+
+
+def build_rc_ash_field(build: Build) -> None:
+	"""The flat ground round the cone: ash, pumice, dead trees, the trailhead."""
+	for x, z in ((3, 3), (32, 3), (3, 32), (32, 32), (11, 1), (25, 34)):
+		if rc_height(x, z) > SURFACE:
+			continue
+		height = 3 + (x + z) % 3
+		build.box(x, FLOOR, z, x, FLOOR + height - 1, z, DEAD_WOOD)
+		build.set(x + 1, FLOOR + height - 2, z, DEAD_WOOD)
+		build.set(x, FLOOR + height - 1, z + 1, DEAD_WOOD)
+	for x, z in ((7, 1), (29, 1), (1, 29), (34, 30), (21, 34)):
+		build.box(x, FLOOR, z, x + 1, FLOOR, z + 1, BASALT)
+		build.set(x, FLOOR + 1, z, BASALT)
+	# The trailhead, where the causeway lands.
+	build.box(0, SURFACE, 14, 4, SURFACE, 20, PACKED_BASALT)
+	for z in (13, 21):
+		build.box(2, FLOOR, z, 2, FLOOR + 1, z, PACKED_BASALT)
+		build.set(2, FLOOR + 2, z, JACK)
+		build.set(2, FLOOR + 3, z, FLICKER)
+
+
+def build_crater_rim() -> Build:
+	sx, sy, sz = RC_SIZE
+	build = Build(sx, sy, sz)
+	build.ground(wool("dark_grey"), sub=STONE)
+	build_rc_ash_field(build)
+	build_rc_mass(build)
+	trail = build_rc_trail(build)
+	build_rc_lake(build)
+	decks, bridge = build_rc_platforms(build)
+	reserved = {cell for cells in decks.values() for cell in cells} | set(bridge)
+	# Keep the lamp posts off the last stretch of the trail, where it meets the
+	# crest; lower down it is a long way below them.
+	low = min(level for _, level in RC_PROFILE)
+	reserved |= {(x + dx, z + dz) for x, y, z in trail if y >= low - 2
+		for dx in (-2, -1, 0, 1, 2) for dz in (-2, -1, 0, 1, 2)}
+	build_rc_posts(build, reserved)
+	build_rc_furniture(build, decks)
+	hollow(build, frozenset({BASALT, STONE}))
+	return build
+
+
+# --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
 
@@ -4414,6 +4750,7 @@ SPECS = [
 	MapSpec("map_cliff_rim", CLIFF_SIZE, CLIFF_SPAWN, build_cliff_rim),
 	MapSpec("map_sky_arches", SKY_SIZE, SKY_SPAWN, build_sky_arches),
 	MapSpec("map_slot_canyon", CANYON_SIZE, CANYON_SPAWN, build_slot_canyon),
+	MapSpec("map_crater_rim", RC_SIZE, RC_SPAWN, build_crater_rim),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
@@ -4442,8 +4779,10 @@ SPAWNS = {spec.name: spec.spawn for spec in SPECS}
 # roughly the eleven maps of the time again, with their share of room for
 # about eight more maps the size of the concert arena. The two Weeks on Fire
 # islands (laser serpent, mirror hall) took 36,898 of that: 308,166. The
-# waterfall cascade adds 58,240 (the pack's biggest box): 366,406 now.
-NODE_BUDGET = 512_000
+# waterfall cascade adds 58,240 (the pack's biggest box): 366,406 now. The
+# nineteenth map, the slot canyon, filled the 512,000 cap to 511,110, and the
+# crater rim (28,512) raised it on purpose to 540,000: 539,622 now.
+NODE_BUDGET = 540_000
 MAX_MAP_VOLUME = 65_536
 
 

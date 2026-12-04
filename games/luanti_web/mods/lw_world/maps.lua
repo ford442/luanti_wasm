@@ -31,8 +31,8 @@
 -- mouth, the Christmas village east of the fruit garden, off the end of its
 -- path, the Weeks on Fire Christmas south of the laser serpent's field,
 -- Cliff Rim Overlook east of the Christmas village, the sky arches east
--- of the rainbow storm, out of its far landing, and the slot canyon south of
--- Cliff Rim Overlook.
+-- of the rainbow storm, out of its far landing, the slot canyon south of
+-- Cliff Rim Overlook, and the crater rim east of it.
 --
 -- Each map is one island with its own beach, in one sea, joined to the plaza
 -- by a paved causeway with a themed gate at the hub end. Fly is on for
@@ -414,6 +414,22 @@ function maps.causeways(api)
 			sign = "South: the slot canyon. Walk the dark narrows under " ..
 				"shafts of light, climb the gorge wall to the rim and " ..
 				"cross the glass bridge to the lookout.",
+		},
+		{
+			-- A spur off Cliff Rim Overlook's east beach: straight east over
+			-- the water to the crater rim's west face, at its trailhead
+			-- (local 0, 17). The gate stands on the overlook's east beach.
+			map = "crater_rim",
+			from = "cliff_rim",
+			legs = {
+				{x0 = 187, z0 = 3, x1 = 193, z1 = 5},
+			},
+			gate = {x = 186, z = 4},
+			post = "lw_maps:lava",
+			sign = "East: the crater rim. Walk the whole rim of a lava " ..
+				"crater, stop at four viewing platforms at four heights, " ..
+				"and cross the glass bridge over the lake. It is red hour " ..
+				"over there, with embers.",
 		},
 	}
 end

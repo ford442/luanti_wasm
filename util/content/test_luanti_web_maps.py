@@ -444,6 +444,33 @@ def slot_canyon_landmarks() -> dict:
 	}
 
 
+def crater_rim_deck(name: str) -> tuple[int, int, int]:
+	"""A cell to stand on, in the middle of a platform's deck."""
+	_, axis, tip = next(p for p in maps.RC_PLATFORMS if p[0] == name)
+	cells = maps.rc_deck(axis, tip)
+	xs = sorted({c[0] for c in cells})
+	zs = sorted({c[1] for c in cells})
+	x, z = xs[len(xs) // 2], zs[len(zs) // 2]
+	assert_true((x, z) in cells, f"the {name} deck has no middle cell")
+	return (x, cells[(x, z)] + 1, z)
+
+
+def crater_rim_landmarks() -> dict:
+	bridge_x = maps.RC_BRIDGE_X[0] + 1
+	mid_z = int(maps.RC_VENT[1])
+	level = maps.RC_BRIDGE_LEVEL + 1
+	return {
+		"trailhead": maps.RC_SPAWN,
+		"east platform": crater_rim_deck("east"),
+		"north platform": crater_rim_deck("north"),
+		"west platform": crater_rim_deck("west"),
+		"south platform": crater_rim_deck("south"),
+		"middle of the glass bridge": (bridge_x, level, mid_z),
+		"bridge, north foot": (bridge_x, level, maps.RC_BRIDGE_Z[1]),
+		"bridge, south foot": (bridge_x, level, maps.RC_BRIDGE_Z[0]),
+	}
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -467,6 +494,7 @@ LANDMARKS = {
 	"map_cliff_rim": lambda schem: cliff_rim_landmarks(),
 	"map_sky_arches": lambda schem: sky_arches_landmarks(),
 	"map_slot_canyon": lambda schem: slot_canyon_landmarks(),
+	"map_crater_rim": lambda schem: crater_rim_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -727,6 +755,132 @@ def test_slot_canyon_reveal() -> None:
 		f"the lookout is {steps.get(lookout)} steps from the mouth")
 
 
+def test_crater_rim_circuit() -> None:
+	"""The whole rim can be walked, it rolls up and down as it goes, and the
+	four platforms stand at four different heights."""
+	schem = maps.schematics()["map_crater_rim"]
+	world = World(schem)
+	steps = world.walk_distances(maps.RC_SPAWN)
+	# Every ten degrees of bearing has a reachable cell on the crest's tread.
+	bins = collections.defaultdict(list)
+	crest = set()
+	for (x, y, z), distance in steps.items():
+		radius, bearing = maps.rc_polar(x, z)
+		if maps.RC_RIM_IN <= radius <= maps.RC_RIM_OUT \
+				and abs(y - 1 - maps.rc_crest(bearing)) <= 1:
+			bins[int(bearing // 10)].append(distance)
+			crest.add(y - 1)
+	missing = sorted(set(range(36)) - set(bins))
+	assert_true(not missing,
+		f"the crest's walkway is broken at bearings {[b * 10 for b in missing]} degrees")
+	assert_true(len(crest) >= 4, f"the crest only rises through {sorted(crest)}: it should roll")
+	# Round the crest, never a drop of more than a node between neighbours, so
+	# the walk is a walk everywhere on it.
+	for (x, y, z) in steps:
+		radius, bearing = maps.rc_polar(x, z)
+		if not maps.RC_RIM_IN <= radius <= maps.RC_RIM_OUT or y - 1 != maps.rc_crest(bearing):
+			continue
+		for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+			n = (x + dx, z + dz)
+			r2, b2 = maps.rc_polar(*n)
+			if maps.RC_RIM_IN <= r2 <= maps.RC_RIM_OUT:
+				assert_true(abs(maps.rc_crest(bearing) - maps.rc_crest(b2)) <= 1,
+					f"the crest steps {abs(maps.rc_crest(bearing) - maps.rc_crest(b2))} "
+					f"nodes between ({x}, {z}) and {n}")
+	# Four platforms, four levels, each over the drop.
+	levels = {}
+	for name, axis, tip in maps.RC_PLATFORMS:
+		cells = maps.rc_deck(axis, tip)
+		levels[name] = set(cells.values())
+		assert_true(len(levels[name]) == 1, f"the {name} deck is not level")
+		level = next(iter(levels[name]))
+		over = [c for c in cells if maps.rc_polar(*c)[0] < maps.RC_RIM_IN
+			and maps.rc_height(*c) < level]
+		assert_true(len(over) >= 6, f"the {name} deck hardly stands out over the crater")
+	assert_true(len({next(iter(v)) for v in levels.values()}) == 4,
+		f"the platforms' levels are {levels}: they should all be different")
+	spread = max(next(iter(v)) for v in levels.values()) - min(next(iter(v)) for v in levels.values())
+	assert_true(1 <= spread <= 5, f"the platforms differ by {spread} nodes: slightly, please")
+	# A walk of about three minutes: a lap is not a stroll, nor a trek.
+	farthest = max(min(steps_) for steps_ in bins.values())
+	assert_true(40 <= farthest <= 240, f"the farthest rim point is {farthest} steps away")
+
+
+def test_crater_rim_glass_bridge() -> None:
+	"""One glass bridge, across part of the crater and not all of it, with
+	nothing under it but the drop."""
+	schem = maps.schematics()["map_crater_rim"]
+	world = World(schem)
+	level = maps.RC_BRIDGE_LEVEL
+	x0, x1 = maps.RC_BRIDGE_X
+	glass = [(x, z) for x in range(x0, x1 + 1) for z in range(maps.RC_BRIDGE_Z[0], maps.RC_BRIDGE_Z[1] + 1)
+		if world.at(x, level, z) == maps.GLASS]
+	rows = {z for _, z in glass}
+	assert_true(len(rows) >= 10, f"the glass bridge is only {len(rows)} nodes long")
+	assert_true(rows == set(range(min(rows), max(rows) + 1)), "the glass bridge has a gap")
+	for x, z in glass:
+		assert_true(maps.rc_polar(x, z)[0] < maps.RC_RIM_IN,
+			f"glass at ({x}, {z}) is not over the crater")
+		# Always a real drop under it, and over the basin nothing at all down to
+		# the lava (bar the spires, which stop well short of the glass).
+		first = maps.RC_FLOOR + 4 if maps.rc_polar(x, z)[0] < maps.RC_BASIN else level - 3
+		below = [world.at(x, y, z) for y in range(first, level)]
+		assert_true(all(n == maps.AIR for n in below),
+			f"there is something under the glass bridge at ({x}, {z}): {sorted(set(below))}")
+	# It does not cross the whole crater: its ends are on the crest.
+	assert_true(all(maps.rc_polar(x0 + 1, z)[0] >= maps.RC_RIM_IN
+		for z in (maps.RC_BRIDGE_Z[0], maps.RC_BRIDGE_Z[1])),
+		"the bridge's feet are not on the crest")
+	# Fenced along both sides where it is over the drop, and no glass anywhere
+	# else in the pack of the map but the platforms' tips and the bridge.
+	for z in rows:
+		for x in (x0, x1):
+			if (x - 1 if x == x1 else x + 1, z) in glass or world.at(x, level + 1, z) == maps.FENCE:
+				continue
+			assert_true(world.at(x, level, z) != maps.GLASS or world.at(x, level + 1, z) == maps.FENCE,
+				f"the bridge's edge at ({x}, {z}) has no rail")
+	# Both feet are at the bridge's own level and walkable from the spawn.
+	steps = world.walk_distances(maps.RC_SPAWN)
+	for z in (maps.RC_BRIDGE_Z[0], maps.RC_BRIDGE_Z[1]):
+		assert_true((x0 + 1, level + 1, z) in steps, f"the bridge's foot at z {z} is unreachable")
+
+
+def test_crater_rim_lava_flickers() -> None:
+	"""A lava lake in the middle, a flicker controller over about one cell in
+	three of it, and lamp posts chasing round the crest."""
+	schem = maps.schematics()["map_crater_rim"]
+	world = World(schem)
+	lava = [(x, z) for x in range(world.sx) for z in range(world.sz)
+		if world.at(x, maps.RC_FLOOR, z) in (maps.LAVA, maps.LAVA_CRUST)]
+	assert_true(len(lava) >= 60, f"the lava lake is only {len(lava)} nodes")
+	for x, z in lava:
+		assert_true(maps.rc_polar(x, z)[0] <= maps.RC_LAVA + 0.01,
+			f"lava at ({x}, {z}) is outside the lake")
+	flicker = [(x, z) for x, z in lava if world.at(x, maps.RC_FLOOR + 1, z) == maps.FLICKER]
+	assert_true(len(lava) // 5 <= len(flicker) <= len(lava) // 2,
+		f"{len(flicker)} flicker controllers over {len(lava)} lava nodes")
+	for x, y, z in ((x, y, z) for x in range(world.sx) for y in range(world.sy)
+			for z in range(world.sz) if world.at(x, y, z) == maps.FLICKER):
+		below = world.at(x, y - 1, z)
+		assert_true(below in (maps.LAVA, maps.JACK, maps.PUMPKIN),
+			f"a flicker controller at {(x, y, z)} is over {below}")
+	# The lamp posts: a lantern under a chase controller, a place in param2,
+	# every one on the crest.
+	controllers = chase_controllers(schem)
+	assert_true(len(controllers) >= 8, f"only {len(controllers)} lamp posts on the crest")
+	for (x, y, z), place in controllers.items():
+		assert_true(world.at(x, y - 1, z) == maps.LANTERN,
+			f"the chase controller at {(x, y, z)} has no lantern under it")
+		radius, bearing = maps.rc_polar(x, z)
+		assert_true(maps.RC_RIM_IN <= radius <= maps.RC_RIM_OUT
+			and y - 3 == maps.rc_crest(bearing),
+			f"the lamp post at {(x, z)} is not on the crest")
+		assert_true(place == int(bearing // 22.5) % 8,
+			f"the lamp post at {(x, z)} carries place {place}, not its bearing's")
+	assert_true(len({p for p in controllers.values()}) == 8,
+		"the lamps do not use every place in the loop")
+
+
 def test_snow_goes_through_the_mountain() -> None:
 	"""The shortcut has to come out on the *far* face, not double back."""
 	z0, z1 = maps.SHORTCUT_Z
@@ -917,17 +1071,17 @@ def test_bazaar_dome_is_walkable() -> None:
 					f"({x}, {z}) and ({x + dx}, {z + dz})")
 
 
-def test_caldera_is_a_shell() -> None:
-	"""The cone is hollow — the snow mountain already spent the filled-cone
+def check_shell(world, height, spawn, label: str) -> None:
+	"""A basalt cone is hollow — the snow mountain already spent the filled-cone
 	budget — and sealed, so nothing a visitor can reach looks into the hollow.
 
 	A shell here means no rock more than two nodes from open space, and a
-	hollow that open air cannot get into.
+	hollow that open air cannot get into. `height(x, z)` is the generator's
+	top of the cone's mass, and `spawn` where the walk starts.
 	"""
-	world = World(maps.schematics()["map_smoke_caldera"])
 	mass = {maps.BASALT, maps.STONE}
 	cone = [(x, y, z) for x in range(world.sx) for z in range(world.sz)
-		for y in range(maps.FLOOR, maps.caldera_height(x, z) + 1)]
+		for y in range(maps.FLOOR, height(x, z) + 1)]
 
 	# Open space: air (or anything else not rock) the sky can reach.
 	outside = set()
@@ -953,7 +1107,7 @@ def test_caldera_is_a_shell() -> None:
 		and cell not in outside]
 	rock = [cell for cell in cone if world.at(*cell) in mass]
 	assert_true(len(hollow) > len(rock) // 2,
-		f"the caldera's cone has {len(rock)} rock nodes and only {len(hollow)} "
+		f"the {label}'s cone has {len(rock)} rock nodes and only {len(hollow)} "
 		"hollow ones; it is supposed to be a shell")
 	# Every rock node is within two of open space or of the hollow's edge: the
 	# walls are two thick, not solid.
@@ -965,7 +1119,7 @@ def test_caldera_is_a_shell() -> None:
 			queue.append(cell)
 	for x in range(world.sx):
 		for z in range(world.sz):
-			cell = (x, maps.caldera_height(x, z) + 1, z)
+			cell = (x, height(x, z) + 1, z)
 			near.setdefault(cell, 0)
 			queue.append(cell)
 	while queue:
@@ -978,13 +1132,23 @@ def test_caldera_is_a_shell() -> None:
 				near[n] = near[(x, y, z)] + 1
 				queue.append(n)
 	deep = [cell for cell in rock if cell not in near]
-	assert_true(not deep, f"{len(deep)} nodes of the caldera's rock are more than "
+	assert_true(not deep, f"{len(deep)} nodes of the {label}'s rock are more than "
 		f"two from any face, e.g. {deep[:3]}; the cone is filled there")
 	# Sealed: a visitor never stands in, or puts their head into, the hollow.
-	for x, y, z in world.reachable(maps.CALDERA_SPAWN):
+	for x, y, z in world.reachable(spawn):
 		for cell in ((x, y, z), (x, y + 1, z)):
 			assert_true(cell not in hollow,
-				f"a visitor at {(x, y, z)} can see into the caldera's hollow")
+				f"a visitor at {(x, y, z)} can see into the {label}'s hollow")
+
+
+def test_caldera_is_a_shell() -> None:
+	world = World(maps.schematics()["map_smoke_caldera"])
+	check_shell(world, maps.caldera_height, maps.CALDERA_SPAWN, "caldera")
+
+
+def test_crater_rim_is_a_shell() -> None:
+	world = World(maps.schematics()["map_crater_rim"])
+	check_shell(world, maps.rc_height, maps.RC_SPAWN, "crater rim")
 
 
 def test_caldera_goes_through_and_round() -> None:

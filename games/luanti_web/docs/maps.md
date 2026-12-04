@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Nineteen authored maps ship with the showcase pack, as islands around the hub
+Twenty authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -19,7 +19,7 @@ in about three minutes.
   [ laser serpent ]--[ smoke caldera ]---.|   .---[ crystal bazaar ]--[ mirror hall ]
    |  (spur from the   northwest    ||    |   |        northeast     (spur from the
    |   caldera's tube)              ||    |   |                       arcade's east end)
-   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]--[ Cliff Rim ]
+   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]--[ Cliff Rim ]--[ crater rim ]
    |         west            |    |     |               east       (spur off the end              |
    |                         |    |     '----------.                of the garden's path)     [ slot canyon ]
    |                         |    |                |                                         (spur off the
@@ -44,8 +44,9 @@ tunnel and keep going south. So are the two Christmas islands: the
 Christmas village off the far end of the fruit garden's path, and the Weeks
 on Fire Christmas off the south side of the laser serpent's field. Cliff Rim
 Overlook is a further spur east of the Christmas village, the slot canyon a
-spur south of Cliff Rim Overlook, and the sky arches a spur off the rainbow
-storm: cross the rainbow and keep going east.
+spur south of Cliff Rim Overlook, the crater rim a spur east of it (walk
+round the overlook's beach to the east side), and the sky arches a spur off
+the rainbow storm: cross the rainbow and keep going east.
 
 Every causeway is walkable. Fly, fast and noclip are on for everyone, but the
 tour never needs them.
@@ -73,6 +74,7 @@ tour never needs them.
 | Cliff Rim Overlook | `cliff_rim` | `map_cliff_rim.mts` | 32 × 30 × 32 | `(153, 5, -11)` | `(153, 9, -7)` | golden storm light (`0.35`, cool sky, warm horizon and fog at 64) |
 | Sky arches | `sky_arches` | `map_sky_arches.mts` | 28 × 36 × 28 | `(114, 5, -113)` | `(114, 9, -109)` | soft twilight (`0.22`, deep indigo sky over a rose horizon, light fog at 96) |
 | Slot canyon | `slot_canyon` | `map_slot_canyon.mts` | 20 × 28 × 28 | `(155, 5, -49)` | `(163, 9, -22)` | late afternoon (`0.7`, bright blue sky over an amber horizon, close fog at 56) |
+| Crater rim | `crater_rim` | `map_crater_rim.mts` | 36 × 22 × 36 | `(194, 5, -13)` | `(194, 9, 4)` | overcast red hour (`0.32`, deep red sky, warm close fog at 56, embers) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -912,6 +914,79 @@ glass, polished stone, fences, the bazaar's lantern, the mirror hall's
 crystals, the cascade's glowing moss, ferns and shrooms, and the chase
 controller. It has no mobs, no particles and no sound.
 
+### Crater rim
+
+East of Cliff Rim Overlook, by a spur from its east beach (the overlook's
+beach runs all the way round, so walk round to the east side), is a more open
+version of the smoke caldera that is about nothing but the rim. The box is
+36 × 22 × 36 (28,512 cells). There is nothing to go down into and no tube to
+go through: the whole visit is a circuit of the crest, and the lava is what
+changes as you go round it.
+
+* **The trail up.** A ledge trail leaves the trailhead on the west face and
+  climbs the outer flank, one node every four steps, round the south side to
+  the crest: the caldera's ring trail. It is cut into the rock at the foot and
+  eases out onto the slope as it climbs, so its last treads meet the crest from
+  outside instead of cutting through its edge. About 45 steps.
+* **The crest** is a walkway four nodes wide round the crater (radius 9 to 13),
+  packed basalt with a polished curb along the lip. It is not level: its tread
+  height is a function of the bearing (`RC_PROFILE`, in the generator), flat
+  where a platform stands and easing between them at no more than a node every
+  two or three steps, so it rolls through four heights (13, 15, 17, 14) and the
+  lava is seen from a new angle and a new height with every step. The outer
+  flank follows the crest, so the cone is tilted a little, not a perfect ring.
+* **Four viewing platforms**, one at each compass point, are six-wide polished
+  decks cantilevered in from the lip over the drop, each at the crest's own
+  level on its bearing, so they are at four different heights:
+
+  | Platform | Tread (local y) | Reaches in to |
+  |----------|-----------------|---------------|
+  | east | 13 | 6.5 from the vent |
+  | north | 15 | 6.0, and the bridge starts beside it |
+  | west | 17 | 5.5: the highest, under a gold-trimmed canopy on four posts |
+  | south | 14 | 4.5: the lowest and closest, out over the lava's edge |
+
+  Each has a glass parapet across its tip, so nothing stands between you and
+  the lake, a fence along its sides and a lantern post at each of its outer
+  corners.
+* **The glass bridge** is four nodes wide and runs north to south over the
+  crater, east of the vent's axis so that it crosses the lake's near edge and
+  not its middle. About 16 nodes of it are glass, over the crater; it is
+  polished stone where it lands on the crest, with a fence along both sides,
+  and both feet are at the same level (15), the north one beside the north
+  platform. The crest steps up a node at the south foot to meet it. It crosses
+  *part* of the crater: a shortcut from the north side to the south, not a way
+  to anywhere new.
+* **The lava lake** (`lw_maps:lava`, dyed glowing wool, harmless and solid) is
+  80 nodes of it at the crater floor, nine nodes below the lowest platform, with
+  a `flicker` controller over about one lava node in three: the caldera's lake
+  with the caldera's lamp pair (`lava` and `lava_crust`). Two basalt spires
+  stand in it, one capped with crust, so the lava has something to move
+  against as you walk round.
+* **The lamp posts.** Sixteen lantern posts stand on the crest's outer edge,
+  one every 22.5 degrees (thirteen are placed; the others would stand on the
+  trail's top, a deck or the bridge's foot), each under a `chase` controller
+  whose place is its bearing's, so a pair of lit lanterns runs round the crater
+  with no wiring.
+* **A shell, not a fill**, like the caldera: the cone is generated solid, the
+  trail and decks are cut and built, and every node of rock more than two from
+  open space is emptied. The test checks the walls and that no visitor can see
+  into the hollow (`check_shell`, shared with the caldera).
+* **The atmosphere** is the caldera's overcast red hour, deeper and a little
+  closer: `0.32`, a deep red sky over a burnt-orange horizon, and warm fog at
+  56 that starts at a fifth of the way out, so from the crest the far side of
+  the crater is a warm silhouette and the lava is the brightest thing in it. As on
+  every map it is per player, and the hub's sky returns when you leave. Embers
+  rise off the lake for whoever is on the map (an `ambient` box over the
+  lake, as on the Weeks on Fire Christmas).
+
+The walk is about 45 steps up and about 85 to the far side of the crest, so
+most of the three minutes is spent looking. The map adds no nodes, textures,
+entities or sounds, and no Lua beyond its registry row and its causeway: it is
+basalt and packed basalt, polished stone, glass, fences, columns and gold trim,
+the bazaar's lantern, the caldera's lava and the two lamp controllers. It has
+no mobs and no sound.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -923,7 +998,7 @@ controller. It has no mobs, no particles and no sound.
   `/maps laser_serpent` and `/maps mirror_hall` for the Weeks on Fire
   islands, `/maps waterfall_cascade` for the falls, `/maps christmas` and
   `/maps wof_christmas` for the two Christmas islands, `/maps sky_arches` for
-  the arches). It emerges the area
+  the arches, `/maps crater_rim` for the crater rim). It emerges the area
   around the spawn first and moves the visitor only once that is done, because
   the islands are far enough out that a visitor moved straight away can arrive
   before the chunk does and fall through the place it will be.
@@ -949,8 +1024,8 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all nineteen maps
-to about 36 KiB.
+a chase controller knows its place in the loop) and compresses all twenty maps
+to about 38 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1029,7 +1104,7 @@ Carts and flowing water are whole-system demos. A plaza island made of either
 one would fight the three rules these maps are built to:
 
 * the authored-node budget — about 120,000 cells when this boundary was set;
-  Budget below is the cap that applies now (512,000)
+  Budget below is the cap that applies now (540,000)
 * a walk of about three minutes
 * no new system on an island
 
@@ -1174,6 +1249,8 @@ loader under Lua 5.1:
 | eighteen maps kept (with the sky arches) | — | **188 KiB** |
 | Slot canyon (15,680 cells) | — | 9 KiB |
 | nineteen maps kept (with the slot canyon) | — | **197 KiB** |
+| Crater rim (28,512 cells) | — | 16 KiB |
+| twenty maps kept (with the crater rim) | — | **212 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1194,9 +1271,9 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
   **64 KiB** (a map that does not compress, like noise, would);
 * loading one map peaks past **16 MiB**;
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
-* the pack's total box volume passes **512,000** cells (`NODE_BUDGET`). This
+* the pack's total box volume passes **540,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the nineteen maps are 511,110 cells, leaving 890 cells.
+  a heap figure: the twenty maps are 539,622 cells, leaving 378 cells.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1208,13 +1285,17 @@ measurement (110 KiB for eleven maps, capped at 512) and the cell cap at
 the waterfall cascade to 146 KiB and 366,406, and the two Christmas islands
 to 168 KiB and 436,486; Cliff Rim Overlook brings them to 179 KiB and
 467,206, the sky arches to 188 KiB and 495,430, and the slot canyon to
-197 KiB and 511,110, inside both caps. The cell cap is now effectively
-full: the next map needs a deliberate raise. The
+197 KiB and 511,110, inside both caps. That left 890 cells, so the crater
+rim (28,512 cells, 15.7 KiB kept, a 6.8 MiB load peak, well under the
+cascade's 13.8) raised the cell cap on purpose, from 512,000 to 540,000, with a
+new measurement in `wasm_porting.md`: the pack is 20 maps, 539,622 cells and
+212 KiB. The heap cap, the per-map cap and the load-peak budget did not move.
+The cell cap is full again: the next map needs another deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
 purpose, with a new measurement in `wasm_porting.md`, rather than squeeze a map
-to fit. The schematics themselves are about 36 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 38 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel
