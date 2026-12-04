@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Twenty-one authored maps ship with the showcase pack, as islands around the hub
+Twenty-two authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -19,7 +19,7 @@ in about three minutes.
   [ laser serpent ]--[ smoke caldera ]---.|   .---[ crystal bazaar ]--[ mirror hall ]
    |  (spur from the   northwest    ||    |   |        northeast     (spur from the
    |   caldera's tube)              ||    |   |                       arcade's east end)
-   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]--[ Cliff Rim ]--[ crater rim ]
+   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]--[ Cliff Rim ]--[ crater rim ]--[ crystal tower ]
    |         west            |    |     |               east       (spur off the end              |
    |                         |    |     '----------.                of the garden's path)     [ slot canyon ]
    |                         |    |                |                                         (spur off the
@@ -45,7 +45,8 @@ Christmas village off the far end of the fruit garden's path, and the Weeks
 on Fire Christmas off the south side of the laser serpent's field. Cliff Rim
 Overlook is a further spur east of the Christmas village, the slot canyon a
 spur south of Cliff Rim Overlook, the crater rim a spur east of it (walk
-round the overlook's beach to the east side), the sky arches a spur off
+round the overlook's beach to the east side), the crystal tower a spur
+east of the crater rim, off its east beach, the sky arches a spur off
 the rainbow storm (cross the rainbow and keep going east), and the storm
 coast a spur west of the lighthouse tide, off its west beach.
 
@@ -77,6 +78,7 @@ tour never needs them.
 | Slot canyon | `slot_canyon` | `map_slot_canyon.mts` | 20 × 28 × 28 | `(155, 5, -49)` | `(163, 9, -22)` | late afternoon (`0.7`, bright blue sky over an amber horizon, close fog at 56) |
 | Crater rim | `crater_rim` | `map_crater_rim.mts` | 36 × 22 × 36 | `(194, 5, -13)` | `(194, 9, 4)` | overcast red hour (`0.32`, deep red sky, warm close fog at 56, embers) |
 | Storm coast | `storm_coast` | `map_storm_coast.mts` | 36 × 20 × 36 | `(-108, 5, -95)` | `(-73, 9, -66)` | thunderstorm (`0.3`, slate sky, close fog at 48, rain, lightning and thunder) |
+| Crystal tower | `crystal_tower` | `map_crystal_tower.mts` | 26 × 44 × 26 | `(236, 5, -9)` | `(236, 9, 4)` | twilight (`0.18`, saturated violet sky over a cyan horizon, light fog at 110) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -1038,6 +1040,59 @@ causeway: stone, sand, grass, paving, the stone-brick stair, polished stone,
 glass, planks, beams, dead wood, fences, columns, gold trim, the bazaar's
 lantern and the chase controller.
 
+### Crystal tower
+
+A tall, hollow tower on a small round islet, east of the crater rim by a spur
+off its east beach. The box is 26 × 44 × 26 (29,744 cells): the tower is
+11 × 11 and 35 nodes to its crown, and everything round it is the islet, the
+sea and a miniature landscape made to be looked at through its windows.
+
+* **The walk in.** The causeway lands on a paved walk that runs east to the
+  door in the west face, framed in gold, under the west arch and between two
+  beds of glowing flora.
+* **The tower** is dyed wool, a course of colour for each turn of the stair
+  (violet, blue, magenta, cyan from the bottom up), with glass ribs up its four
+  corners. Inside it is hollow: a square well, 3 × 3 clear from the glowing
+  moss and the crystal at its foot to the crown, ringed by a glass rail.
+* **The stair** climbs the inside of the walls round the well, two nodes
+  wide, four full turns. Each side's run is five slices, two of them stone
+  brick stairs facing the way they are climbed, between polished corner
+  landings, so it rises two nodes a side and eight a turn (`ct_tread`, in the
+  generator), with a lantern at the inner corner of every landing. It is about
+  90 steps from the causeway to the crown.
+* **The windows.** At the middle of every side of every turn is a window, three
+  by three panes of glass in a gold frame, fourteen in all (the last two sides
+  of the top turn would stand above the crown, which is the view there). Each
+  turn's windows sit a node further along their wall than the turn below
+  (`CT_SHIFT`), and each turn frames a different piece of the landscape
+  outside (`CT_VIEWS`):
+
+  | Turn | Windows frame |
+  |------|---------------|
+  | 1 | a bed of glowing ferns and shrooms on the islet, looked down on |
+  | 2 | a slender stone-brick arch standing in the sea, its gold keystone and lantern at eye height; the west one spans the walk in |
+  | 3 | a floating rock off to one side and a little below, glowing moss, ferns and a crystal hung under it |
+  | 4 | a smaller rock further out and higher, seen almost level, with the sea far below |
+
+  Inside each window a `crystal_dim` hangs over the stair under a `chase`
+  controller, and their places count up the climb, so a light runs up the
+  tower ahead of whoever is on the stair.
+* **The crown** is open: a polished deck over the walls with a glass railing
+  all round, a glass oculus over the well to look straight down the tower,
+  lantern posts on three corners and a slim crystal spire with a star on the
+  oculus. The stair comes up through an L-shaped hatch at its north-west
+  corner, railed in glass on its open sides.
+* **The sky** is a saturated twilight (`0.18`): violet overhead, cyan at the
+  horizon, with light fog that starts well out, so the floating rocks stand
+  against colour and the glowing flora carries the lower views.
+
+The map adds no nodes, textures, entities or sounds, and no Lua beyond its
+registry row and its causeway: dyed wool, glass, gold trim, stone brick and
+its stair, polished stone, stone, grass, sand, paving, the bazaar's lantern,
+the mirror hall's crystals, the cascade's glowing moss, ferns and shrooms, the
+Christmas star, columns and the chase controller. It has no mobs, no
+particles and no sound.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -1050,7 +1105,7 @@ lantern and the chase controller.
   islands, `/maps waterfall_cascade` for the falls, `/maps christmas` and
   `/maps wof_christmas` for the two Christmas islands, `/maps sky_arches` for
   the arches, `/maps crater_rim` for the crater rim, `/maps storm_coast` for
-  the storm coast). It emerges the area
+  the storm coast, `/maps crystal_tower` for the crystal tower). It emerges the area
   around the spawn first and moves the visitor only once that is done, because
   the islands are far enough out that a visitor moved straight away can arrive
   before the chunk does and fall through the place it will be.
@@ -1076,7 +1131,7 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all twenty-one
+a chase controller knows its place in the loop) and compresses all twenty-two
 maps to about 40 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
@@ -1156,7 +1211,7 @@ Carts and flowing water are whole-system demos. A plaza island made of either
 one would fight the three rules these maps are built to:
 
 * the authored-node budget — about 120,000 cells when this boundary was set;
-  Budget below is the cap that applies now (570,000)
+  Budget below is the cap that applies now (600,000)
 * a walk of about three minutes
 * no new system on an island
 
@@ -1305,6 +1360,8 @@ loader under Lua 5.1:
 | twenty maps kept (with the crater rim) | — | **212 KiB** |
 | Storm coast (25,920 cells) | — | 8 KiB |
 | twenty-one maps kept (with the storm coast) | — | **220 KiB** |
+| Crystal tower (29,744 cells) | — | 18 KiB |
+| twenty-two maps kept (with the crystal tower) | — | **239 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1325,9 +1382,9 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
   **64 KiB** (a map that does not compress, like noise, would);
 * loading one map peaks past **16 MiB**;
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
-* the pack's total box volume passes **570,000** cells (`NODE_BUDGET`). This
+* the pack's total box volume passes **600,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the twenty-one maps are 565,542 cells, leaving 4,458.
+  a heap figure: the twenty-two maps are 595,286 cells, leaving 4,714.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1347,13 +1404,17 @@ new measurement in `wasm_porting.md`: the pack is 20 maps, 539,622 cells and
 That left 378 cells, so the storm coast (25,920 cells, 8.2 KiB kept, a
 6.2 MiB load peak) raised the cell cap on purpose again, from 540,000 to
 570,000, with a new measurement in `wasm_porting.md`: the pack is 21 maps,
-565,542 cells and 220 KiB. The other caps did not move. The next map the
-size of the storm coast needs another deliberate raise. The
+565,542 cells and 220 KiB. The other caps did not move. That left 4,458,
+too few for a tower of any height, so the crystal tower (29,744 cells,
+18.5 KiB kept, a 7.2 MiB load peak) raised it on purpose again, from 570,000
+to 600,000, with a new measurement in `wasm_porting.md`: the pack is 22 maps,
+595,286 cells and 239 KiB. The other caps did not move. The next map needs
+another deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
 purpose, with a new measurement in `wasm_porting.md`, rather than squeeze a map
-to fit. The schematics themselves are about 38 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 43 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel
