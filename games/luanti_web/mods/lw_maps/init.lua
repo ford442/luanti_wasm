@@ -1485,6 +1485,29 @@ lw_maps.register({
 	}),
 })
 
+lw_maps.register({
+	id = "sky_arches",
+	title = "Sky arches",
+	blurb = "Four small platforms in a twilight sky, joined by thin lantern-lit " ..
+		"arches: a glass floor over the sea far below, and a pulse of light " ..
+		"that climbs the crossings ahead of you.",
+	size = {x = 28, y = 36, z = 28},
+	origin = {x = 114, y = BASE, z = -113},
+	spawn = {x = 114, y = BASE + 4, z = -109},
+	-- Soft twilight, deep indigo overhead and rose at the horizon: dark enough
+	-- that the amber lanterns and the cyan chase crystals carry the arches,
+	-- light enough that the sea below still has a colour. The fog is light and
+	-- starts a little way out, so what is far under the glass floor goes
+	-- hazy rather than ending: the void is as deep as the haze.
+	day_night_ratio = 0.22,
+	sky = lw_maps.sky({
+		sky = "#241f78", horizon = "#c85a8c",
+		night_sky = "#0c0a38", night_horizon = "#552a6e", indoors = "#171436",
+		sun_tint = "#ff9a78", moon_tint = "#a8b4ff",
+		fog = 96, fog_start = 0.25,
+	}),
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------

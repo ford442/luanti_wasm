@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Seventeen authored maps ship with the showcase pack, as islands around the hub
+Eighteen authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -25,9 +25,9 @@ in about three minutes.
  [ WoF Christmas ]           |  [ snow mountain ]  |
   (spur off the serpent's    |       south   |     |
    south side)               |               |     |
-       [ lighthouse ]--------'               |     '--[ rainbow storm ]
-         southwest                           |           southeast
-                                   [ waterfall cascade ]  (spur from the
+       [ lighthouse ]--------'               |     '--[ rainbow storm ]--[ sky arches ]
+         southwest                           |           southeast         (spur from the
+                                   [ waterfall cascade ]  (spur from the    storm's far landing)
                                          far south         tunnel's south mouth)
 
   [ cabaret club ]  west of the lighthouse: its causeway leaves the plaza's
@@ -41,7 +41,8 @@ cascade is a spur too, off the snow mountain: walk through the mountain's
 tunnel and keep going south. So are the two Christmas islands: the
 Christmas village off the far end of the fruit garden's path, and the Weeks
 on Fire Christmas off the south side of the laser serpent's field. Cliff Rim
-Overlook is a further spur east of the Christmas village.
+Overlook is a further spur east of the Christmas village, and the sky arches
+a spur off the rainbow storm: cross the rainbow and keep going east.
 
 Every causeway is walkable. Fly, fast and noclip are on for everyone, but the
 tour never needs them.
@@ -67,6 +68,7 @@ tour never needs them.
 | Christmas village | `christmas` | `map_christmas.mts` | 40 × 24 × 40 | `(103, 5, -27)` | `(103, 9, -7)` | blue twilight (`0.24`, navy sky over a pale blue horizon, fog at 120, snow) |
 | Weeks on Fire Christmas | `wof_christmas` | `map_wof_christmas.mts` | 36 × 22 × 40 | `(-141, 5, -27)` | `(-123, 9, 12)` | night (`0.12`, magenta and red sky, light fog at 88, snow and embers) |
 | Cliff Rim Overlook | `cliff_rim` | `map_cliff_rim.mts` | 32 × 30 × 32 | `(153, 5, -11)` | `(153, 9, -7)` | golden storm light (`0.35`, cool sky, warm horizon and fog at 64) |
+| Sky arches | `sky_arches` | `map_sky_arches.mts` | 28 × 36 × 28 | `(114, 5, -113)` | `(114, 9, -109)` | soft twilight (`0.22`, deep indigo sky over a rose horizon, light fog at 96) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -801,6 +803,61 @@ East of the Christmas village, a basalt wall rises over a glowing chasm. The
 * The per-player sky pairs a cool upper sky with a warm horizon and close fog.
   Leave the island and the hub's sky and time return as on the other maps.
 
+### Sky arches
+
+Four small platforms in a twilight sky, joined by three thin arches, east of
+the rainbow storm: cross the rainbow and keep going east. The box is
+28 × 36 × 28 (28,224 cells) and almost all of it is air. Under the platforms
+there is only the sea, and the fog is what makes it as deep as you like.
+
+* **The platforms** climb in a square spiral, eight nodes a flight, each one
+  smaller and more open than the one below it.
+  * The **landing** (9 × 9) is an islet level with the causeway: paving with a
+    compass rose inlaid in it, a polished border, a fence, and a lantern post
+    at each corner.
+  * The **terrace** (8 × 8) has a brick deck, a fence, lantern posts and two
+    glowing ferns. It floats on an inverted stepped rock that ends in a lit
+    crystal.
+  * The **glass-floor platform** (7 × 7) is a polished ring round a 5 × 5 floor
+    of glass, with a lantern post at each corner. It has no rail, and under
+    the glass there is nothing but air
+    down to the sea, apart from a plumb line hung from the middle of the floor:
+    a chain of fence ending in a lit crystal, so there is something far below
+    to look at.
+  * The **crown** (5 × 5) is an open pavilion: four posts under a thin gold
+    frame, no rail, and a star on a mast in the middle. Its rock ends in a lit
+    crystal like the terrace's.
+* **The arches** are 11, 12 and 14 columns long, three nodes wide and one node
+  thick, with nothing under them. Each is one flight of stairs, eased in and
+  out with slabs and blocks, so every step up is half a node and nobody has to
+  jump. A small solver in the generator (`arch_profile`) lays the half steps
+  out, and a test checks that no arch ever steps up onto a full block and that
+  every stair faces the way it is climbed. The whole climb from the landing to
+  the crown is 63 steps, about a quarter of a minute at a walking pace, so the
+  map is a place to stand in more than one to walk through: the time goes on
+  the view.
+* **The rings.** Every third column of an arch has a ring over it, thin and one
+  node thick: stone on the first arch, glass on the second, polished stone on
+  the third. Each ring has an amber lantern (`lw_maps:lantern`) at either
+  shoulder and a crystal at the crown.
+* **The light runs up the route.** The crown crystals are the mirror hall's
+  `crystal_dim`, each under a `chase` controller, and their places in the loop
+  count up the route in the order a visitor meets them, jumping two over each
+  platform. So a pair of lit rings travels up the arches, one place every half
+  second, which is about six nodes a second and faster than anyone walks. It
+  is the bazaar's lantern chase, with no wiring and nothing to save.
+  There are no lasers: the lights do the joining, and a `lasers` row would be
+  the place to add them.
+* **The sky** is per player, as on every map: a soft twilight (`0.22`), deep
+  indigo overhead and rose at the horizon, with light fog that starts a
+  quarter of the way out, so what is far under the glass floor goes hazy
+  rather than ending.
+
+The map adds no nodes, textures or entities, and no Lua beyond its registry
+row and its causeway: it is stone brick, glass, polished stone, the bazaar's
+lantern, the mirror hall's crystal, the star and the chase controller. It has
+no mobs, no particles and no sound.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -811,7 +868,8 @@ East of the Christmas village, a basalt wall rises over a glowing chasm. The
   for the thunder chapel, `/maps cabaret` for the cabaret club,
   `/maps laser_serpent` and `/maps mirror_hall` for the Weeks on Fire
   islands, `/maps waterfall_cascade` for the falls, `/maps christmas` and
-  `/maps wof_christmas` for the two Christmas islands). It emerges the area
+  `/maps wof_christmas` for the two Christmas islands, `/maps sky_arches` for
+  the arches). It emerges the area
   around the spawn first and moves the visitor only once that is done, because
   the islands are far enough out that a visitor moved straight away can arrive
   before the chunk does and fall through the place it will be.
@@ -837,8 +895,8 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all seventeen maps
-to about 33 KiB.
+a chase controller knows its place in the loop) and compresses all eighteen maps
+to about 34 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1058,6 +1116,8 @@ loader under Lua 5.1:
 | Weeks on Fire Christmas (31,680 cells) | — | 11 KiB |
 | Cliff Rim Overlook (30,720 cells) | — | 10 KiB |
 | seventeen maps kept (with Cliff Rim Overlook) | — | **179 KiB** |
+| Sky arches (28,224 cells) | — | 9 KiB |
+| eighteen maps kept (with the sky arches) | — | **188 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1080,7 +1140,7 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
 * the pack's total box volume passes **512,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the seventeen maps are 467,206 cells, leaving 44,794 cells.
+  a heap figure: the eighteen maps are 495,430 cells, leaving 16,570 cells.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1091,12 +1151,12 @@ measurement (110 KiB for eleven maps, capped at 512) and the cell cap at
 512,000. The two Weeks on Fire islands took it to 127 KiB and 308,166 cells,
 the waterfall cascade to 146 KiB and 366,406, and the two Christmas islands
 to 168 KiB and 436,486; Cliff Rim Overlook brings them to 179 KiB and
-467,206, inside both caps. The
+467,206, and the sky arches to 188 KiB and 495,430, inside both caps. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
 purpose, with a new measurement in `wasm_porting.md`, rather than squeeze a map
-to fit. The schematics themselves are about 33 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 34 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel

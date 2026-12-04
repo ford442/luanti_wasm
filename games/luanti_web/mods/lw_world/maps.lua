@@ -29,8 +29,9 @@
 -- hall east of the crystal bazaar, out of the end of its arcade, the
 -- waterfall cascade south of the snowy mountain, out of its tunnel's south
 -- mouth, the Christmas village east of the fruit garden, off the end of its
--- path, the Weeks on Fire Christmas south of the laser serpent's field, and
--- Cliff Rim Overlook east of the Christmas village.
+-- path, the Weeks on Fire Christmas south of the laser serpent's field,
+-- Cliff Rim Overlook east of the Christmas village, and the sky arches east
+-- of the rainbow storm, out of its far landing.
 --
 -- Each map is one island with its own beach, in one sea, joined to the plaza
 -- by a paved causeway with a themed gate at the hub end. Fly is on for
@@ -380,6 +381,23 @@ function maps.causeways(api)
 			post = "lw_maps:basalt",
 			sign = "East: Cliff Rim Overlook. Climb the cliff's switchbacks " ..
 				"through rock and out onto glass above a glowing chasm.",
+		},
+		{
+			-- A spur off the rainbow storm's east landing (local 63, 11): on
+			-- along the rainbow's own middle row, east over the water, onto
+			-- the sky arches' landing. The gate stands on the storm's east
+			-- beach.
+			map = "sky_arches",
+			from = "rainbow_storm",
+			legs = {
+				{x0 = 106, z0 = -110, x1 = 113, z1 = -108},
+			},
+			gate = {x = 105, z = -109},
+			post = "lw_maps:crystal",
+			sign = "East: the sky arches. Four small platforms in a twilight " ..
+				"sky, joined by thin arches: cross them as lights run up " ..
+				"ahead of you, stand on a glass floor over the sea, and " ..
+				"climb to the crown.",
 		},
 	}
 end

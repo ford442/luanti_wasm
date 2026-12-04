@@ -31,9 +31,9 @@ QA sandbox and this game is not a replacement for it.
  WoF Christmas       |  snow mountain        |
  (spur off the laser |    (south)  |         |
   serpent's south)   |             |         |
- lighthouse tide ----'             |         '--- rainbow storm
-  (southwest)                      |              (southeast)
-                          waterfall cascade
+ lighthouse tide ----'             |         '--- rainbow storm -- sky arches
+  (southwest)                      |              (southeast)     (east, off the
+                          waterfall cascade                         storm's far landing)
                        (far south, through the
                         mountain's tunnel)
 
@@ -46,6 +46,8 @@ QA sandbox and this game is not a replacement for it.
 
  waterfall cascade: a spur off the snow mountain, out of the south mouth of
  its tunnel
+
+ sky arches: a spur off the rainbow storm, out of its east landing
 
  Christmas: the Christmas village is a spur off the fruit garden, off the
  east end of its path; the Weeks on Fire Christmas is a spur off the laser
@@ -94,7 +96,10 @@ plaza's south-west corner), so none of them crosses the tour.
    garden; and, beyond the laser serpent, a Weeks on Fire Christmas where the
    tree is on fire and festive anyway, lasers spiral up it, and a cabaret
    stage is set for a holiday revue. East of the village, Cliff Rim Overlook
-   climbs through basalt to glass balconies above a glowing chasm. Walk a
+   climbs through basalt to glass balconies above a glowing chasm. Past the
+   rainbow storm's far landing, the sky arches are four small platforms in a
+   twilight sky, joined by thin lantern-lit arches with a light that runs up
+   them, a glass floor over the sea and a pavilion at the top. Walk a
    causeway or use `/maps`. Full
    footprints, spawns and intended time of day are in
    [`docs/maps.md`](docs/maps.md).

@@ -75,6 +75,15 @@ class World:
 	def reachable(self, start) -> set:
 		"""Every cell a walker can get to from `start`: step up one, fall some.
 
+		See `walk_distances`, which is this with the number of steps it takes.
+		"""
+		return set(self.walk_distances(start))
+
+	def walk_distances(self, start) -> dict:
+		"""Every cell a walker can get to from `start` and how many steps it takes.
+
+		A step is one move to a neighbouring column: up one, level, or down.
+
 		A step up needs room to jump — the walker's own column clear one above
 		their head — unless it is onto a stair or slab, which is half a node
 		and walked up. Anything else is a walk across at the walker's own height,
@@ -85,7 +94,7 @@ class World:
 		assert_true(self.standable(*start),
 			f"spawn {start} is not somewhere a player can stand "
 			f"(node {self.at(*start)!r}, floor {self.at(start[0], start[1] - 1, start[2])!r})")
-		seen = {start}
+		seen = {start: 0}
 		queue = collections.deque([start])
 		while queue:
 			x, y, z = queue.popleft()
@@ -103,7 +112,7 @@ class World:
 						if self.solid(nx, ny - 1, nz):
 							break
 				if landing is not None and landing not in seen:
-					seen.add(landing)
+					seen[landing] = seen[(x, y, z)] + 1
 					queue.append(landing)
 		return seen
 
@@ -404,6 +413,19 @@ def cliff_rim_landmarks() -> dict:
 	}
 
 
+def sky_arches_landmarks() -> dict:
+	marks = {"landing at the causeway": maps.SKY_SPAWN}
+	for index, arch in enumerate(maps.SKY_ARCHES):
+		marks[f"foot of arch {index + 1}"] = maps.sky_arch_stand(index, 0)
+		marks[f"middle of arch {index + 1}"] = maps.sky_arch_stand(index, arch["length"] // 2)
+		marks[f"head of arch {index + 1}"] = maps.sky_arch_stand(index, arch["length"] - 1)
+	terrace, glass, crown = maps.SKY_TERRACE, maps.SKY_GLASS, maps.SKY_CROWN
+	marks["terrace"] = (23, terrace["deck"] + 1, 4)
+	marks["glass floor, over the middle"] = (24, glass["deck"] + 1, 24)
+	marks["crown, beside the beacon"] = (3, crown["deck"] + 1, 24)
+	return marks
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -425,6 +447,7 @@ LANDMARKS = {
 	"map_christmas": lambda schem: christmas_landmarks(),
 	"map_wof_christmas": lambda schem: wof_christmas_landmarks(),
 	"map_cliff_rim": lambda schem: cliff_rim_landmarks(),
+	"map_sky_arches": lambda schem: sky_arches_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -472,6 +495,165 @@ def test_cliff_rim_overlooks() -> None:
 			"the outer switchbacks should pass through rock overhangs")
 		assert_true(world.at(16, y, 16) == maps.AIR,
 			"the outer switchbacks should re-emerge to a view")
+
+
+def param2_at(schem, x: int, y: int, z: int) -> int:
+	return schem.param2[node_index(schem.size[0], schem.size[1], x, y, z)]
+
+
+def test_sky_arches_spiral_up() -> None:
+	"""Four platforms, each higher and smaller than the last, joined by three
+	arches that are one node thick and climb in single steps, stairs facing
+	the way they are climbed."""
+	schem = maps.schematics()["map_sky_arches"]
+	world = World(schem)
+	platforms = maps.SKY_PLATFORMS
+	areas = [(p["x1"] - p["x0"] + 1) * (p["z1"] - p["z0"] + 1) for p in platforms]
+	assert_true(areas == sorted(areas, reverse=True) and len(set(areas)) == len(areas),
+		f"the platforms' areas are {areas}; each should be smaller than the one below")
+	decks = [p["deck"] for p in platforms]
+	assert_true(decks[0] == maps.SURFACE,
+		"the landing is not level with the causeway's paving")
+	assert_true(all(b - a == maps.SKY_RISE for a, b in zip(decks, decks[1:])),
+		f"the decks are at {decks}; each should be {maps.SKY_RISE} above the last")
+	for p in platforms:
+		for x in range(p["x0"], p["x1"] + 1):
+			for z in range(p["z0"], p["z1"] + 1):
+				assert_true(world.solid(x, p["deck"], z),
+					f"there is a hole in the deck at ({x}, {p['deck']}, {z})")
+				for y in range(p["deck"] + 1, p["deck"] + 3):
+					assert_true(not world.solid(x, y, z) or (x, z) in
+						{(c, d) for c, d in maps.edge_cells(p)} | {(4, 24), (4, 4)},
+						f"head room is blocked at ({x}, {y}, {z})")
+
+	facing = {("x", 1): maps.EAST, ("x", -1): maps.WEST,
+		("z", 1): maps.NORTH, ("z", -1): maps.SOUTH}
+	half = {maps.BRICK_SLAB, maps.BRICK_STAIR}
+	for index, arch in enumerate(maps.SKY_ARCHES):
+		nodes = maps.sky_arch_nodes(index)
+		assert_true(len(nodes) == arch["length"], f"arch {index + 1} has the wrong length")
+		heights = [y for _, y in nodes]
+		assert_true(heights == sorted(heights),
+			f"arch {index + 1} goes back down: {heights}")
+		assert_true(heights[0] - arch["src"]["deck"] in (0, 1)
+			and heights[-1] == arch["dst"]["deck"],
+			f"arch {index + 1} does not meet its decks: {heights}")
+		for column, (kind, y) in enumerate(nodes):
+			rise = y - (heights[column - 1] if column else arch["src"]["deck"])
+			assert_true(rise in (0, 1), f"arch {index + 1} climbs {rise} at column {column}")
+			for across in (-1, 0, 1):
+				x, z = maps.sky_arch_cell(index, column, across)
+				node = world.at(x, y, z)
+				assert_true(node in (maps.BRICK, *half),
+					f"arch {index + 1} column {column} is {node!r} at {(x, y, z)}")
+				# A step up has to be onto something a walker climbs: a slab or a
+				# stair, never a full block they would have to jump.
+				if rise == 1:
+					assert_true(node in half,
+						f"arch {index + 1} steps up onto {node!r} at column {column}")
+				if node == maps.BRICK_STAIR:
+					assert_true(param2_at(schem, x, y, z) == facing[(arch["axis"], arch["step"])],
+						f"the stair at {(x, y, z)} does not rise the way arch {index + 1} is climbed")
+				# One node thick: nothing under it.
+				assert_true(not world.solid(x, y - 1, z),
+					f"arch {index + 1} is not thin at {(x, y, z)}: {world.at(x, y - 1, z)!r} under it")
+				# And head room over it, ring or no ring.
+				assert_true(not world.solid(x, y + 1, z) and not world.solid(x, y + 2, z),
+					f"arch {index + 1} has no head room at {(x, y, z)}")
+
+	# The route is walked, not flown: up through every platform to the crown in
+	# a minute at a walking pace of four nodes a second, with the rest of the
+	# three minutes left over to look.
+	crown = (3, maps.SKY_CROWN["deck"] + 1, 24)
+	steps = world.walk_distances(maps.SKY_SPAWN).get(crown)
+	assert_true(steps is not None, f"nobody can walk from the landing to the crown at {crown}")
+	assert_true(40 <= steps <= 240,
+		f"the crown is {steps} steps from the landing; the walk should be short but not trivial")
+
+
+def test_sky_arches_glass_floor_is_over_nothing() -> None:
+	"""One platform has a glass floor, and under that glass there is air all
+	the way to the sea: nothing but a plumb line hung from the middle."""
+	schem = maps.schematics()["map_sky_arches"]
+	world = World(schem)
+	p = maps.SKY_GLASS
+	glass = [(x, z) for x in range(p["x0"], p["x1"] + 1) for z in range(p["z0"], p["z1"] + 1)
+		if world.at(x, p["deck"], z) == maps.GLASS]
+	assert_true(len(glass) == 5 * 5,
+		f"{len(glass)} glass cells in the glass platform's deck; the floor is 5 x 5")
+	for x in range(p["x0"] + 1, p["x1"]):
+		for z in range(p["z0"] + 1, p["z1"]):
+			assert_true(world.at(x, p["deck"], z) == maps.GLASS,
+				f"the glass floor is {world.at(x, p['deck'], z)!r} at ({x}, {z})")
+			for y in range(maps.SURFACE, p["deck"]):
+				if (x, z) == (24, 24) and y >= p["deck"] - 5:
+					continue
+				assert_true(not world.solid(x, y, z),
+					f"something is under the glass at ({x}, {y}, {z}): {world.at(x, y, z)!r}")
+	assert_true(world.at(24, p["deck"] - 1, 24) == maps.FENCE
+		and world.at(24, p["deck"] - 5, 24) == maps.CRYSTAL,
+		"the plumb line under the glass floor is missing its crystal")
+	# The glass floor is the one platform with a glass deck: the others are stone.
+	for other in maps.SKY_PLATFORMS:
+		if other is not p:
+			assert_true(all(world.at(x, other["deck"], z) != maps.GLASS
+				for x in range(other["x0"], other["x1"] + 1)
+				for z in range(other["z0"], other["z1"] + 1)),
+				"a second platform has a glass floor")
+
+
+def test_sky_arches_chase_up_the_route() -> None:
+	"""A crystal at the crown of every ring, a chase controller over it, and
+	the places in the loop climbing in the order a visitor meets them, so the
+	pulse of light runs up the arches ahead of whoever is crossing."""
+	schem = maps.schematics()["map_sky_arches"]
+	world = World(schem)
+	controllers = chase_controllers(schem)
+	places = maps.sky_hoop_places()
+	crowns = []
+	for index in range(len(maps.SKY_ARCHES)):
+		for column, place in zip(maps.sky_hoop_columns(index), places[index]):
+			x, y, z = maps.sky_arch_cell(index, column)[0], maps.sky_arch_nodes(index)[column][1], \
+				maps.sky_arch_cell(index, column)[1]
+			assert_true(world.at(x, y + 3, z) == maps.CRYSTAL_DIM,
+				f"ring {place} has {world.at(x, y + 3, z)!r} at its crown, not a crystal")
+			assert_true(controllers.get((x, y + 4, z)) == place % 8,
+				f"ring {place} has no chase controller of its place at {(x, y + 4, z)}")
+			for side in (-2, 2):
+				lx, lz = maps.sky_arch_cell(index, column, side)
+				assert_true(world.at(lx, y + 1, lz) == maps.LANTERN,
+					f"ring {place} has no lantern at its shoulder {(lx, y + 1, lz)}")
+			crowns.append((x, y + 4, z))
+	assert_true(set(controllers) == set(crowns),
+		"a chase controller stands somewhere other than over a ring's crystal")
+	flat = [place for per_arch in places for place in per_arch]
+	assert_true(flat == sorted(set(flat)), f"the rings' places {flat} do not climb")
+	assert_true(len(flat) >= 8 and {place % 8 for place in flat} == set(range(8)),
+		f"the loop of {len(flat)} rings has gaps: {sorted({p % 8 for p in flat})}")
+	# The first ring is the first light a visitor meets; the last is on the
+	# arch to the crown.
+	assert_true(places[0][0] == 0, "the chase does not start at the landing's arch")
+
+
+def test_sky_arches_are_mostly_air() -> None:
+	"""A compact footprint, a tall box, and almost nothing in it but sea, sky
+	and thin structure: the view is the content."""
+	schem = maps.schematics()["map_sky_arches"]
+	world = World(schem)
+	built = sum(1 for y in range(maps.SURFACE, world.sy) for x in range(world.sx)
+		for z in range(world.sz) if world.at(x, y, z) != "air")
+	volume = world.sx * (world.sy - maps.SURFACE) * world.sz
+	assert_true(built / volume < 0.04,
+		f"{built} of {volume} cells above the sea are built ({built / volume:.1%}); "
+		"the arches should be thin")
+	# Every platform above the landing floats: air below its rock, down to the water.
+	for p in maps.SKY_PLATFORMS[1:]:
+		cx, cz = (p["x0"] + p["x1"]) // 2, (p["z0"] + p["z1"]) // 2
+		below = [world.at(cx + dx, y, cz + dz)
+			for dx in (0, 1) for dz in (0, 1) for y in range(maps.SURFACE, p["deck"] - 6)]
+		assert_true(all(name == "air" for name in below),
+			f"the platform at deck {p['deck']} has something under it: "
+			f"{sorted(set(below) - {'air'})}")
 
 
 def test_snow_goes_through_the_mountain() -> None:
