@@ -485,6 +485,28 @@ def storm_coast_landmarks() -> dict:
 	return marks
 
 
+def crystal_tower_landmarks() -> dict:
+	marks = {
+		"the walk in": maps.CT_SPAWN,
+		"inside the door": (9, maps.FLOOR, 13),
+		"foot of the well": (12, maps.FLOOR, 12),
+	}
+	for turn in range(maps.CT_TURNS):
+		for index, side in enumerate(maps.CT_SIDES):
+			x, z = maps.CT_CORNERS[side]
+			base = maps.ct_base(turn, index)
+			marks[f"turn {turn + 1}, {side} corner landing"] = (x + 1, base + 1, z + 1)
+	for window in maps.ct_windows():
+		run = maps.ct_run_cells(window["side"], 2)
+		x, z = run[0]
+		_, y = maps.ct_tread(window["turn"], maps.CT_SIDES.index(window["side"]), 2)
+		marks[f"turn {window['turn'] + 1}, {window['side']} window"] = (x, y + 1, z)
+	crown = maps.CT_CROWN + 1
+	marks["crown, on the oculus"] = (12, crown, 12)
+	marks["crown, far corner"] = (16, crown, 16)
+	return marks
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -510,6 +532,7 @@ LANDMARKS = {
 	"map_slot_canyon": lambda schem: slot_canyon_landmarks(),
 	"map_crater_rim": lambda schem: crater_rim_landmarks(),
 	"map_storm_coast": lambda schem: storm_coast_landmarks(),
+	"map_crystal_tower": lambda schem: crystal_tower_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -974,6 +997,107 @@ def test_storm_coast_rods_are_offshore() -> None:
 	assert_true(len(hull) >= 30, f"the wreck is only {len(hull)} planks")
 	north = maps.sc_overlook_deck("north point")
 	assert_true(max(north.values()) - 4 >= 4, "the north point is not above the wreck")
+
+
+def test_crystal_tower_stair_climbs() -> None:
+	"""The stair climbs every side of every turn in single steps onto stairs
+	that face the way they are climbed, reaches the crown in a walk of about a
+	minute, and the tower is tall and narrow."""
+	schem = maps.schematics()["map_crystal_tower"]
+	world = World(schem)
+	last = maps.SURFACE
+	for turn in range(maps.CT_TURNS):
+		for index, side in enumerate(maps.CT_SIDES):
+			for slice_ in range(5):
+				kind, y = maps.ct_tread(turn, index, slice_)
+				assert_true(y - last in (0, 1), f"the stair climbs {y - last} at turn {turn + 1}, "
+					f"{side} side, slice {slice_}")
+				last = y
+				if y <= maps.SURFACE:
+					continue
+				for x, z in maps.ct_run_cells(side, slice_):
+					node = world.at(x, y, z)
+					if kind == "U":
+						assert_true(node == maps.BRICK_STAIR
+							and param2_at(schem, x, y, z) == maps.CT_STAIR_FACING[side],
+							f"no stair rising along the {side} side at {(x, y, z)}: {node!r}")
+					else:
+						assert_true(node == maps.BRICK, f"no tread at {(x, y, z)}: {node!r}")
+			last = maps.ct_base(turn, index) + 2
+	assert_true(last == maps.CT_CROWN, f"the stair tops out at {last}, not the crown's deck")
+	sx, sy, sz = schem.size
+	assert_true(sy > 1.5 * max(sx, sz), "the tower should be very vertical")
+	crown = (16, maps.CT_CROWN + 1, 16)
+	steps = world.walk_distances(maps.CT_SPAWN).get(crown)
+	assert_true(steps is not None and 80 <= steps <= 300,
+		f"the crown is {steps} steps from the walk in")
+	# The well is open from the moss at its foot to the oculus.
+	for y in range(maps.FLOOR + 1, maps.CT_CROWN):
+		for x in range(12, 15):
+			for z in range(12, 15):
+				assert_true(world.at(x, y, z) == "air", f"the well is blocked at {(x, y, z)}")
+
+
+def test_crystal_tower_windows_frame_views() -> None:
+	"""Every window is three by three panes of glass in a gold frame, a chase
+	crystal hangs inside it, its place counts up the stair, and outside it, in
+	its line of sight, is the piece of the landscape it frames."""
+	schem = maps.schematics()["map_crystal_tower"]
+	world = World(schem)
+	controllers = chase_controllers(schem)
+	windows = maps.ct_windows()
+	assert_true(len(windows) >= 12, f"only {len(windows)} windows")
+	scenery = {maps.GLOW_FERN, maps.GLOW_SHROOM, maps.GLOW_MOSS, maps.CRYSTAL,
+		maps.BRICK, maps.STONE}
+	views = collections.Counter()
+	for window in windows:
+		side, c, y = window["side"], window["c"], window["y"]
+		for lateral in range(c - 2, c + 3):
+			for dy in range(-1, 4):
+				x, z = maps.ct_frame(side, lateral, 0)
+				edge = abs(lateral - c) == 2 or dy in (-1, 3)
+				assert_true(world.at(x, y + dy, z) == (maps.GOLD if edge else maps.GLASS),
+					f"the {side} window of turn {window['turn'] + 1} is broken at {(x, y + dy, z)}")
+		place = window["place"]
+		assert_true(sorted(v for k, v in controllers.items()
+			if world.at(k[0], k[1] - 1, k[2]) == maps.CRYSTAL_DIM).count(place % 8) >= 1,
+			f"no chase crystal of place {place % 8}")
+		seen = set()
+		for out in range(1, 8):
+			for lateral in range(c - 4, c + 5):
+				x, z = maps.ct_frame(side, lateral, out)
+				for yy in range(maps.SURFACE, y + 5):
+					node = world.at(x, yy, z)
+					if node in scenery and not (window["view"] == "garden" and node == maps.STONE):
+						seen.add(node)
+		assert_true(seen, f"the {side} window of turn {window['turn'] + 1} frames nothing")
+		views[window["view"]] += 1
+	assert_true(set(views) == set(maps.CT_VIEWS), f"the windows frame {dict(views)}")
+	places = [w["place"] for w in windows]
+	assert_true(places == list(range(len(windows))), "the chase places do not climb the stair")
+
+
+def test_crystal_tower_crown_is_railed() -> None:
+	"""The crown is open, railed in glass all round, with a glass oculus over
+	the well and the hatch the stair comes up through railed on its open sides."""
+	world = World(maps.schematics()["map_crystal_tower"])
+	y = maps.CT_CROWN
+	w0, w1 = maps.CT_WALL
+	for i in range(w0, w1 + 1):
+		for x, z in ((i, w0), (i, w1), (w0, i), (w1, i)):
+			assert_true(world.at(x, y + 1, z) == maps.GLASS, f"no glass rail at {(x, y + 1, z)}")
+	lo, hi = maps.CT_WELL
+	for x in range(lo, hi + 1):
+		for z in range(lo, hi + 1):
+			hatch = any(h["x0"] <= x <= h["x1"] and h["z0"] <= z <= h["z1"] for h in maps.CT_HATCH)
+			assert_true(hatch or world.at(x, y, z) == maps.GLASS, f"the oculus is open at {(x, z)}")
+	for x in range(w0 + 1, w1):
+		for z in range(w0 + 1, w1):
+			for dy in (1, 2, 3):
+				node = world.at(x, y + dy, z)
+				assert_true(node in ("air", maps.GLASS, maps.COLUMN, maps.LANTERN, maps.CRYSTAL)
+					or (x, z) == (maps.CT_CENTRE, maps.CT_CENTRE),
+					f"the crown is roofed or walled at {(x, y + dy, z)}: {node!r}")
 
 
 def test_snow_goes_through_the_mountain() -> None:
