@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Eighteen authored maps ship with the showcase pack, as islands around the hub
+Nineteen authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -19,9 +19,11 @@ in about three minutes.
   [ laser serpent ]--[ smoke caldera ]---.|   .---[ crystal bazaar ]--[ mirror hall ]
    |  (spur from the   northwest    ||    |   |        northeast     (spur from the
    |   caldera's tube)              ||    |   |                       arcade's east end)
-   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]
-   |         west            |    |     |               east       (spur off the end
-   |                         |    |     '----------.                of the garden's path)
+   |    [ Halloween ]-++---[ hub plaza ]--'---+---[ fruit garden ]--[ Christmas village ]--[ Cliff Rim ]
+   |         west            |    |     |               east       (spur off the end              |
+   |                         |    |     '----------.                of the garden's path)     [ slot canyon ]
+   |                         |    |                |                                         (spur off the
+   |                         |    |                |                                          rim's south beach)
  [ WoF Christmas ]           |  [ snow mountain ]  |
   (spur off the serpent's    |       south   |     |
    south side)               |               |     |
@@ -41,8 +43,9 @@ cascade is a spur too, off the snow mountain: walk through the mountain's
 tunnel and keep going south. So are the two Christmas islands: the
 Christmas village off the far end of the fruit garden's path, and the Weeks
 on Fire Christmas off the south side of the laser serpent's field. Cliff Rim
-Overlook is a further spur east of the Christmas village, and the sky arches
-a spur off the rainbow storm: cross the rainbow and keep going east.
+Overlook is a further spur east of the Christmas village, the slot canyon a
+spur south of Cliff Rim Overlook, and the sky arches a spur off the rainbow
+storm: cross the rainbow and keep going east.
 
 Every causeway is walkable. Fly, fast and noclip are on for everyone, but the
 tour never needs them.
@@ -69,6 +72,7 @@ tour never needs them.
 | Weeks on Fire Christmas | `wof_christmas` | `map_wof_christmas.mts` | 36 × 22 × 40 | `(-141, 5, -27)` | `(-123, 9, 12)` | night (`0.12`, magenta and red sky, light fog at 88, snow and embers) |
 | Cliff Rim Overlook | `cliff_rim` | `map_cliff_rim.mts` | 32 × 30 × 32 | `(153, 5, -11)` | `(153, 9, -7)` | golden storm light (`0.35`, cool sky, warm horizon and fog at 64) |
 | Sky arches | `sky_arches` | `map_sky_arches.mts` | 28 × 36 × 28 | `(114, 5, -113)` | `(114, 9, -109)` | soft twilight (`0.22`, deep indigo sky over a rose horizon, light fog at 96) |
+| Slot canyon | `slot_canyon` | `map_slot_canyon.mts` | 20 × 28 × 28 | `(155, 5, -49)` | `(163, 9, -22)` | late afternoon (`0.7`, bright blue sky over an amber horizon, close fog at 56) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -858,6 +862,56 @@ row and its causeway: it is stone brick, glass, polished stone, the bazaar's
 lantern, the mirror hall's crystal, the star and the chase controller. It has
 no mobs, no particles and no sound.
 
+### Slot canyon
+
+A winding slot canyon south of Cliff Rim Overlook, in the snow mountain's and
+the caldera's grammar: up *and* through. The box is 20 × 28 × 28 (15,680
+cells) and is solid rock apart from what is cut out of it. The rock is dyed
+wool in tan, orange, brown and red strata, tilted a node every seven rows, so
+the walls read as layered sandstone. The visit is a staged reveal: a dark
+floor, then light shafts, then the full panorama from the rim.
+
+* **The narrows** (local z 14 to 27) are the way in. The slot is three nodes
+  wide at the floor, sways a node either way higher up, and is roofed six
+  nodes over the sand floor, so the narrows are dim. They wind in a slow S-bend
+  from the causeway to the gorge.
+* **The veins.** Glowing moss is set low in the walls and crystal higher up,
+  wherever the pattern meets a face that looks onto the slot. Eight floor-level
+  alcoves hold the mirror hall's `crystal_dim`, each under a `chase`
+  controller. Their places count from the mouth towards the gorge, so a pulse
+  of light runs deeper into the canyon ahead of the visitor. Glow ferns and
+  shrooms grow along the floor.
+* **The shafts.** Three shafts cut through the roof to the rim, each wider
+  than the last: a 1 × 1 shaft, then a 1 × 3, both glazed at the rim so they
+  are skylights from above, and then a 3 × 3 open slit, fenced round on the
+  rim. They make columns of light on the floor, and the floor gets brighter
+  towards the gorge.
+* **The gorge** (local x 6 to 10, z 1 to 13) is where the slot opens to the
+  sky between sheer walls, eighteen nodes deep.
+* **The climb.** A ledge trail switchbacks up the gorge's east wall, one node
+  of rise every two steps, with a stone-brick stair at each rise. The first
+  and third runs are notches in the open face. The middle run is buried in
+  the rock behind them and climbs back north, with two glass windows out over
+  the gorge. The trail tops out on the east rim at the gorge's south end, by a
+  lantern.
+* **The rim.** The rim is a flat plateau over the whole box. The gorge's edge
+  is fenced, apart from a glass bridge across it at rim level, three nodes
+  wide with a fence along both sides. The bridge leads to the west rim and a
+  polished-stone lookout two half steps higher, with lantern posts: the full
+  panorama, down into the gorge and out over the sea. North of the gorge, the
+  rim walks over the narrows' roof, and the two skylights look straight down
+  into the dark.
+* **The sky** is a late afternoon (`0.7`), bright blue overhead with an amber
+  horizon. The fog is close (56) and starts near, which keeps the depths dim
+  and makes the rim the reveal.
+
+From the mouth to the lookout is about 75 steps, so most of the three minutes
+is spent looking. The map adds no nodes, textures or entities, and no Lua
+beyond its registry row and its causeway: it uses dyed wool, sand, stone brick,
+glass, polished stone, fences, the bazaar's lantern, the mirror hall's
+crystals, the cascade's glowing moss, ferns and shrooms, and the chase
+controller. It has no mobs, no particles and no sound.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -895,8 +949,8 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all eighteen maps
-to about 34 KiB.
+a chase controller knows its place in the loop) and compresses all nineteen maps
+to about 36 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1118,6 +1172,8 @@ loader under Lua 5.1:
 | seventeen maps kept (with Cliff Rim Overlook) | — | **179 KiB** |
 | Sky arches (28,224 cells) | — | 9 KiB |
 | eighteen maps kept (with the sky arches) | — | **188 KiB** |
+| Slot canyon (15,680 cells) | — | 9 KiB |
+| nineteen maps kept (with the slot canyon) | — | **197 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1140,7 +1196,7 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
 * the pack's total box volume passes **512,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the eighteen maps are 495,430 cells, leaving 16,570 cells.
+  a heap figure: the nineteen maps are 511,110 cells, leaving 890 cells.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1151,12 +1207,14 @@ measurement (110 KiB for eleven maps, capped at 512) and the cell cap at
 512,000. The two Weeks on Fire islands took it to 127 KiB and 308,166 cells,
 the waterfall cascade to 146 KiB and 366,406, and the two Christmas islands
 to 168 KiB and 436,486; Cliff Rim Overlook brings them to 179 KiB and
-467,206, and the sky arches to 188 KiB and 495,430, inside both caps. The
+467,206, the sky arches to 188 KiB and 495,430, and the slot canyon to
+197 KiB and 511,110, inside both caps. The cell cap is now effectively
+full: the next map needs a deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
 purpose, with a new measurement in `wasm_porting.md`, rather than squeeze a map
-to fit. The schematics themselves are about 34 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 36 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel

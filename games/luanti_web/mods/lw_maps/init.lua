@@ -1508,6 +1508,28 @@ lw_maps.register({
 	}),
 })
 
+lw_maps.register({
+	id = "slot_canyon",
+	title = "Slot canyon",
+	blurb = "A winding slot canyon: walk the dark narrows under shafts of " ..
+		"light, climb the gorge wall's switchbacks, and cross a glass " ..
+		"bridge to the rim's lookout.",
+	size = {x = 20, y = 28, z = 28},
+	origin = {x = 155, y = BASE, z = -49},
+	spawn = {x = 163, y = BASE + 4, z = -22},
+	-- Late afternoon: a bright, warm sky that the rim gets all of and the
+	-- narrows almost none of, so the shafts read as columns of light. The fog
+	-- is close and starts near, which keeps the depths dim and makes the
+	-- rim's view a reveal rather than a vista seen from the floor.
+	day_night_ratio = 0.7,
+	sky = lw_maps.sky({
+		sky = "#7fa6d6", horizon = "#f2b46a",
+		night_sky = "#1c2a4a", night_horizon = "#6a3a2a", indoors = "#2a1d16",
+		sun_tint = "#ffb066", moon_tint = "#b0b8e0",
+		fog = 56, fog_start = 0.15,
+	}),
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------

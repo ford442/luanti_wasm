@@ -426,6 +426,24 @@ def sky_arches_landmarks() -> dict:
 	return marks
 
 
+def slot_canyon_landmarks() -> dict:
+	rim = maps.CANYON_RIM + 1
+	return {
+		"the narrows' mouth": maps.CANYON_SPAWN,
+		"under the first shaft": (maps.canyon_centre(24), maps.FLOOR, 24),
+		"under the open slit": (maps.canyon_centre(16), maps.FLOOR, 16),
+		"gorge floor": (8, maps.FLOOR, 5),
+		"foot of the ledge trail": (11, maps.FLOOR, 13),
+		"buried run": (14, maps.CANYON_RUNS[1][4] + 3, 6),
+		"top of the ledge trail": (11, rim - 1, 1),
+		"east rim": (14, rim, 5),
+		"middle of the glass bridge": (8, rim, 7),
+		"west rim": (2, rim, 10),
+		"lookout": (2, maps.CANYON_LOOKOUT["deck"] + 1, 2),
+		"on the skylight": (maps.canyon_centre(24), rim, 24),
+	}
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -448,6 +466,7 @@ LANDMARKS = {
 	"map_wof_christmas": lambda schem: wof_christmas_landmarks(),
 	"map_cliff_rim": lambda schem: cliff_rim_landmarks(),
 	"map_sky_arches": lambda schem: sky_arches_landmarks(),
+	"map_slot_canyon": lambda schem: slot_canyon_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -654,6 +673,58 @@ def test_sky_arches_are_mostly_air() -> None:
 		assert_true(all(name == "air" for name in below),
 			f"the platform at deck {p['deck']} has something under it: "
 			f"{sorted(set(below) - {'air'})}")
+
+
+def test_slot_canyon_reveal() -> None:
+	"""Dark floor, then shafts, then the rim: the narrows are roofed except
+	where a shaft cuts through, each shaft is wider than the last, the gorge
+	is open to the sky, and the walk is up and through."""
+	schem = maps.schematics()["map_slot_canyon"]
+	world = World(schem)
+	shafts = {z: maps.canyon_centre(centre) for centre, _, hz, _ in maps.CANYON_SHAFTS
+		for z in range(centre - hz, centre + hz + 1)}
+	for z in range(*maps.CANYON_NARROWS_Z):
+		cx = maps.canyon_centre(z)
+		roofed = any(world.solid(cx, y, z)
+			for y in range(maps.CANYON_SLOT_TOP + 1, maps.CANYON_RIM + 1))
+		if z in shafts:
+			assert_true(all(not world.solid(shafts[z], y, z)
+				for y in range(maps.CANYON_SLOT_TOP + 1, maps.CANYON_RIM)),
+				f"the shaft at z {z} does not reach from the floor to the rim")
+		else:
+			assert_true(roofed, f"the narrows are open to the sky at z {z}")
+	sizes = [(2 * hx + 1) * (2 * hz + 1) for _, hx, hz, _ in maps.CANYON_SHAFTS]
+	assert_true(sizes == sorted(sizes) and len(set(sizes)) == len(sizes),
+		f"the shafts {sizes} should widen towards the gorge")
+	g = maps.CANYON_GORGE
+	for z in range(g["z0"], g["z1"] + 1):
+		for x in range(g["x0"], g["x1"] + 1):
+			above = [world.at(x, y, z) for y in range(maps.FLOOR, world.sy)]
+			assert_true(all(n in ("air", maps.GLASS, maps.FENCE) for n in above),
+				f"the gorge is not open to the sky at ({x}, {z}): {set(above)}")
+	# The middle run of the trail is buried: rock between it and the gorge.
+	x0, x1, za, zb, y0 = maps.CANYON_RUNS[1]
+	for z, y, _ in maps.canyon_run_cells(maps.CANYON_RUNS[1]):
+		if z in (1, 12):
+			continue
+		assert_true(world.solid(13, y + 1, z) or world.at(13, y + 2, z) == maps.GLASS,
+			f"the buried run is open to the gorge at z {z}")
+	# Crystals and moss in the walls, and a chase that runs into the canyon.
+	names = collections.Counter(schem.names[c] for c in schem.content)
+	assert_true(names[maps.CRYSTAL] >= 10 and names[maps.GLOW_MOSS] >= 10,
+		f"too few veins: {names[maps.CRYSTAL]} crystals, {names[maps.GLOW_MOSS]} moss")
+	controllers = chase_controllers(schem)
+	for place, (z, side) in enumerate(maps.CANYON_ALCOVES):
+		x = maps.canyon_centre(z) + 2 * side
+		assert_true(world.at(x, maps.FLOOR, z) == maps.CRYSTAL_DIM
+			and controllers.get((x, maps.FLOOR + 1, z)) == place % 8,
+			f"alcove {place} at z {z} has no crystal under its controller")
+	assert_true(len(controllers) == len(maps.CANYON_ALCOVES), "a stray chase controller")
+	# Walked in about three minutes, with most of it spent looking.
+	steps = World(schem).walk_distances(maps.CANYON_SPAWN)
+	lookout = (2, maps.CANYON_LOOKOUT["deck"] + 1, 2)
+	assert_true(lookout in steps and 40 <= steps[lookout] <= 240,
+		f"the lookout is {steps.get(lookout)} steps from the mouth")
 
 
 def test_snow_goes_through_the_mountain() -> None:
