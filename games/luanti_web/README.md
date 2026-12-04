@@ -52,7 +52,8 @@ QA sandbox and this game is not a replacement for it.
  Christmas: the Christmas village is a spur off the fruit garden, off the
  east end of its path; the Weeks on Fire Christmas is a spur off the laser
  serpent, off the south side of its field. Cliff Rim Overlook is a spur east
- of the Christmas village
+ of the Christmas village, and the slot canyon a spur south of Cliff Rim
+ Overlook
 ```
 
 The plaza is the hub. The showcase tour runs north from it; ten causeways
@@ -99,7 +100,10 @@ plaza's south-west corner), so none of them crosses the tour.
    climbs through basalt to glass balconies above a glowing chasm. Past the
    rainbow storm's far landing, the sky arches are four small platforms in a
    twilight sky, joined by thin lantern-lit arches with a light that runs up
-   them, a glass floor over the sea and a pavilion at the top. Walk a
+   them, a glass floor over the sea and a pavilion at the top. South of
+   Cliff Rim Overlook, a slot canyon winds through banded rock under shafts
+   of light, then switchbacks up its gorge to a glass bridge and a lookout on
+   the rim. Walk a
    causeway or use `/maps`. Full
    footprints, spawns and intended time of day are in
    [`docs/maps.md`](docs/maps.md).

@@ -30,8 +30,9 @@
 -- waterfall cascade south of the snowy mountain, out of its tunnel's south
 -- mouth, the Christmas village east of the fruit garden, off the end of its
 -- path, the Weeks on Fire Christmas south of the laser serpent's field,
--- Cliff Rim Overlook east of the Christmas village, and the sky arches east
--- of the rainbow storm, out of its far landing.
+-- Cliff Rim Overlook east of the Christmas village, the sky arches east
+-- of the rainbow storm, out of its far landing, and the slot canyon south of
+-- Cliff Rim Overlook.
 --
 -- Each map is one island with its own beach, in one sea, joined to the plaza
 -- by a paved causeway with a themed gate at the hub end. Fly is on for
@@ -398,6 +399,21 @@ function maps.causeways(api)
 				"sky, joined by thin arches: cross them as lights run up " ..
 				"ahead of you, stand on a glass floor over the sea, and " ..
 				"climb to the crown.",
+		},
+		{
+			-- A spur off Cliff Rim Overlook's south beach: straight south over
+			-- the water into the mouth of the slot canyon's narrows (local
+			-- 8, 27). The gate stands on the overlook's south beach.
+			map = "slot_canyon",
+			from = "cliff_rim",
+			legs = {
+				{x0 = 162, z0 = -21, x1 = 164, z1 = -14},
+			},
+			gate = {x = 163, z = -13},
+			post = "lw_maps:crystal",
+			sign = "South: the slot canyon. Walk the dark narrows under " ..
+				"shafts of light, climb the gorge wall to the rim and " ..
+				"cross the glass bridge to the lookout.",
 		},
 	}
 end

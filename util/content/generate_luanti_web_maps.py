@@ -4164,6 +4164,207 @@ def build_sky_arches() -> Build:
 
 
 # --------------------------------------------------------------------------
+# 19. Slot canyon
+# --------------------------------------------------------------------------
+
+# A slot canyon in the snow mountain's and the caldera's grammar: up *and*
+# through. The visitor walks in at the bottom, from the north, along a
+# winding slot three nodes wide and roofed over (the dark floor, lit only by
+# crystals and glowing moss in the rock). Three light shafts cut down through
+# the roof, each wider than the last. The slot opens into a gorge with sheer
+# walls, and a ledge trail switchbacks up its east wall, through the rock for
+# its middle run, to the rim. A glass bridge crosses the gorge at rim level to
+# a lookout on the west rim: the full panorama. The strata are dyed wool,
+# banded and tilted; the box is solid rock, which run-length storage keeps
+# cheap.
+CANYON_SIZE = (20, 28, 28)
+CANYON_SPAWN = (8, FLOOR, 27)
+CANYON_RIM = FLOOR + 17             # the plateau's top node; stand on it at +1
+CANYON_GORGE = dict(x0=6, x1=10, z0=1, z1=13)   # open to the sky
+CANYON_NARROWS_Z = (14, 27)         # roofed, from the gorge to the entrance
+CANYON_SLOT_TOP = FLOOR + 5         # the narrows' ceiling is one above this
+CANYON_SHAFTS = (                   # (z, half-width in x, half-length in z, glazed)
+	(24, 0, 0, True),
+	(20, 0, 1, True),
+	(16, 1, 1, False),
+)
+CANYON_BRIDGE_Z = (6, 8)
+CANYON_LOOKOUT = dict(x0=1, x1=4, z0=1, z1=4, deck=CANYON_RIM + 2)
+CANYON_STRATA = (wool("tan"), wool("orange"), wool("tan"), wool("brown"),
+	wool("orange"), wool("red"), wool("orange"), wool("brown"))
+# The ledge trail: (x0, x1, z from, z to, y of the first tread). One node of
+# rise every two steps. Run 1 and run 3 are notches in the gorge's east face;
+# run 2 is buried in the rock behind them, heading back north.
+CANYON_RUNS = (
+	(11, 12, 13, 2, SURFACE),
+	(14, 15, 1, 12, SURFACE + 6),
+	(11, 12, 12, 1, SURFACE + 12),
+)
+# Crystals in floor-level alcoves along the narrows, each under a chase
+# controller, their places counting from the entrance towards the gorge.
+CANYON_ALCOVES = ((26, -1), (24, 1), (22, -1), (21, 1), (19, -1), (17, 1),
+	(15, -1), (14, 1))
+
+
+def canyon_centre(z: int) -> int:
+	"""x of the narrows' middle: a slow S-bend, straight at the entrance."""
+	if z < CANYON_NARROWS_Z[0]:
+		return 8
+	return 8 + round(2 * math.sin((CANYON_NARROWS_Z[1] - z) * math.pi / 7))
+
+
+def canyon_stratum(y: int, z: int) -> str:
+	return CANYON_STRATA[(y + z // 7) % len(CANYON_STRATA)]
+
+
+def canyon_run_cells(run) -> list[tuple[int, int, int]]:
+	"""(z, y, rise) for each tread of a ledge run, in the order it is walked."""
+	x0, x1, za, zb, y0 = run
+	step = 1 if zb > za else -1
+	return [(z, y0 + index // 2, index % 2 == 0 and index > 0)
+		for index, z in enumerate(range(za, zb + step, step))]
+
+
+def canyon_slot(build: Build) -> set[tuple[int, int, int]]:
+	"""Cut the narrows and the gorge; return the cells of open slot."""
+	opened = set()
+	for z in range(CANYON_NARROWS_Z[0], CANYON_NARROWS_Z[1] + 1):
+		cx = canyon_centre(z)
+		for y in range(FLOOR, CANYON_SLOT_TOP + 1):
+			# The upper slot sways a node either way of the floor's line.
+			sway = 0 if y < FLOOR + 3 else round(math.sin(y * 0.8 + z * 0.6))
+			for x in range(cx + sway - 1, cx + sway + 2):
+				opened.add((x, y, z))
+	g = CANYON_GORGE
+	for z in range(g["z0"], g["z1"] + 1):
+		for y in range(FLOOR, CANYON_SIZE[1]):
+			for x in range(g["x0"], g["x1"] + 1):
+				opened.add((x, y, z))
+	for cell in opened:
+		build.set(*cell, AIR)
+	for z in range(g["z0"], CANYON_NARROWS_Z[1] + 1):
+		for x in range(CANYON_SIZE[0]):
+			if (x, FLOOR, z) in opened:
+				build.set(x, SURFACE, z, SAND)
+	return opened
+
+
+def build_canyon_shafts(build: Build) -> None:
+	for z, hx, hz, glazed in CANYON_SHAFTS:
+		cx = canyon_centre(z)
+		build.clear(cx - hx, CANYON_SLOT_TOP + 1, z - hz, cx + hx, CANYON_RIM, z + hz)
+		if glazed:
+			build.box(cx - hx, CANYON_RIM, z - hz, cx + hx, CANYON_RIM, z + hz, GLASS)
+		else:
+			# An open slit: fenced round on the rim so nobody walks into it.
+			for x in range(cx - hx - 1, cx + hx + 2):
+				for zz in range(z - hz - 1, z + hz + 2):
+					if x in (cx - hx - 1, cx + hx + 1) or zz in (z - hz - 1, z + hz + 1):
+						build.set(x, CANYON_RIM + 1, zz, FENCE)
+
+
+def build_canyon_veins(build: Build, opened: set) -> None:
+	"""Glowing moss low on the walls and crystal veins higher up, set into
+	the rock faces that look onto the slot: the dark floor's only light until
+	the shafts."""
+	sx, sy, sz = CANYON_SIZE
+	for (x, y, z) in sorted(opened):
+		for dx in (-1, 1):
+			wx = x + dx
+			if (wx, y, z) in opened or not build.inside(wx, y, z):
+				continue
+			if build.get(wx, y, z) not in CANYON_STRATA:
+				continue
+			if y <= FLOOR + 2 and (wx * 3 + z * 5 + y) % 7 == 0:
+				build.set(wx, y, z, GLOW_MOSS)
+			elif y > FLOOR + 2 and (y - z + 3 * wx) % 9 == 0:
+				build.set(wx, y, z, CRYSTAL)
+
+
+def build_canyon_alcoves(build: Build) -> None:
+	for place, (z, side) in enumerate(CANYON_ALCOVES):
+		x = canyon_centre(z) + 2 * side
+		build.set(x, FLOOR, z, CRYSTAL_DIM)
+		build.set(x, FLOOR + 1, z, CHASE, place % 8)
+
+
+def build_canyon_trail(build: Build) -> None:
+	facing = {1: NORTH, -1: SOUTH}
+	for run in CANYON_RUNS:
+		x0, x1, za, zb, _ = run
+		direction = 1 if zb > za else -1
+		for z, y, rise in canyon_run_cells(run):
+			node = BRICK_STAIR if rise else BRICK
+			build.box(x0, y, z, x1, y, z, node, facing[direction] if rise else 0)
+			build.clear(x0, y + 1, z, x1, y + 3, z)
+	# The turns: a landing at each end of the buried run, one step up.
+	for (z, y) in ((1, CANYON_RUNS[1][4]), (13, CANYON_RUNS[2][4])):
+		build.box(11, y, z, 15, y, z, BRICK)
+		build.clear(11, y + 1, z, 15, y + 3, z)
+	# Windows from the buried run out across the gorge.
+	for z in (4, 9):
+		y = CANYON_RUNS[1][4] + (z - 1) // 2
+		build.set(13, y + 2, z, GLASS)
+		for x in (11, 12):
+			if build.get(x, y + 2, z) != AIR:
+				build.set(x, y + 2, z, GLASS)
+
+
+def build_canyon_rim(build: Build) -> None:
+	"""The glass bridge over the gorge and the lookout on the west rim."""
+	g, (z0, z1) = CANYON_GORGE, CANYON_BRIDGE_Z
+	build.box(g["x0"], CANYON_RIM, z0, g["x1"], CANYON_RIM, z1, GLASS)
+	for x in range(g["x0"], g["x1"] + 1):
+		build.set(x, CANYON_RIM + 1, z0, FENCE)
+		build.set(x, CANYON_RIM + 1, z1, FENCE)
+	# The gorge's rim, fenced wherever it is not the bridge.
+	for z in range(g["z0"] - 1, g["z1"] + 2):
+		for x in (g["x0"] - 1, g["x1"] + 1):
+			if not z0 <= z <= z1 and build.get(x, CANYON_RIM, z) != AIR:
+				build.set(x, CANYON_RIM + 1, z, FENCE)
+	for x in range(g["x0"], g["x1"] + 1):
+		build.set(x, CANYON_RIM + 1, g["z0"] - 1, FENCE)
+		build.set(x, CANYON_RIM + 1, g["z1"] + 1, FENCE)
+	p = CANYON_LOOKOUT
+	build.box(p["x0"], CANYON_RIM + 1, p["z0"], p["x1"], p["deck"], p["z1"], POLISHED)
+	# Two half steps up from the rim, on its east side.
+	build.set(p["x1"] + 1, CANYON_RIM + 1, 3, BRICK_SLAB)
+	build.set(p["x1"] + 1, CANYON_RIM + 1, 2, BRICK_SLAB)
+	for x, z in edge_cells(p):
+		if x != p["x1"] or z not in (2, 3):
+			build.set(x, p["deck"] + 1, z, FENCE)
+	for x, z in ((p["x0"], p["z0"]), (p["x0"], p["z1"])):
+		build.set(x, p["deck"] + 1, z, COLUMN)
+		build.set(x, p["deck"] + 2, z, LANTERN)
+	# Lanterns where the trail tops out and at the bridge's ends.
+	for x, z in ((14, 0), (g["x0"] - 1, z1 + 1), (g["x1"] + 1, z1 + 1)):
+		build.set(x, CANYON_RIM + 1, z, COLUMN)
+		build.set(x, CANYON_RIM + 2, z, LANTERN)
+
+
+def build_slot_canyon() -> Build:
+	sx, sy, sz = CANYON_SIZE
+	build = Build(sx, sy, sz)
+	for x in range(sx):
+		for z in range(sz):
+			for y in range(0, CANYON_RIM + 1):
+				build.set(x, y, z, canyon_stratum(y, z))
+	opened = canyon_slot(build)
+	build_canyon_veins(build, opened)
+	build_canyon_shafts(build)
+	build_canyon_alcoves(build)
+	build_canyon_trail(build)
+	build_canyon_rim(build)
+	# Ferns and glow shrooms along the narrows floor, against the walls.
+	for z in range(CANYON_NARROWS_Z[0], CANYON_NARROWS_Z[1]):
+		cx = canyon_centre(z)
+		if z % 3 == 0:
+			build.set(cx + (1 if z % 2 else -1), FLOOR, z,
+				GLOW_FERN if z % 6 else GLOW_SHROOM)
+	return build
+
+
+# --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
 
@@ -4212,6 +4413,7 @@ SPECS = [
 	MapSpec("map_wof_christmas", WOF_XMAS_SIZE, WOF_XMAS_SPAWN, build_wof_christmas),
 	MapSpec("map_cliff_rim", CLIFF_SIZE, CLIFF_SPAWN, build_cliff_rim),
 	MapSpec("map_sky_arches", SKY_SIZE, SKY_SPAWN, build_sky_arches),
+	MapSpec("map_slot_canyon", CANYON_SIZE, CANYON_SPAWN, build_slot_canyon),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
