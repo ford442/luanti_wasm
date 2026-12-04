@@ -21,10 +21,20 @@ function core.run_callbacks(callbacks, mode, ...)
 		end
 	end
 	local ret = nil
+	-- Set only by the web build's server (l_server.cpp): a callback that runs
+	-- this long is reported by name, so a stall can be traced to a mod.
+	local slow_us = core.slow_callback_us
 	for i = 1, cb_len do
 		local origin = core.callback_origins[callbacks[i]]
 		core.set_last_run_mod(origin.mod)
+		local started = slow_us and core.get_us_time()
 		local cb_ret = callbacks[i](...)
+		if started then
+			local elapsed = core.get_us_time() - started
+			if elapsed >= slow_us then
+				core.log_slow_callback(origin.mod, origin.name, elapsed)
+			end
+		end
 
 		if mode == 0 and i == 1 then
 			ret = cb_ret

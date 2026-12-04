@@ -33,6 +33,22 @@ void emscripten_set_pipeline_render_scale(int scale);
 void emscripten_publish_render_scale(int scale);
 void emscripten_publish_fps_limit(float fps);
 void emscripten_server_step_record();
+
+// A stall is a stretch of work that kept one engine thread from doing anything
+// else. The page reads the worst one of each frame from Module.luantiPerf, so
+// a long Lua callback or schematic place shows up next to the frame it
+// delayed. Any thread may report; reports within one frame keep the worst.
+enum class EmscriptenStallKind : std::uint8_t {
+	None = 0,
+	LuaCallbacks = 1,     // one batch of server Lua callbacks (runCallbacks)
+	SchematicPlace = 2,   // core.place_schematic, or one slice of a sliced place
+};
+// A stall at or over this is logged (one warningstream line) as well.
+constexpr std::uint32_t EMSCRIPTEN_SLOW_CALLBACK_US = 50'000;
+void emscripten_note_stall(EmscriptenStallKind kind, std::uint32_t us);
+// One whole Server::AsyncRunStep, including time spent waiting for the script
+// lock that an emerge thread holds while it runs on_generated.
+void emscripten_note_server_step(std::uint32_t us);
 // True while the embedder asked for the frame loop to stand still
 // (Module.luantiLauncher.setPaused). FpsControl::limit() then blocks.
 bool emscripten_engine_paused();

@@ -151,6 +151,44 @@ do
 	check_piece(piece, cells, "selftest")
 end
 
+-- How long lw_world's stamper spends writing one piece into a chunk's voxel
+-- arrays: its per-cell loop (init.lua, stamp()) over the same rows, with the
+-- same decode, the same two array writes and the same on_construct test. The
+-- best of three, in milliseconds of this machine's CPU: a measure of the cost
+-- per cell, for the budget in test_luanti_web_maps.py, not a gate in itself.
+local function time_stamp(piece)
+	local sx, sy, sz = piece.size.x, piece.size.y, piece.size.z
+	local ids, construct = {}, {}
+	for n in ipairs(piece.names) do
+		ids[n] = n
+		construct[n] = false
+	end
+	local nodes, params, data, param2, constructs = {}, {}, {}, {}, {}
+	local best = math.huge
+	for _ = 1, 3 do
+		local started = os.clock()
+		for z = 0, sz - 1 do
+			for y = 0, sy - 1 do
+				schems.read_row(piece, y, z, 0, sx - 1, nodes, params)
+				local index = (z * sy + y) * sx + 1
+				for x = 0, sx - 1 do
+					local n = nodes[x + 1]
+					if n ~= 0 then
+						data[index] = ids[n]
+						param2[index] = params[x + 1]
+						if construct[n] then
+							constructs[#constructs + 1] = {x = x, y = y, z = z}
+						end
+					end
+					index = index + 1
+				end
+			end
+		end
+		best = math.min(best, os.clock() - started)
+	end
+	return best * 1000
+end
+
 local order = {}
 for index = 1, #arg do
 	local path = arg[index]
@@ -186,5 +224,6 @@ for _, name in ipairs(order) do
 	local size = dumps[name].size
 	print(("MAP %s %d %.1f %.1f"):format(name, size.x * size.y * size.z,
 		retained, peak))
+	print(("STAMP %s %.2f"):format(name, time_stamp(kept[#kept])))
 end
 print(("TOTAL %.1f %.1f"):format(total_kept, total_peak))

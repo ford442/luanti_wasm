@@ -18,10 +18,17 @@
 #include "mapgen/mg_ore.h"
 #include "mapgen/mg_decoration.h"
 #include "mapgen/mg_schematic.h"
+#ifdef __EMSCRIPTEN__
+#include "mapgen/mg_schematic_sliced.h"
+#endif
 #include "mapgen/treegen.h"
 #include "filesys.h"
 #include "settings.h"
 #include "log.h"
+#ifdef __EMSCRIPTEN__
+#include "porting.h"
+#include "porting_emscripten.h"
+#endif
 
 struct EnumString ModApiMapgen::es_BiomeTerrainType[] =
 {
@@ -1774,11 +1781,77 @@ int ModApiMapgen::l_place_schematic(lua_State *L)
 	u32 flags = 0;
 	read_flags(L, 6, flagdesc_deco, &flags, NULL);
 
+#ifdef __EMSCRIPTEN__
+	const u64 place_start_us = porting::getTimeUs();
+#endif
 	schem->placeOnMap(map, p, flags, (Rotation)rot, force_placement);
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_note_stall(porting::EmscriptenStallKind::SchematicPlace,
+			static_cast<u32>(porting::getTimeUs() - place_start_us));
+#endif
 
 	lua_pushboolean(L, true);
 	return 1;
 }
+
+
+#ifdef __EMSCRIPTEN__
+// place_schematic_sliced(p, schematic, rotation,
+//     replacements, force_placement, flagstring, callback)
+//
+// The arguments are place_schematic's, plus a function to call with the
+// returned id once the last slice is down. The schematic is copied (or, for a
+// file or a table, read) into the placement, so unlike place_schematic it is
+// not kept by the engine afterwards.
+int ModApiMapgen::l_place_schematic_sliced(lua_State *L)
+{
+	GET_ENV_PTR;
+
+	Server *server = getServer(L);
+	SchematicManager *schemmgr = server->getEmergeManager()->schemmgr;
+
+	v3s16 p = check_v3s16(L, 1);
+
+	int rot = ROTATE_0;
+	std::string enumstr = readParam<std::string>(L, 3, "");
+	if (!enumstr.empty())
+		string_to_enum(es_Rotation, rot, enumstr);
+
+	bool force_placement = true;
+	if (lua_isboolean(L, 5))
+		force_placement = readParam<bool>(L, 5);
+
+	StringMap replace_names;
+	if (lua_istable(L, 4))
+		read_schematic_replacements(L, 4, &replace_names);
+
+	std::unique_ptr<Schematic> schem;
+	if (auto *registered = (Schematic *)get_objdef(L, 2, schemmgr)) {
+		schem.reset((Schematic *)registered->clone());
+	} else {
+		schem.reset(load_schematic(L, 2, schemmgr->getNodeDef(), &replace_names));
+	}
+	if (!schem) {
+		errorstream << "place_schematic_sliced: failed to get schematic" << std::endl;
+		return 0;
+	}
+
+	u32 flags = 0;
+	read_flags(L, 6, flagdesc_deco, &flags, NULL);
+
+	int callback_ref = LUA_NOREF;
+	if (lua_isfunction(L, 7)) {
+		lua_pushvalue(L, 7);
+		callback_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+	}
+
+	auto placement = std::make_unique<SlicedSchematicPlacement>(std::move(schem),
+			p, flags, (Rotation)rot, force_placement);
+	lua_pushinteger(L, server->queueSlicedPlacement(std::move(placement),
+			callback_ref, getScriptApiBase(L)->getOrigin()));
+	return 1;
+}
+#endif
 
 
 // place_schematic_on_vmanip(vm, p, schematic, rotation,
@@ -2104,6 +2177,9 @@ void ModApiMapgen::Initialize(lua_State *L, int top)
 	API_FCT(generate_decorations);
 	API_FCT(create_schematic);
 	API_FCT(place_schematic);
+#ifdef __EMSCRIPTEN__
+	API_FCT(place_schematic_sliced);
+#endif
 	API_FCT(place_schematic_on_vmanip);
 	API_FCT(spawn_tree_on_vmanip);
 	API_FCT(serialize_schematic);

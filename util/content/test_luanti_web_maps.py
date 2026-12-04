@@ -1960,8 +1960,22 @@ MAP_HEAP_BUDGET_KIB = 64
 LOAD_PEAK_BUDGET_KIB = 16 * 1024
 
 
+_HEAP: list = []
+
+
 def measure_heap():
-	"""Returns ({map: (volume, kept KiB, peak KiB)}, kept, peak), or None.
+	# The Lua run is the slow part of this test, and two tests read it.
+	if _HEAP:
+		return _HEAP[0]
+	_HEAP.append(_measure_heap())
+	return _HEAP[0]
+
+
+def _measure_heap():
+	"""Returns ({map: (volume, kept KiB, peak KiB)}, kept, peak, stamp ms), or None.
+
+	``stamp ms`` is, per map, what writing the whole map through lw_world's
+	chunk stamper costs on this machine (see time_stamp in the Lua script).
 
 	The Lua script also round-trips every cell through the loader's encoding
 	and exits non-zero (failing this test) on any mismatch."""
@@ -1985,14 +1999,16 @@ def measure_heap():
 				continue
 			if result.returncode != 0:
 				raise SystemExit(result.stdout + result.stderr)
-			per_map, kept, peak = {}, None, None
+			per_map, stamp_ms, kept, peak = {}, {}, None, None
 			for line in result.stdout.splitlines():
 				fields = line.split()
 				if fields[0] == "MAP":
 					per_map[fields[1]] = (int(fields[2]), float(fields[3]), float(fields[4]))
+				elif fields[0] == "STAMP":
+					stamp_ms[fields[1]] = float(fields[2])
 				elif fields[0] == "TOTAL":
 					kept, peak = float(fields[1]), float(fields[2])
-			return per_map, kept, peak
+			return per_map, kept, peak, stamp_ms
 	return None
 
 
@@ -2028,7 +2044,7 @@ def test_budget() -> None:
 	if heap is None:
 		print("  (no Lua interpreter; skipped the heap measurement)")
 		return
-	per_map, kept, peak = heap
+	per_map, kept, peak, _stamp_ms = heap
 	for name, (volume, map_kept, map_peak) in per_map.items():
 		print(f"  {name}: {volume} cells, keeps {map_kept:.1f} KiB, "
 			f"peaks at {map_peak / 1024:.1f} MiB while loading")
@@ -2046,6 +2062,110 @@ def test_budget() -> None:
 
 
 BASE_Y = 5
+
+# --------------------------------------------------------------------------
+# What loading a map costs one server step
+# --------------------------------------------------------------------------
+#
+# Maps reach the world through mapgen: lw_world's on_generated callback stamps
+# whatever part of a map falls inside the chunk being generated, in one call,
+# so the Lua work in one call is that part's cells. (Not through
+# core.place_schematic: the one place that puts a whole map down at once is
+# `/lw_schem place`, which on the web build goes through the engine's sliced
+# place instead, a few mapblocks per server step.) A mapchunk is 80 nodes a
+# side and the singlenode mapgen's chunks start at -32.
+CHUNK_SIZE = 80
+CHUNK_ORIGIN = -32
+
+# The longest a server step may take on the web build, and the most nodes one
+# on_generated call may stamp. The measured cost of lw_world's stamper is
+# about 0.08 microseconds a cell on Lua 5.1 (the whole snowy mountain, the
+# heaviest chunk, takes some 3 ms here); the wasm build runs Lua two to four
+# times slower, so 48,000 cells is at most some 15 ms of one call and leaves
+# the rest of a 50 ms step to everything else. The cap is not a promise about
+# milliseconds. It keeps a map from putting more Lua into one call than the
+# heaviest map does now (44,800 cells in one chunk). The Lua is not where a
+# chunk's time goes: the engine's per-chunk work (a voxel manipulator over
+# 80^3 nodes, lit and written back) is, and no map can slice that. The
+# measurements are in wasm_porting.md ("Server step budget").
+SERVER_STEP_BUDGET_MS = 50
+STAMP_CELLS_PER_CALL_BUDGET = 48_000
+
+
+def map_origins() -> dict[str, tuple[int, int]]:
+	"""Each map's (x, z) origin, as lw_maps registers it."""
+	source = (LW_MAPS / "init.lua").read_text(encoding="utf-8")
+	origins = {}
+	for spec in maps.SPECS:
+		block = source.split(f'id = "{spec.id}"', 1)[1].split("\n})", 1)[0]
+		found = re.search(r"origin = \{x = (-?\d+), y = BASE, z = (-?\d+)\}", block)
+		assert_true(found is not None, f"lw_maps' {spec.id} has no origin")
+		origins[spec.id] = (int(found.group(1)), int(found.group(2)))
+	return origins
+
+
+def chunk_cells(spec, origin) -> dict:
+	"""The cells of `spec` that fall in each mapchunk, by chunk index."""
+	def span(low: int, size: int) -> range:
+		first = (low - CHUNK_ORIGIN) // CHUNK_SIZE
+		last = (low + size - 1 - CHUNK_ORIGIN) // CHUNK_SIZE
+		return range(first, last + 1)
+
+	def overlap(low: int, size: int, chunk: int) -> int:
+		start = CHUNK_ORIGIN + chunk * CHUNK_SIZE
+		return min(low + size, start + CHUNK_SIZE) - max(low, start)
+
+	sx, sy, sz = spec.size
+	ox, oz = origin
+	return {(cx, cy, cz): overlap(ox, sx, cx) * overlap(BASE_Y, sy, cy)
+			* overlap(oz, sz, cz)
+		for cx in span(ox, sx) for cy in span(BASE_Y, sy) for cz in span(oz, sz)}
+
+
+def test_stamp_work_per_call() -> None:
+	"""No on_generated call stamps more cells than the budget (see above)."""
+	origins = map_origins()
+	worst_name, worst_cells = "", 0
+	for spec in maps.SPECS:
+		cells = chunk_cells(spec, origins[spec.id])
+		assert_true(sum(cells.values()) == spec.volume,
+			f"{spec.id}: its chunks hold {sum(cells.values())} cells, not {spec.volume}")
+		heaviest = max(cells.values())
+		if heaviest > worst_cells:
+			worst_name, worst_cells = spec.id, heaviest
+		assert_true(heaviest <= STAMP_CELLS_PER_CALL_BUDGET,
+			f"{spec.id} puts {heaviest} cells into one mapchunk, so one on_generated "
+			f"call stamps that many; the budget is {STAMP_CELLS_PER_CALL_BUDGET} (a "
+			"server step is meant to stay under "
+			f"{SERVER_STEP_BUDGET_MS} ms). Move the map, split it across chunks, "
+			"or raise the budget on purpose with a new measurement in wasm_porting.md")
+	line = (f"  heaviest on_generated stamp: {worst_name}, {worst_cells} cells of "
+		f"{STAMP_CELLS_PER_CALL_BUDGET}")
+	heap = measure_heap()
+	if heap is not None and worst_name:
+		whole = heap[3].get(f"map_{worst_name}")
+		if whole:
+			line += f" (whole map {whole:.1f} ms of Lua here)"
+	print(line)
+
+
+def test_sliced_place_matches_the_loader() -> None:
+	"""The engine's sliced place and lw_world's loader read a map alike.
+
+	`/lw_schem place` on the web build hands the committed file to the engine
+	(core.place_schematic_sliced) instead of stamping it from the loader. The
+	loader treats every probability but "never" as "always", and the engine
+	does what the file says, so the two only agree while every cell is either
+	always or never, and every Y slice is always."""
+	for path in sorted(SCHEM_DIR.glob("*.mts")):
+		schem = read_mts(path.read_bytes())
+		odd = sorted({p for p in schem.param1 if p not in (0, 127)})
+		assert_true(not odd,
+			f"{path.name} has placement probabilities {odd}; the sliced place would "
+			"roll them where lw_world's loader always places")
+		assert_true(set(schem.slice_probs) <= {127},
+			f"{path.name} has Y-slice probabilities {sorted(set(schem.slice_probs))}; "
+			"the sliced place would drop slices the loader keeps")
 
 
 def test_registry_agrees_with_the_schematics() -> None:

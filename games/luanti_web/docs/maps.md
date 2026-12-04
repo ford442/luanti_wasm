@@ -1414,6 +1414,23 @@ cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
 purpose, with a new measurement in `wasm_porting.md`, rather than squeeze a map
+to fit.
+
+Two more guards in the same file cover what a map costs the *server*:
+
+* `test_stamp_work_per_call` splits every map over the 80-node mapchunks it
+  falls in (the singlenode mapgen's chunks start at -32) and fails when one
+  chunk would receive more than **48,000** cells, because `lw_world`'s
+  `on_generated` stamps that many in one call. The snowy mountain is the
+  heaviest now (44,800 in one chunk, about 3 ms of Lua here). The Lua is not
+  where a chunk's time goes (the engine's own per-chunk work is, 195-270 ms
+  natively in Debug); see "Server step budget" in `wasm_porting.md` for what
+  was measured and what it implies.
+* `test_sliced_place_matches_the_loader` fails if a committed schematic has a
+  placement probability other than always/never, or a Y-slice probability
+  other than always. `/lw_schem place` hands the file to the engine on the web
+  build (`core.place_schematic_sliced`), which would roll those where the
+  loader above always places. The schematics themselves are about 38 KiB on disk and the twenty-two
 to fit. The schematics themselves are about 43 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are

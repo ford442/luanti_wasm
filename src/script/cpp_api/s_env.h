@@ -26,6 +26,12 @@ public:
 	// Called on player event
 	void player_event(ServerActiveObject *player, const std::string &type);
 
+#ifdef __EMSCRIPTEN__
+	// Called when the last slice of core.place_schematic_sliced() is placed;
+	// releases the callback reference
+	void on_sliced_placement_done(int callback_ref, u32 id, const std::string &origin);
+#endif
+
 	// Called after emerge of a block queued from core.emerge_area()
 	void on_emerge_area_completion(v3s16 blockpos, int action,
 		ScriptCallbackState *state);

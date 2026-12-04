@@ -125,7 +125,7 @@ std::string video_texture_name;
 // browser main thread load `written` with Atomics.load and copy what they
 // need; at one record per frame the ring holds a little over two minutes at
 // 60 fps, far longer than any reader needs between reads.
-constexpr std::uint32_t PERF_RING_VERSION = 2;
+constexpr std::uint32_t PERF_RING_VERSION = 3;
 constexpr std::uint32_t PERF_RING_CAPACITY = 8192;
 
 struct PerfFrame {
@@ -137,9 +137,15 @@ struct PerfFrame {
 	std::uint32_t mesh_queue;
 	std::uint32_t server_steps;
 	std::uint32_t server_active;
+	// The worst stall reported since the previous record (see
+	// emscripten_note_stall): its length, and an EmscriptenStallKind.
+	float stall_ms;
+	std::uint32_t stall_kind;
+	// The longest Server::AsyncRunStep that ended since the previous record.
+	float server_step_ms;
 };
-static_assert(sizeof(PerfFrame) == 32, "perf ring records contain 8 words");
-static_assert(offsetof(PerfFrame, server_active) == 28, "server_active is word 8");
+static_assert(sizeof(PerfFrame) == 44, "perf ring records contain 11 words");
+static_assert(offsetof(PerfFrame, server_step_ms) == 40, "server_step_ms is word 11");
 
 struct PerfRing {
 	std::uint32_t version;
@@ -153,6 +159,12 @@ static_assert(sizeof(std::atomic<std::uint32_t>) == 4, "lock-free 32-bit atomic"
 alignas(16) PerfRing perf_ring = {PERF_RING_VERSION, PERF_RING_CAPACITY,
 	sizeof(PerfFrame) / 4, {0}, {}};
 double perf_last_frame_ms = 0.0; // application worker only
+
+// Written by any thread, drained by emscripten_record_frame(). The worst stall
+// is packed as (microseconds << 8 | kind) so that one compare-and-swap keeps
+// length and kind together.
+std::atomic<std::uint64_t> g_stall_worst{0};
+std::atomic<std::uint32_t> g_server_step_worst_us{0};
 
 } // namespace
 
@@ -310,6 +322,26 @@ void emscripten_server_step_record()
 	g_server_step_count.fetch_add(1, std::memory_order_relaxed);
 }
 
+void emscripten_note_stall(EmscriptenStallKind kind, std::uint32_t us)
+{
+	const std::uint64_t packed =
+			(static_cast<std::uint64_t>(us) << 8) | static_cast<std::uint8_t>(kind);
+	std::uint64_t seen = g_stall_worst.load(std::memory_order_relaxed);
+	while ((seen >> 8) < us &&
+			!g_stall_worst.compare_exchange_weak(seen, packed,
+				std::memory_order_relaxed)) {
+	}
+}
+
+void emscripten_note_server_step(std::uint32_t us)
+{
+	std::uint32_t seen = g_server_step_worst_us.load(std::memory_order_relaxed);
+	while (seen < us &&
+			!g_server_step_worst_us.compare_exchange_weak(seen, us,
+				std::memory_order_relaxed)) {
+	}
+}
+
 void emscripten_validate_main_loop()
 {
 	if (emscripten_is_main_browser_thread()) {
@@ -460,6 +492,11 @@ void emscripten_record_frame(float draw_ms, float swap_ms,
 	f.mesh_queue = mesh_queue;
 	f.server_steps = g_server_step_count.load(std::memory_order_relaxed);
 	f.server_active = server_active ? 1 : 0;
+	const std::uint64_t stall = g_stall_worst.exchange(0, std::memory_order_relaxed);
+	f.stall_ms = static_cast<float>(stall >> 8) / 1000.0f;
+	f.stall_kind = static_cast<std::uint32_t>(stall & 0xff);
+	f.server_step_ms = static_cast<float>(
+			g_server_step_worst_us.exchange(0, std::memory_order_relaxed)) / 1000.0f;
 	perf_ring.written.store(n + 1, std::memory_order_release);
 }
 

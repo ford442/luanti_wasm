@@ -224,8 +224,24 @@ def dig_nodes(page: Page, console: list[str]) -> int:
 	return dug
 
 
+def read_stalls(page: Page) -> dict:
+	"""The longest server step and the worst reported stall since the first frame.
+
+	Module.luantiPerf (client/web/perf.js) records both for every frame drawn:
+	`serverStepMs` is the longest Server::AsyncRunStep that ended in the frame,
+	including time spent waiting for the script lock an emerge thread holds
+	while it runs on_generated, and `worstStall` is the longest batch of server
+	Lua callbacks or schematic place."""
+	return page.evaluate("""() => {
+		const summary = Module.luantiPerf.summary({since: 0});
+		return {frames: summary.frames, serverStepMs: summary.serverStepMs.max,
+			worstStall: summary.worstStall};
+	}""")
+
+
 def run(page: Page, url: str, console: list[str], screenshots: Path | None,
-		require_place: bool, game: str, scale: str | None, force_slow_scale: bool) -> dict:
+		require_place: bool, game: str, scale: str | None, force_slow_scale: bool,
+		step_budget_ms: float | None = None) -> dict:
 	world = f"{WORLDS}/{game}"
 	place_item = PLACE_ITEMS.get(game, "mapgen_stone")
 
@@ -308,6 +324,18 @@ def run(page: Page, url: str, console: list[str], screenshots: Path | None,
 	network = page.evaluate("Module.luantiNetwork.getState()")
 	assert network["state"] == "disabled" and network["sentPackets"] == 0, network
 
+	# The record is per page load: read it while this session's world load and
+	# first minutes are still in the ring, before the reload below starts a new one.
+	stalls = read_stalls(page)
+	print(f"stalls since the first frame: server step {stalls['serverStepMs']:.1f} ms, "
+		f"worst stall {stalls['worstStall']['ms']:.1f} ms "
+		f"({stalls['worstStall']['kind']}), over {stalls['frames']} frames")
+	if step_budget_ms is not None:
+		assert stalls["frames"] > 0, "the perf ring recorded no frames"
+		assert stalls["serverStepMs"] <= step_budget_ms, (
+			f"a server step took {stalls['serverStepMs']:.1f} ms; "
+			f"the budget is {step_budget_ms} ms", stalls)
+
 	# Step 7: the same world comes back after a hard reload.
 	sync_filesystem(page)
 	before = {
@@ -335,7 +363,7 @@ def run(page: Page, url: str, console: list[str], screenshots: Path | None,
 	if require_place:
 		assert placed >= PLACE_TARGET, f"placed {placed} of {PLACE_TARGET} nodes"
 	return {"ticks": ticks, "placed": placed, "dug": dug, "world": before,
-		"render": (page.evaluate("Module.luantiWebGLInfo") or {}).get("render")}
+		"stalls": stalls, "render": (page.evaluate("Module.luantiWebGLInfo") or {}).get("render")}
 
 
 def main() -> int:
@@ -359,6 +387,10 @@ def main() -> int:
 	parser.add_argument("--require-place", action="store_true",
 		help="fail when fewer than %d nodes can be placed (see the known gate "
 			"failures in doc/compiling/wasm.md)" % PLACE_TARGET)
+	parser.add_argument("--step-budget-ms", type=float,
+		help="fail when a server step took longer than this (the stall record is "
+			"always printed; the budget is 50 ms, see wasm_porting.md, \"Server step "
+			"budget\", for why it is not on by default yet)")
 	args = parser.parse_args()
 	if args.force_slow_scale and args.scale:
 		parser.error("--force-slow-scale cannot be combined with --scale")
@@ -404,7 +436,8 @@ def main() -> int:
 					+ (f"&scale={args.scale}" if args.scale else ""))
 				try:
 					result = run(page, url, console, screenshots,
-						args.require_place, args.game, args.scale, args.force_slow_scale)
+						args.require_place, args.game, args.scale, args.force_slow_scale,
+						args.step_budget_ms)
 				except BaseException:
 					print("console tail at failure:\n" + "\n".join(
 						line[:200] for line in console[-40:]))

@@ -23,6 +23,9 @@
 #include "particles.h"
 #include "profiler.h"
 #include "porting_emscripten.h"
+#ifdef __EMSCRIPTEN__
+#include "mapgen/mg_schematic_sliced.h"
+#endif
 #include "remoteplayer.h"
 #include "server/ban.h"
 #include "serverenvironment.h"
@@ -160,7 +163,14 @@ void *ServerThread::run()
 
 			const float step_dtime = step_settings.pause ? 0.0f :
 					std::max(dtime, 1e-4f);
+#ifdef __EMSCRIPTEN__
+			const u64 step_start_us = porting::getTimeUs();
+#endif
 			m_server->AsyncRunStep(step_dtime);
+#ifdef __EMSCRIPTEN__
+			porting::emscripten_note_server_step(
+					static_cast<u32>(porting::getTimeUs() - step_start_us));
+#endif
 
 			const float remaining_time = step_settings.steplen
 					- 1e-6f * (porting::getTimeUs() - t0);
@@ -688,6 +698,48 @@ void Server::step()
 	}
 }
 
+#ifdef __EMSCRIPTEN__
+u32 Server::queueSlicedPlacement(std::unique_ptr<SlicedSchematicPlacement> placement,
+		int callback_ref, const std::string &origin)
+{
+	const u32 id = m_next_sliced_placement_id++;
+	m_sliced_placements.push_back({id, std::move(placement), callback_ref, origin});
+	return id;
+}
+
+void Server::stepSlicedPlacements()
+{
+	if (m_sliced_placements.empty()) // not under the lock: only a quick look
+		return;
+
+	// One slice per server step, however many placements are waiting: the
+	// point is that no step is long, not that the work finishes sooner.
+	static const u32 slice_nodes = std::max(1, g_settings->getS32("wasm_schematic_slice_nodes"));
+
+	EnvAutoLock lock(this);
+	if (m_sliced_placements.empty())
+		return;
+
+	const u64 start_us = porting::getTimeUs();
+	SlicedPlacementJob &job = m_sliced_placements.front();
+	const bool more = job.placement->step(&m_env->getServerMap(), slice_nodes);
+	porting::emscripten_note_stall(porting::EmscriptenStallKind::SchematicPlace,
+			static_cast<u32>(porting::getTimeUs() - start_us));
+	if (more)
+		return;
+
+	SlicedPlacementJob done = std::move(job);
+	m_sliced_placements.pop_front();
+	if (done.callback_ref != LUA_NOREF) {
+		try {
+			m_script->on_sliced_placement_done(done.callback_ref, done.id, done.origin);
+		} catch (LuaError &e) {
+			setAsyncFatalError(e);
+		}
+	}
+}
+#endif
+
 void Server::AsyncRunStep(float dtime, bool initial_step)
 {
 	ZoneScoped;
@@ -823,6 +875,9 @@ void Server::AsyncRunStep(float dtime, bool initial_step)
 			m_env->getMap().dispatchEvent(event);
 		}
 	}
+#ifdef __EMSCRIPTEN__
+	stepSlicedPlacements();
+#endif
 	m_clients.step(dtime);
 
 	// increase/decrease lag gauge gradually
