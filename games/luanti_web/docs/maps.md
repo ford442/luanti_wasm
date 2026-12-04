@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Twenty authored maps ship with the showcase pack, as islands around the hub
+Twenty-one authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -27,10 +27,10 @@ in about three minutes.
  [ WoF Christmas ]           |  [ snow mountain ]  |
   (spur off the serpent's    |       south   |     |
    south side)               |               |     |
-       [ lighthouse ]--------'               |     '--[ rainbow storm ]--[ sky arches ]
-         southwest                           |           southeast         (spur from the
-                                   [ waterfall cascade ]  (spur from the    storm's far landing)
-                                         far south         tunnel's south mouth)
+  [ storm coast ]--[ lighthouse ]--------'    |     '--[ rainbow storm ]--[ sky arches ]
+   (spur off the      southwest              |           southeast         (spur from the
+   lighthouse's                    [ waterfall cascade ]  (spur from the    storm's far landing)
+   west beach)                           far south         tunnel's south mouth)
 
   [ cabaret club ]  west of the lighthouse: its causeway leaves the plaza's
    west-southwest   south-west corner, south of the Halloween lane's
@@ -45,8 +45,9 @@ Christmas village off the far end of the fruit garden's path, and the Weeks
 on Fire Christmas off the south side of the laser serpent's field. Cliff Rim
 Overlook is a further spur east of the Christmas village, the slot canyon a
 spur south of Cliff Rim Overlook, the crater rim a spur east of it (walk
-round the overlook's beach to the east side), and the sky arches a spur off
-the rainbow storm: cross the rainbow and keep going east.
+round the overlook's beach to the east side), the sky arches a spur off
+the rainbow storm (cross the rainbow and keep going east), and the storm
+coast a spur west of the lighthouse tide, off its west beach.
 
 Every causeway is walkable. Fly, fast and noclip are on for everyone, but the
 tour never needs them.
@@ -75,6 +76,7 @@ tour never needs them.
 | Sky arches | `sky_arches` | `map_sky_arches.mts` | 28 × 36 × 28 | `(114, 5, -113)` | `(114, 9, -109)` | soft twilight (`0.22`, deep indigo sky over a rose horizon, light fog at 96) |
 | Slot canyon | `slot_canyon` | `map_slot_canyon.mts` | 20 × 28 × 28 | `(155, 5, -49)` | `(163, 9, -22)` | late afternoon (`0.7`, bright blue sky over an amber horizon, close fog at 56) |
 | Crater rim | `crater_rim` | `map_crater_rim.mts` | 36 × 22 × 36 | `(194, 5, -13)` | `(194, 9, 4)` | overcast red hour (`0.32`, deep red sky, warm close fog at 56, embers) |
+| Storm coast | `storm_coast` | `map_storm_coast.mts` | 36 × 20 × 36 | `(-108, 5, -95)` | `(-73, 9, -66)` | thunderstorm (`0.3`, slate sky, close fog at 48, rain, lightning and thunder) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -987,6 +989,55 @@ basalt and packed basalt, polished stone, glass, fences, columns and gold trim,
 the bazaar's lantern, the caldera's lava and the two lamp controllers. It has
 no mobs and no sound.
 
+### Storm coast
+
+Sea cliffs under a thunderstorm, west of the lighthouse tide, by a spur off
+its west beach. The box is 36 × 20 × 36 (25,920 cells): a headland along the
+east side and still water to the west, with fog close enough that the sea
+has no far edge.
+
+* **The cliff path.** The causeway lands on the east meadow, and a paved walk
+  runs west to the coast, where the path turns south along the cliff top. It
+  is three wide and winds a few nodes east and west as it goes, with a fence
+  along the sea side and lantern posts on the landward side every fourth row.
+  It climbs from the meadow (3) to the north point (9), drops to the low
+  ledge (6) and climbs again to the headland (12), one node at a time on a
+  stone-brick stair, so nobody has to jump (`SC_PROFILE`, in the generator).
+  The east side of the cliff falls back to the meadow in grassy steps.
+* **Three overlooks** open off the path's rail on the sea side, each railed on
+  its three other sides with lantern posts on its seaward corners, each at a
+  different height and facing a different rod:
+
+  | Overlook | Tread (local y) | Deck | Looks at |
+  |----------|-----------------|------|----------|
+  | north point | 9 | polished stone | the shipwreck below, and the rod on its mast |
+  | low ledge | 6 | stone brick | the sea stack close in front, and its rod |
+  | glass platform | 12 | polished stone, its outer three columns glass | the skerry pillar's rod, and the coast back north |
+
+  The glass platform reaches seven nodes out from the cliff on the south
+  headland; under its glass there is nothing but air and the water.
+* **The shipwreck** is aground below the north point: a listing plank hull,
+  its bow stove in and its deck broken, a dead-wood mast with a yard still
+  standing, and a spar fallen across it.
+* **The ruined jetty** runs out from the sand cove north of the path. Its
+  boards are walkable to a break two thirds of the way out, with two piles
+  standing in the gap; past it the rest sags to the water with boards missing.
+* **Lightning rods.** Four, all offshore, so a bolt never comes down on the
+  path: on the sea stack, on a skerry pillar, on the wreck's mast and on the
+  jetty's last pile, each a fence post on a gold cap (`SC_RODS`).
+* **The storm** is the rainbow storm's and the thunder chapel's: rain on
+  whoever is on the island, a flash and a bolt onto the next rod every few
+  seconds, and thunder after it (`storm` with `thunder = "lw_thunder"`). The
+  sky is slate over a grey-green horizon (`0.3`) with fog at 48 that starts
+  close, so from every overlook the water fades out instead of ending.
+
+The walk from the causeway to the glass platform is about fifty steps, and
+the jetty is thirty the other way, so most of the three minutes is spent at the rails. The map adds no nodes,
+textures, entities or sounds, and no Lua beyond its registry row and its
+causeway: stone, sand, grass, paving, the stone-brick stair, polished stone,
+glass, planks, beams, dead wood, fences, columns, gold trim, the bazaar's
+lantern and the chase controller.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -998,7 +1049,8 @@ no mobs and no sound.
   `/maps laser_serpent` and `/maps mirror_hall` for the Weeks on Fire
   islands, `/maps waterfall_cascade` for the falls, `/maps christmas` and
   `/maps wof_christmas` for the two Christmas islands, `/maps sky_arches` for
-  the arches, `/maps crater_rim` for the crater rim). It emerges the area
+  the arches, `/maps crater_rim` for the crater rim, `/maps storm_coast` for
+  the storm coast). It emerges the area
   around the spawn first and moves the visitor only once that is done, because
   the islands are far enough out that a visitor moved straight away can arrive
   before the chunk does and fall through the place it will be.
@@ -1024,8 +1076,8 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all twenty maps
-to about 38 KiB.
+a chase controller knows its place in the loop) and compresses all twenty-one
+maps to about 40 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1104,7 +1156,7 @@ Carts and flowing water are whole-system demos. A plaza island made of either
 one would fight the three rules these maps are built to:
 
 * the authored-node budget — about 120,000 cells when this boundary was set;
-  Budget below is the cap that applies now (540,000)
+  Budget below is the cap that applies now (570,000)
 * a walk of about three minutes
 * no new system on an island
 
@@ -1251,6 +1303,8 @@ loader under Lua 5.1:
 | nineteen maps kept (with the slot canyon) | — | **197 KiB** |
 | Crater rim (28,512 cells) | — | 16 KiB |
 | twenty maps kept (with the crater rim) | — | **212 KiB** |
+| Storm coast (25,920 cells) | — | 8 KiB |
+| twenty-one maps kept (with the storm coast) | — | **220 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1271,9 +1325,9 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
   **64 KiB** (a map that does not compress, like noise, would);
 * loading one map peaks past **16 MiB**;
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
-* the pack's total box volume passes **540,000** cells (`NODE_BUDGET`). This
+* the pack's total box volume passes **570,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the twenty maps are 539,622 cells, leaving 378 cells.
+  a heap figure: the twenty-one maps are 565,542 cells, leaving 4,458.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1290,7 +1344,11 @@ rim (28,512 cells, 15.7 KiB kept, a 6.8 MiB load peak, well under the
 cascade's 13.8) raised the cell cap on purpose, from 512,000 to 540,000, with a
 new measurement in `wasm_porting.md`: the pack is 20 maps, 539,622 cells and
 212 KiB. The heap cap, the per-map cap and the load-peak budget did not move.
-The cell cap is full again: the next map needs another deliberate raise. The
+That left 378 cells, so the storm coast (25,920 cells, 8.2 KiB kept, a
+6.2 MiB load peak) raised the cell cap on purpose again, from 540,000 to
+570,000, with a new measurement in `wasm_porting.md`: the pack is 21 maps,
+565,542 cells and 220 KiB. The other caps did not move. The next map the
+size of the storm coast needs another deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on

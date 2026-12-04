@@ -1558,6 +1558,36 @@ lw_maps.register({
 	},
 })
 
+lw_maps.register({
+	id = "storm_coast",
+	title = "Storm coast",
+	blurb = "Sea cliffs in a thunderstorm: a cliff path that climbs and drops " ..
+		"past three railed overlooks, a shipwreck and a broken jetty below, " ..
+		"and a half-glass platform on the headland.",
+	-- West of the lighthouse tide, by a spur from its west beach.
+	size = {x = 36, y = 20, z = 36},
+	origin = {x = -108, y = BASE, z = -95},
+	spawn = {x = -73, y = BASE + 4, z = -66},
+	-- The rainbow storm's slate sky, darker and greener over the sea, and the
+	-- fog much closer: from the overlooks the horizon is gone and the still
+	-- water runs on into it.
+	day_night_ratio = 0.3,
+	sky = lw_maps.sky({
+		sky = "#232c38", horizon = "#56656e",
+		night_sky = "#121820", night_horizon = "#2c363e", indoors = "#1e252e",
+		sun_tint = "#7c8a96", moon_tint = "#4e5a66",
+		fog = 48, fog_start = 0.15,
+	}),
+	-- Rain, lightning and thunder. The rods are the generator's SC_RODS: the
+	-- sea stack off the low ledge, the skerry off the glass platform, the
+	-- wreck's mast below the north point and the last pile of the jetty.
+	storm = {
+		rods = {{x = 6, y = 12, z = 11}, {x = 5, y = 15, z = 2},
+			{x = 7, y = 12, z = 22}, {x = 2, y = 6, z = 32}},
+		thunder = "lw_thunder",
+	},
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------
