@@ -4699,6 +4699,252 @@ def build_crater_rim() -> Build:
 	hollow(build, frozenset({BASALT, STONE}))
 	return build
 
+# --------------------------------------------------------------------------
+# 21. Storm coast
+# --------------------------------------------------------------------------
+
+# Sea cliffs under a thunderstorm, west of the lighthouse tide. The causeway
+# lands on the east meadow; a paved cliff path runs west to the coast and then
+# south along the cliff top, climbing and dropping, past three railed
+# overlooks that each face a different lightning rod: the north point over a
+# shipwreck, a low ledge over a sea stack, and a partly glass observation
+# platform on the south headland. A ruined jetty runs out from the cove north
+# of the path. The sea is still water; the fog is what makes it vast.
+SC_SIZE = (36, 20, 36)
+SC_SPAWN = (35, FLOOR, 29)
+SC_ENTRY_Z = (28, 30)               # the paved walk in from the causeway
+SC_PATH_TOP = 28                    # the cliff path's north end, where it turns south
+# The path's tread (local y) by row, walking south from the entry. Every change
+# is one node between neighbouring rows, taken on a stair; the flat runs are
+# the overlooks.
+SC_PROFILE = {z: 3 for z in range(26, 36)}
+SC_PROFILE.update({25: 4, 24: 5, 23: 6, 22: 7, 21: 8})
+SC_PROFILE.update({z: 9 for z in range(16, 21)})
+SC_PROFILE.update({15: 8, 14: 7})
+SC_PROFILE.update({z: 6 for z in range(9, 14)})
+SC_PROFILE.update({8: 7, 7: 8, 6: 9, 5: 10, 4: 11})
+SC_PROFILE.update({z: 12 for z in range(0, 4)})
+SC_COVE_Z = 31                      # rows from here north are the cove's beach
+SC_COVE_EDGE = 13                   # the beach starts at this x
+# The three overlooks: name, rows (z0, z1), how far they reach west of the
+# nearest cliff edge, and their deck.
+SC_OVERLOOKS = (
+	("north point", (16, 20), 4, POLISHED),
+	("low ledge", (9, 13), 4, BRICK),
+	("glass platform", (0, 5), 7, POLISHED),
+)
+SC_GLASS_REACH = 3                  # the glass platform's outer cells, west of this
+SC_WRECK = (7.0, 22.0)              # centre of the hull, in x and z
+SC_WRECK_HALF = (2.6, 4.6)          # half-beam (x) and half-length (z)
+SC_JETTY = dict(x0=2, x1=12, z0=32, z1=34, gap=(7, 8))
+SC_STACK = (6, 11)                  # the sea stack, off the low ledge
+SC_SKERRY = (5, 2)                  # the rock pillar off the glass platform
+# Lightning rods: (x, y, z) of each fence post. lw_maps aims the bolts here.
+SC_RODS = (
+	(SC_STACK[0], 12, SC_STACK[1]),
+	(SC_SKERRY[0], 15, SC_SKERRY[1]),
+	(int(SC_WRECK[0]), 12, int(SC_WRECK[1])),
+	(SC_JETTY["x0"], 6, SC_JETTY["z0"]),
+)
+
+
+def sc_centre(z: int) -> int:
+	"""x of the middle of the three-wide cliff path on row ``z``."""
+	return 21 + int(round(2.5 * math.sin(z * 0.45)))
+
+
+def sc_edge(z: int) -> int:
+	"""The westmost land cell of row ``z``: the cliff's lip (or the beach)."""
+	if z >= SC_COVE_Z:
+		return SC_COVE_EDGE
+	return sc_centre(z) - 2
+
+
+def sc_overlook_level(rows: tuple[int, int]) -> int:
+	return SC_PROFILE[rows[0] + 1]
+
+
+def sc_overlook_deck(name: str) -> dict[tuple[int, int], int]:
+	"""Deck cells (x, z) -> tread y of one overlook."""
+	_, rows, reach, _ = next(o for o in SC_OVERLOOKS if o[0] == name)
+	level = sc_overlook_level(rows)
+	west = min(sc_edge(z) for z in range(rows[0], rows[1] + 1)) - reach
+	return {(x, z): level for z in range(rows[0], rows[1] + 1)
+		for x in range(west, sc_edge(z))}
+
+
+def sc_hash(x: int, z: int) -> int:
+	return (x * 73 + z * 151 + x * z * 7) % 17
+
+
+def build_sc_land(build: Build) -> None:
+	sx, _, sz = SC_SIZE
+	build.box(0, 0, 0, sx - 1, 0, sz - 1, STONE)
+	build.box(0, 1, 0, sx - 1, 1, sz - 1, SAND)
+	build.box(0, SURFACE - 1, 0, sx - 1, SURFACE - 1, sz - 1, WATER)
+	for z in range(sz):
+		cx, edge, tread = sc_centre(z), sc_edge(z), SC_PROFILE[z]
+		for x in range(edge, sx):
+			if z >= SC_COVE_Z:
+				top, surface = SURFACE, SAND if x < SC_COVE_EDGE + 7 else GRASS
+			elif x <= cx + 2:
+				top, surface = tread, GRASS
+			else:
+				top, surface = max(SURFACE, tread - (x - cx - 2)), GRASS
+			build.box(x, 0, z, x, top - 2, z, STONE)
+			build.set(x, top - 1, z, DIRT if surface == GRASS else SAND)
+			build.set(x, top, z, surface)
+		# The cliff face is ragged: a ledge or a fallen block under the lip.
+		if z < SC_COVE_Z and tread - 3 > SURFACE:
+			h = sc_hash(edge, z)
+			if h % 3 == 0:
+				build.box(edge - 1, 1, z, edge - 1, tread - 3 - h % 2, z, STONE)
+			elif h % 5 == 1:
+				build.box(edge - 2, 1, z, edge - 1, SURFACE, z, STONE)
+
+
+def build_sc_path(build: Build) -> list[tuple[int, int, int]]:
+	"""The cliff path: paved, three wide, a stair at every change of level,
+	a rail along the sea side except where an overlook opens off it."""
+	openings = set()
+	for name, rows, _, _ in SC_OVERLOOKS:
+		level = sc_overlook_level(rows)
+		openings |= {z for z in range(rows[0] + 1, rows[1]) if SC_PROFILE[z] == level}
+	for x in range(sc_centre(SC_PATH_TOP) + 2, SC_SIZE[0]):
+		for z in range(SC_ENTRY_Z[0], SC_ENTRY_Z[1] + 1):
+			build.set(x, SURFACE, z, PAVING)
+	posts = []
+	for z in range(0, SC_PATH_TOP + 1):
+		cx, tread = sc_centre(z), SC_PROFILE[z]
+		north = SC_PROFILE.get(z + 1, tread)
+		south = SC_PROFILE.get(z - 1, tread) if z > 0 else tread
+		for x in range(cx - 1, cx + 2):
+			if tread > north:
+				build.set(x, tread, z, BRICK_STAIR, SOUTH)
+			elif tread > south:
+				build.set(x, tread, z, BRICK_STAIR, NORTH)
+			else:
+				build.set(x, tread, z, PAVING)
+			build.clear(x, tread + 1, z, x, tread + 3, z)
+		if z not in openings:
+			build.set(cx - 2, tread + 1, z, FENCE)
+		if z == 0:
+			for x in range(cx - 1, cx + 2):
+				build.set(x, tread + 1, z, FENCE)
+		# Lantern posts on the landward side, every fourth row.
+		if z % 4 == 1:
+			build.set(cx + 2, tread + 1, z, COLUMN)
+			build.set(cx + 2, tread + 2, z, LANTERN)
+			posts.append((cx + 2, tread + 3, z))
+	# The chase runs down the path in the order a visitor walks it.
+	posts.sort(key=lambda p: -p[2])
+	for place, (x, y, z) in enumerate(posts):
+		build.set(x, y, z, CHASE, place % 8)
+	return posts
+
+
+def build_sc_overlooks(build: Build) -> None:
+	for name, rows, reach, material in SC_OVERLOOKS:
+		deck = sc_overlook_deck(name)
+		west = min(x for x, _ in deck)
+		glass = name == "glass platform"
+		for (x, z), level in deck.items():
+			node = material
+			if glass and x < west + SC_GLASS_REACH and rows[0] < z < rows[1]:
+				node = GLASS
+			build.set(x, level, z, node)
+			build.clear(x, level + 1, z, x, level + 3, z)
+			if x == west or z in rows:
+				build.set(x, level + 1, z, FENCE)
+		# Lantern posts on the two seaward corners.
+		for z in rows:
+			build.set(west, level + 1, z, COLUMN)
+			build.set(west, level + 2, z, LANTERN)
+
+
+def build_sc_wreck(build: Build) -> None:
+	"""A wrecked ship aground below the north point, listing, its bow stove
+	in, a mast still standing to carry a rod."""
+	cx, cz = SC_WRECK
+	hx, hz = SC_WRECK_HALF
+	for y in range(1, 5):
+		shrink = (4 - y) * 0.45
+		for x in range(int(cx - hx) - 1, int(cx + hx) + 2):
+			for z in range(int(cz - hz) - 1, int(cz + hz) + 2):
+				d = ((x - cx) / max(hx - shrink, 0.8)) ** 2 + ((z - cz) / (hz - shrink * 0.5)) ** 2
+				if d > 1.0:
+					continue
+				inner = ((x - cx) / max(hx - shrink - 1, 0.4)) ** 2 \
+					+ ((z - cz) / (hz - shrink * 0.5 - 1)) ** 2
+				# The bow (north) is stove in above the waterline; the hull
+				# lists to the west, so its west side sits a node lower.
+				if z > cz + 2 and y >= 3:
+					continue
+				if x < cx and y == 4:
+					continue
+				if inner > 1.0:
+					build.set(x, y, z, PLANKS if (x + z + y) % 4 else wool("dark_grey"))
+				elif y == 3 and (x + 2 * z) % 3:
+					build.set(x, y, z, PLANKS)        # a broken deck
+	mx, mz = int(cx), int(cz)
+	build.box(mx, 4, mz, mx, 10, mz, DEAD_WOOD)
+	build.box(mx - 2, 8, mz, mx + 2, 8, mz, DEAD_WOOD)
+	build.set(mx, 11, mz, GOLD)
+	build.set(mx, 12, mz, FENCE)
+	# A spar fallen across the hull.
+	build.box(mx + 1, 4, mz - 3, mx + 1, 4, mz - 1, DEAD_WOOD)
+
+
+def build_sc_jetty(build: Build) -> None:
+	"""A plank jetty out from the cove, broken two thirds of the way out and
+	sagging into the water beyond the break."""
+	j = SC_JETTY
+	gap0, gap1 = j["gap"]
+	for x in range(j["x0"], j["x1"] + 1):
+		if gap0 <= x <= gap1:
+			continue
+		deck = SURFACE if x > gap1 else SURFACE - 1
+		for z in range(j["z0"], j["z1"] + 1):
+			if x < gap0 and (x + z) % 3 == 0:
+				continue                          # missing boards
+			build.set(x, deck, z, PLANKS)
+		if x % 3 == 0:
+			for z in (j["z0"], j["z1"]):
+				build.box(x, 1, z, x, deck - 1, z, BEAM)
+	# Two piles still stand in the gap, and the rod is on the last one.
+	for z in (j["z0"], j["z1"]):
+		build.box(gap0, 1, z, gap0, SURFACE, z, BEAM)
+	x, y, z = SC_RODS[3]
+	build.box(x, 1, z, x, y - 2, z, BEAM)
+	build.set(x, y - 1, z, GOLD)
+	build.set(x, y, z, FENCE)
+
+
+def build_sc_rocks(build: Build) -> None:
+	"""The sea stack off the low ledge and the skerry pillar off the glass
+	platform, each with a rod on a gold cap; a few boulders in the shallows."""
+	for (x, z), rod in ((SC_STACK, SC_RODS[0]), (SC_SKERRY, SC_RODS[1])):
+		top = rod[1] - 2
+		build.box(x, 1, z, x, top, z, STONE)
+		for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+			build.box(x + dx, 1, z + dz, x + dx, top - 3 - (dx + 2 * dz) % 3, z + dz, STONE)
+		build.set(x, top + 1, z, GOLD)
+		build.set(x, top + 2, z, FENCE)
+	for x, z in ((11, 8), (3, 15), (13, 27), (2, 26), (10, 4)):
+		build.box(x, 1, z, x, SURFACE, z, STONE)
+
+
+def build_storm_coast() -> Build:
+	build = Build(*SC_SIZE)
+	build_sc_land(build)
+	build_sc_rocks(build)
+	build_sc_wreck(build)
+	build_sc_jetty(build)
+	build_sc_path(build)
+	build_sc_overlooks(build)
+	return build
+
+
 
 # --------------------------------------------------------------------------
 # Driver
@@ -4751,6 +4997,7 @@ SPECS = [
 	MapSpec("map_sky_arches", SKY_SIZE, SKY_SPAWN, build_sky_arches),
 	MapSpec("map_slot_canyon", CANYON_SIZE, CANYON_SPAWN, build_slot_canyon),
 	MapSpec("map_crater_rim", RC_SIZE, RC_SPAWN, build_crater_rim),
+	MapSpec("map_storm_coast", SC_SIZE, SC_SPAWN, build_storm_coast),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
@@ -4781,8 +5028,9 @@ SPAWNS = {spec.name: spec.spawn for spec in SPECS}
 # islands (laser serpent, mirror hall) took 36,898 of that: 308,166. The
 # waterfall cascade adds 58,240 (the pack's biggest box): 366,406 now. The
 # nineteenth map, the slot canyon, filled the 512,000 cap to 511,110, and the
-# crater rim (28,512) raised it on purpose to 540,000: 539,622 now.
-NODE_BUDGET = 540_000
+# crater rim (28,512) raised it on purpose to 540,000: 539,622. The storm
+# coast (25,920) raised it on purpose again to 570,000: 565,542 now.
+NODE_BUDGET = 570_000
 MAX_MAP_VOLUME = 65_536
 
 

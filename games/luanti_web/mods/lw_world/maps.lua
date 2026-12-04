@@ -32,7 +32,8 @@
 -- path, the Weeks on Fire Christmas south of the laser serpent's field,
 -- Cliff Rim Overlook east of the Christmas village, the sky arches east
 -- of the rainbow storm, out of its far landing, the slot canyon south of
--- Cliff Rim Overlook, and the crater rim east of it.
+-- Cliff Rim Overlook, the crater rim east of it, and the storm coast west of
+-- the lighthouse tide.
 --
 -- Each map is one island with its own beach, in one sea, joined to the plaza
 -- by a paved causeway with a themed gate at the hub end. Fly is on for
@@ -430,6 +431,22 @@ function maps.causeways(api)
 				"crater, stop at four viewing platforms at four heights, " ..
 				"and cross the glass bridge over the lake. It is red hour " ..
 				"over there, with embers.",
+		},
+		{
+			-- A spur off the lighthouse tide's west beach: straight west over
+			-- the water to the storm coast's east meadow, where its paved walk
+			-- comes in (local 35, 29). The gate stands on the lighthouse beach.
+			map = "storm_coast",
+			from = "lighthouse_tide",
+			legs = {
+				{x0 = -72, z0 = -67, x1 = -69, z1 = -65},
+			},
+			gate = {x = -68, z = -66},
+			post = "lw_nodes:gold_trim",
+			sign = "West: the storm coast. Walk the cliff path up and down " ..
+				"to three overlooks on a stormy sea, past a shipwreck and a " ..
+				"broken jetty, out onto a half-glass platform. Lightning " ..
+				"strikes the rods offshore.",
 		},
 	}
 end

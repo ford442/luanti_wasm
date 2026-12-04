@@ -53,7 +53,8 @@ QA sandbox and this game is not a replacement for it.
  east end of its path; the Weeks on Fire Christmas is a spur off the laser
  serpent, off the south side of its field. Cliff Rim Overlook is a spur east
  of the Christmas village, the slot canyon a spur south of Cliff Rim
- Overlook, and the crater rim a spur east of it
+ Overlook, the crater rim a spur east of it, and the storm coast a spur
+ west of the lighthouse tide
 ```
 
 The plaza is the hub. The showcase tour runs north from it; ten causeways
@@ -105,7 +106,10 @@ plaza's south-west corner), so none of them crosses the tour.
    of light, then switchbacks up its gorge to a glass bridge and a lookout on
    the rim. East of Cliff Rim Overlook, the crater rim is a full circuit of a
    lava crater's crest, with four viewing platforms at four heights and a
-   glass bridge over the lake. Walk a
+   glass bridge over the lake. West of the lighthouse tide, the storm coast
+   is a cliff path that climbs and drops past three railed overlooks on a
+   stormy, fogged sea, a shipwreck and a broken jetty below, out to a
+   half-glass platform on the headland. Walk a
    causeway or use `/maps`. Full
    footprints, spawns and intended time of day are in
    [`docs/maps.md`](docs/maps.md).

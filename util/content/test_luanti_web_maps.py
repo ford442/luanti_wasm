@@ -471,6 +471,20 @@ def crater_rim_landmarks() -> dict:
 	}
 
 
+def storm_coast_landmarks() -> dict:
+	marks = {"east meadow": maps.SC_SPAWN}
+	for name, rows, _, _ in maps.SC_OVERLOOKS:
+		deck = maps.sc_overlook_deck(name)
+		west = min(x for x, _ in deck)
+		z = (rows[0] + rows[1]) // 2
+		marks[name + " overlook, at the rail"] = (west + 1, deck[(west + 1, z)] + 1, z)
+	marks["path, north end"] = (maps.sc_centre(maps.SC_PATH_TOP), maps.FLOOR, maps.SC_PATH_TOP)
+	marks["path, south end"] = (maps.sc_centre(1), maps.SC_PROFILE[1] + 1, 1)
+	marks["cove beach"] = (maps.SC_COVE_EDGE + 1, maps.FLOOR, 33)
+	marks["jetty, before the break"] = (maps.SC_JETTY["gap"][1] + 1, maps.FLOOR, 33)
+	return marks
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -495,6 +509,7 @@ LANDMARKS = {
 	"map_sky_arches": lambda schem: sky_arches_landmarks(),
 	"map_slot_canyon": lambda schem: slot_canyon_landmarks(),
 	"map_crater_rim": lambda schem: crater_rim_landmarks(),
+	"map_storm_coast": lambda schem: storm_coast_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -879,6 +894,86 @@ def test_crater_rim_lava_flickers() -> None:
 			f"the lamp post at {(x, z)} carries place {place}, not its bearing's")
 	assert_true(len({p for p in controllers.values()}) == 8,
 		"the lamps do not use every place in the loop")
+
+
+def test_storm_coast_path_climbs_and_drops() -> None:
+	"""The cliff path rises and falls more than once, a node at a time on a
+	stair facing the way it is climbed, and is a walk of minutes, not seconds."""
+	world = World(maps.schematics()["map_storm_coast"])
+	steps = world.walk_distances(maps.SC_SPAWN)
+	profile = [maps.SC_PROFILE[z] for z in range(maps.SC_PATH_TOP, -1, -1)]
+	changes = [b - a for a, b in zip(profile, profile[1:]) if b != a]
+	flips = sum(1 for a, b in zip(changes, changes[1:]) if a * b < 0)
+	assert_true(flips >= 2, f"the path only changes direction {flips} times; it should climb and drop")
+	assert_true(max(profile) - min(profile) >= 8, f"the path only spans {min(profile)}..{max(profile)}")
+	for z in range(0, maps.SC_PATH_TOP + 1):
+		cx, tread = maps.sc_centre(z), maps.SC_PROFILE[z]
+		assert_true(abs(tread - maps.SC_PROFILE.get(z + 1, tread)) <= 1,
+			f"the path jumps more than a node at row {z}")
+		for x in range(cx - 1, cx + 2):
+			# Row 0 carries the rail across the path's south end.
+			assert_true(z == 0 or (x, tread + 1, z) in steps,
+				f"the path at ({x}, {z}) is unreachable")
+			node = world.at(x, tread, z)
+			lower = [n for n in (z - 1, z + 1) if maps.SC_PROFILE.get(n, tread) < tread]
+			if lower:
+				assert_true(node == maps.BRICK_STAIR, f"no stair up onto row {z} at x {x}")
+	south_end = (maps.sc_centre(1), maps.SC_PROFILE[1] + 1, 1)
+	assert_true(40 <= steps[south_end] <= 160,
+		f"the far end of the path is {steps[south_end]} steps from the causeway")
+
+
+def test_storm_coast_overlooks_are_railed() -> None:
+	"""Three overlooks at three heights, each out over the water, railed on
+	every side but the path's, and the southern one partly glass."""
+	world = World(maps.schematics()["map_storm_coast"])
+	levels = set()
+	for name, rows, _, _ in maps.SC_OVERLOOKS:
+		deck = maps.sc_overlook_deck(name)
+		level = next(iter(deck.values()))
+		levels.add(level)
+		west = min(x for x, _ in deck)
+		for z in range(rows[0], rows[1] + 1):
+			assert_true(world.at(west, level + 1, z) in (maps.FENCE, maps.COLUMN),
+				f"the {name} has no rail at its tip, row {z}")
+		for x in range(west, max(x for x, _ in deck) + 1):
+			for z in rows:
+				assert_true(world.at(x, level + 1, z) in (maps.FENCE, maps.COLUMN),
+					f"the {name} has no rail along row {z} at x {x}")
+		over = [(x, z) for x, z in deck if x < maps.sc_edge(z)]
+		assert_true(len(over) >= 12, f"the {name} hardly stands out from the cliff")
+		for x, z in over:
+			assert_true(world.at(x, maps.SURFACE - 1, z) in (maps.WATER, maps.STONE),
+				f"the {name} at ({x}, {z}) is not over the sea")
+	assert_true(len(levels) == 3, f"the overlooks' levels are {sorted(levels)}")
+	deck = maps.sc_overlook_deck("glass platform")
+	glass = [(x, z) for (x, z), y in deck.items() if world.at(x, y, z) == maps.GLASS]
+	solid = [(x, z) for (x, z), y in deck.items() if world.at(x, y, z) != maps.GLASS]
+	assert_true(len(glass) >= 8 and len(solid) > len(glass),
+		f"the glass platform has {len(glass)} glass and {len(solid)} solid cells: partly glass")
+	for x, z in glass:
+		y = deck[(x, z)]
+		below = [world.at(x, b, z) for b in range(maps.SURFACE, y)]
+		assert_true(all(n == maps.AIR for n in below),
+			f"something stands under the glass at ({x}, {z}): {sorted(set(below))}")
+
+
+def test_storm_coast_rods_are_offshore() -> None:
+	"""Every rod stands off the path, so the bolts never land on a visitor,
+	and the wreck and the jetty are there to be looked down on."""
+	world = World(maps.schematics()["map_storm_coast"])
+	seen = world.reachable(maps.SC_SPAWN)
+	for x, y, z in maps.SC_RODS:
+		assert_true(world.at(x, y, z) == maps.FENCE, f"no rod post at {(x, y, z)}")
+		assert_true(world.at(x, y - 1, z) == maps.GOLD, f"the rod at {(x, y, z)} has no gold cap")
+		near = [c for c in seen if abs(c[0] - x) + abs(c[2] - z) <= 1 and c[1] >= y - 1]
+		assert_true(not near, f"a visitor can stand right by the rod at {(x, y, z)}: {near[:3]}")
+	hull = [(x, y, z) for x in range(world.sx) for y in range(1, 5) for z in range(world.sz)
+		if abs(x - maps.SC_WRECK[0]) <= 3 and abs(z - maps.SC_WRECK[1]) <= 5
+		and world.at(x, y, z) == maps.PLANKS]
+	assert_true(len(hull) >= 30, f"the wreck is only {len(hull)} planks")
+	north = maps.sc_overlook_deck("north point")
+	assert_true(max(north.values()) - 4 >= 4, "the north point is not above the wreck")
 
 
 def test_snow_goes_through_the_mountain() -> None:
