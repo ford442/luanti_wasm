@@ -4947,6 +4947,300 @@ def build_storm_coast() -> Build:
 
 
 # --------------------------------------------------------------------------
+# 22. Crystal tower
+# --------------------------------------------------------------------------
+
+# A tall, hollow tower on a small round islet, east of the crater rim. Its
+# walls are dyed wool in a course of colour per turn of the stair, with glass
+# ribs at the corners; inside, a square spiral stair climbs the walls round an
+# open well, and at every side of every turn a gold-framed window frames one
+# piece of a miniature landscape outside: a bed of glowing flora on the islet,
+# a slender arch standing in the sea, a floating rock, a higher one. The stair
+# comes out through a hatch onto an open crown with a glass railing and a
+# glass oculus over the well.
+CT_SIZE = (26, 44, 26)
+# The causeway lands on the west face, on the paved walk to the door.
+CT_SPAWN = (0, FLOOR, 13)
+CT_CENTRE = 13                      # x and z of the tower's (and the well's) axis
+CT_WALL = (8, 18)                   # the outer walls, in x and in z
+CT_RUN = (11, 15)                   # the five slices of a side's run of stair
+CT_WELL = (11, 15)                  # the open well, rails included
+CT_TURNS = 4                        # full turns of the stair
+CT_RISE = 8                         # tread to tread, one turn to the next
+CT_CROWN = SURFACE + CT_TURNS * CT_RISE   # the crown's deck (local y 35)
+CT_ISLET = 9.5                      # grass out to here from the axis
+CT_BEACH = 11.0                     # sand out to here, then the sea
+CT_DOOR_Z = (12, 14)
+# Where the stair comes up through the crown: over the top of the last west
+# run and the end of the last north run, whose treads need head room through
+# the deck. Two boxes, an L round the oculus's north-west corner.
+CT_HATCH = (dict(x0=9, x1=10, z0=13, z1=17), dict(x0=11, x1=12, z0=16, z1=17))
+CT_COLOURS = ("violet", "blue", "magenta", "cyan")   # a course per turn, bottom up
+CT_SHIFT = (-1, 0, 1, 0)            # a window's offset along its side, per turn
+# The sides in the order they are climbed: the name, the facing of a stair
+# climbed along it, and the corner landing that starts its run (x0, z0).
+CT_SIDES = ("south", "east", "north", "west")
+CT_STAIR_FACING = {"south": EAST, "east": NORTH, "north": WEST, "west": SOUTH}
+CT_CORNERS = {"south": (9, 9), "east": (16, 9), "north": (16, 16), "west": (9, 16)}
+# The lantern at each corner landing's inner corner, a post at the well's edge.
+CT_CORNER_LAMPS = {"south": (11, 11), "east": (15, 11), "north": (15, 15), "west": (11, 15)}
+# What each turn's windows frame, bottom up.
+CT_VIEWS = ("garden", "arch", "rock", "high rock")
+
+
+def ct_run_cells(side: str, slice_: int) -> list[tuple[int, int]]:
+	"""The two cells across a run at one slice, outer (wall side) first."""
+	lo, hi = CT_RUN
+	if side == "south":
+		return [(lo + slice_, 9), (lo + slice_, 10)]
+	if side == "east":
+		return [(17, lo + slice_), (16, lo + slice_)]
+	if side == "north":
+		return [(hi - slice_, 17), (hi - slice_, 16)]
+	return [(9, hi - slice_), (10, hi - slice_)]
+
+
+def ct_rail_cell(side: str, slice_: int) -> tuple[int, int]:
+	"""The well-side cell beside a run's slice, where its rail stands."""
+	(ox, oz), (ix, iz) = ct_run_cells(side, slice_)
+	return (ix + (ix - ox), iz + (iz - oz))
+
+
+def ct_base(turn: int, side_index: int) -> int:
+	"""The tread of the corner landing a side's run leaves from."""
+	return SURFACE + turn * CT_RISE + 2 * side_index
+
+
+def ct_tread(turn: int, side_index: int, slice_: int) -> tuple[str, int]:
+	"""(kind, y) of a run's slice: a step up on slices 1 and 3, flat between."""
+	base = ct_base(turn, side_index)
+	return [("B", base), ("U", base + 1), ("B", base + 1), ("U", base + 2),
+		("B", base + 2)][slice_]
+
+
+def ct_windows() -> list[dict]:
+	"""Every window, in the order the stair passes them.
+
+	``c`` is the window's middle along its wall, ``y`` the lowest of its three
+	panes (one over the tread at the middle of the run), ``place`` its place
+	in the chase loop. The last two sides of the top turn have no window:
+	their frames would stand above the crown, which is the view there.
+	"""
+	out = []
+	for turn in range(CT_TURNS):
+		for side_index, side in enumerate(CT_SIDES):
+			y = ct_base(turn, side_index) + 2
+			if y + 3 >= CT_CROWN:
+				continue
+			out.append(dict(turn=turn, side=side, c=CT_CENTRE + CT_SHIFT[turn], y=y,
+				view=CT_VIEWS[turn], place=len(out)))
+	return out
+
+
+def ct_frame(side: str, lateral: int, out: int) -> tuple[int, int]:
+	"""(x, z) of a cell ``out`` nodes outward of a side's wall, at ``lateral``
+	along it (x for the south and north walls, z for the east and west)."""
+	if side == "south":
+		return (lateral, CT_WALL[0] - out)
+	if side == "north":
+		return (lateral, CT_WALL[1] + out)
+	if side == "east":
+		return (CT_WALL[1] + out, lateral)
+	return (CT_WALL[0] - out, lateral)
+
+
+def build_ct_islet(build: Build) -> None:
+	sx, _, sz = CT_SIZE
+	build.box(0, 0, 0, sx - 1, SURFACE - 1, sz - 1, WATER)
+	for x in range(sx):
+		for z in range(sz):
+			r = math.hypot(x - CT_CENTRE, z - CT_CENTRE)
+			if r <= CT_ISLET:
+				build.box(x, 0, z, x, SURFACE - 2, z, STONE)
+				build.set(x, SURFACE - 1, z, DIRT)
+				build.set(x, SURFACE, z, GRASS)
+			elif r <= CT_BEACH:
+				build.box(x, 0, z, x, SURFACE - 1, z, STONE)
+				build.set(x, SURFACE, z, SAND)
+	# The paved walk from the causeway to the door.
+	z0, z1 = CT_DOOR_Z
+	for x in range(0, CT_WALL[0]):
+		for z in range(z0, z1 + 1):
+			build.box(x, 0, z, x, SURFACE - 1, z, STONE)
+			build.set(x, SURFACE, z, PAVING)
+		build.set(x, SURFACE, z0 - 1, POLISHED if x < 4 else build.get(x, SURFACE, z0 - 1))
+		build.set(x, SURFACE, z1 + 1, POLISHED if x < 4 else build.get(x, SURFACE, z1 + 1))
+	for x in range(0, 4):
+		for z in (z0 - 1, z1 + 1):
+			build.box(x, 0, z, x, SURFACE - 1, z, STONE)
+
+
+def build_ct_shell(build: Build) -> None:
+	w0, w1 = CT_WALL
+	# The ground floor: polished, with glowing moss at the foot of the well
+	# and a crystal on it, so the well is lit from the bottom.
+	build.box(w0, 0, w0, w1, SURFACE - 1, w1, STONE)
+	build.box(w0 + 1, SURFACE, w0 + 1, w1 - 1, SURFACE, w1 - 1, POLISHED)
+	lo, hi = CT_WELL
+	build.box(lo + 1, SURFACE, lo + 1, hi - 1, SURFACE, hi - 1, GLOW_MOSS)
+	build.set(CT_CENTRE, FLOOR, CT_CENTRE, CRYSTAL)
+	for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+		build.set(CT_CENTRE + dx, FLOOR, CT_CENTRE + dz, GLOW_FERN)
+	# The walls: a course of wool per turn of the stair, glass ribs at the
+	# corners, all the way up to the crown.
+	for y in range(SURFACE, CT_CROWN):
+		colour = wool(CT_COLOURS[min((y - SURFACE) // CT_RISE, len(CT_COLOURS) - 1)])
+		for i in range(w0, w1 + 1):
+			for x, z in ((i, w0), (i, w1), (w0, i), (w1, i)):
+				corner = x in (w0, w1) and z in (w0, w1)
+				build.set(x, y, z, GLASS if corner else colour)
+	# The door, on the west face, framed in gold.
+	z0, z1 = CT_DOOR_Z
+	build.box(w0, FLOOR, z0 - 1, w0, FLOOR + 3, z1 + 1, GOLD)
+	build.clear(w0, FLOOR, z0, w0, FLOOR + 2, z1)
+
+
+def build_ct_stair(build: Build) -> None:
+	for turn in range(CT_TURNS):
+		for side_index, side in enumerate(CT_SIDES):
+			base = ct_base(turn, side_index)
+			# The corner landing the run leaves from (the very first is the floor).
+			cx, cz = CT_CORNERS[side]
+			if base > SURFACE:
+				build.box(cx, base, cz, cx + 1, base, cz + 1, POLISHED)
+			lx, lz = CT_CORNER_LAMPS[side]
+			for slice_ in range(5):
+				kind, y = ct_tread(turn, side_index, slice_)
+				for x, z in ct_run_cells(side, slice_):
+					if y <= SURFACE:
+						continue
+					if kind == "U":
+						build.set(x, y, z, BRICK_STAIR, CT_STAIR_FACING[side])
+					else:
+						build.set(x, y, z, BRICK)
+				# A glass rail along the well wherever a slip would be a fall.
+				if y >= FLOOR + 2:
+					rx, rz = ct_rail_cell(side, slice_)
+					build.set(rx, y + 1, rz, GLASS)
+			build.set(lx, base + 1, lz, LANTERN)
+
+
+def build_ct_windows(build: Build) -> None:
+	for window in ct_windows():
+		side, c, y = window["side"], window["c"], window["y"]
+		# A gold frame round three by three panes of glass.
+		for lateral in range(c - 2, c + 3):
+			for dy in range(-1, 4):
+				x, z = ct_frame(side, lateral, 0)
+				edge = abs(lateral - c) == 2 or dy in (-1, 3)
+				build.set(x, y + dy, z, GOLD if edge else GLASS)
+		# Over the middle of the run, inside, a crystal hung under the next
+		# turn's tread, with a chase controller over it: the places count up
+		# the stair, so a light runs up the tower ahead of whoever climbs it.
+		run = ct_run_cells(side, c - CT_RUN[0] if side in ("south", "east") else CT_RUN[1] - c)
+		ox, oz = run[0]
+		build.set(ox, y + 3, oz, CRYSTAL_DIM)
+		build.set(ox, y + 4, oz, CHASE, window["place"] % 8)
+		ct_view(build, window)
+
+
+def ct_rock(build: Build, side: str, lateral: int, out: int, top: int) -> None:
+	"""A small floating rock: a three-by-three grassy top tapering to a crystal,
+	with glowing flora on it."""
+	cx, cz = ct_frame(side, lateral, out)
+	build.box(cx - 1, top, cz - 1, cx + 1, top, cz + 1, STONE)
+	build.set(cx, top, cz, GLOW_MOSS)
+	for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+		build.set(cx + dx, top - 1, cz + dz, STONE)
+	build.set(cx, top - 1, cz, STONE)
+	build.set(cx, top - 2, cz, STONE)
+	build.set(cx, top - 3, cz, CRYSTAL)
+	build.set(cx - 1, top + 1, cz - 1, GLOW_FERN)
+	build.set(cx + 1, top + 1, cz + 1, GLOW_SHROOM)
+	build.set(cx + 1, top + 1, cz - 1, GLOW_FERN)
+
+
+def ct_view(build: Build, window: dict) -> None:
+	side, c, y, view = window["side"], window["c"], window["y"], window["view"]
+	if view == "garden":
+		# A bed of glowing flora on the islet, looked down on. The west
+		# window looks along the walk to the door, so its bed is two, one
+		# either side of the paving.
+		laterals = range(c - 1, c + 2)
+		if side == "west":
+			laterals = (CT_DOOR_Z[0] - 3, CT_DOOR_Z[0] - 2, CT_DOOR_Z[1] + 2, CT_DOOR_Z[1] + 3)
+		for lateral in laterals:
+			for out in range(2, 5):
+				x, z = ct_frame(side, lateral, out)
+				build.set(x, SURFACE, z, GLOW_MOSS)
+				build.set(x, FLOOR, z, GLOW_FERN if (lateral + out) % 2 else GLOW_SHROOM)
+	elif view == "arch":
+		# A slender arch standing in the sea, its crown at eye height. The
+		# west one spans the walk in, so the causeway passes under it.
+		top = y + 1
+		for lateral in (c - 3, c + 3):
+			x, z = ct_frame(side, lateral, 6)
+			build.box(x, 0, z, x, top - 1, z, BRICK)
+		for lateral in range(c - 3, c + 4):
+			x, z = ct_frame(side, lateral, 6)
+			build.set(x, top, z, GOLD if lateral == c else BRICK)
+		for lateral in (c - 2, c + 2):
+			x, z = ct_frame(side, lateral, 6)
+			build.set(x, top - 1, z, BRICK)
+		x, z = ct_frame(side, c, 6)
+		build.set(x, top + 1, z, LANTERN)
+	elif view == "rock":
+		# A floating rock a little below the window and off to one side,
+		# so the window looks down across it.
+		ct_rock(build, side, c + 2, 4, y - 1)
+	else:
+		# The highest windows: a smaller rock further out and higher, seen
+		# almost level, with the sea far below it.
+		ct_rock(build, side, c - 2, 6, y + 1)
+
+
+def build_ct_crown(build: Build) -> None:
+	w0, w1 = CT_WALL
+	y = CT_CROWN
+	build.box(w0, y, w0, w1, y, w1, POLISHED)
+	# A glass oculus over the well: look straight down the tower.
+	lo, hi = CT_WELL
+	build.box(lo, y, lo, hi, y, hi, GLASS)
+	# The hatch the stair comes up through, railed on its open side.
+	west, north = CT_HATCH
+	for h in CT_HATCH:
+		build.clear(h["x0"], y, h["z0"], h["x1"], y, h["z1"])
+	for z in range(west["z0"], north["z0"]):
+		build.set(west["x1"] + 1, y + 1, z, GLASS)
+	for x in range(north["x0"], north["x1"] + 1):
+		build.set(x, y + 1, north["z0"] - 1, GLASS)
+	for z in range(north["z0"], north["z1"] + 1):
+		build.set(north["x1"] + 1, y + 1, z, GLASS)
+	# The glass railing round the edge.
+	for i in range(w0, w1 + 1):
+		for x, z in ((i, w0), (i, w1), (w0, i), (w1, i)):
+			build.set(x, y + 1, z, GLASS)
+	for x, z in ((w0 + 1, w0 + 1), (w1 - 1, w0 + 1), (w1 - 1, w1 - 1)):
+		lamp_post(build, x, y + 1, z)
+	# A slim crystal spire on the oculus, with a star at its tip.
+	for dy in range(1, 7):
+		build.set(CT_CENTRE, y + dy, CT_CENTRE, CRYSTAL if dy % 2 else GLASS)
+	build.set(CT_CENTRE, y + 7, CT_CENTRE, STAR)
+
+
+def build_crystal_tower() -> Build:
+	build = Build(*CT_SIZE)
+	build_ct_islet(build)
+	build_ct_shell(build)
+	# The crown before the stair, so the last flight's top steps stay stairs
+	# where they come up flush with the deck.
+	build_ct_crown(build)
+	build_ct_stair(build)
+	build_ct_windows(build)
+	return build
+
+
+# --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
 
@@ -4998,6 +5292,7 @@ SPECS = [
 	MapSpec("map_slot_canyon", CANYON_SIZE, CANYON_SPAWN, build_slot_canyon),
 	MapSpec("map_crater_rim", RC_SIZE, RC_SPAWN, build_crater_rim),
 	MapSpec("map_storm_coast", SC_SIZE, SC_SPAWN, build_storm_coast),
+	MapSpec("map_crystal_tower", CT_SIZE, CT_SPAWN, build_crystal_tower),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
@@ -5029,8 +5324,9 @@ SPAWNS = {spec.name: spec.spawn for spec in SPECS}
 # waterfall cascade adds 58,240 (the pack's biggest box): 366,406 now. The
 # nineteenth map, the slot canyon, filled the 512,000 cap to 511,110, and the
 # crater rim (28,512) raised it on purpose to 540,000: 539,622. The storm
-# coast (25,920) raised it on purpose again to 570,000: 565,542 now.
-NODE_BUDGET = 570_000
+# coast (25,920) raised it on purpose again to 570,000: 565,542. The crystal
+# tower (29,744) raised it on purpose to 600,000: 595,286 now.
+NODE_BUDGET = 600_000
 MAX_MAP_VOLUME = 65_536
 
 

@@ -1588,6 +1588,28 @@ lw_maps.register({
 	},
 })
 
+lw_maps.register({
+	id = "crystal_tower",
+	title = "Crystal tower",
+	blurb = "A tall, hollow tower of wool and glass: climb its spiral stair past " ..
+		"gold-framed windows, each framing a piece of a miniature landscape, " ..
+		"to an open crown with a glass railing.",
+	-- East of the crater rim, by a spur from its east beach.
+	size = {x = 26, y = 44, z = 26},
+	origin = {x = 236, y = BASE, z = -9},
+	spawn = {x = 236, y = BASE + 4, z = 4},
+	-- Twilight: a saturated violet sky over a cyan horizon, dark enough that
+	-- the glowing flora, the lanterns and the chase crystals carry the views,
+	-- with light fog well out so the floating rocks stand against colour.
+	day_night_ratio = 0.18,
+	sky = lw_maps.sky({
+		sky = "#3a1a8c", horizon = "#22c4d0",
+		night_sky = "#1a0a4a", night_horizon = "#14707c", indoors = "#1c1238",
+		sun_tint = "#c08cff", moon_tint = "#8ff0ff",
+		fog = 110, fog_start = 0.3,
+	}),
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------

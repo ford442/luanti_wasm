@@ -448,6 +448,22 @@ function maps.causeways(api)
 				"broken jetty, out onto a half-glass platform. Lightning " ..
 				"strikes the rods offshore.",
 		},
+		{
+			-- A spur off the crater rim's east beach: straight east over the
+			-- water to the crystal tower's paved walk (local 0, 13), which
+			-- runs on to its door. The gate stands on the crater rim's beach.
+			map = "crystal_tower",
+			from = "crater_rim",
+			legs = {
+				{x0 = 232, z0 = 3, x1 = 235, z1 = 5},
+			},
+			gate = {x = 231, z = 4},
+			post = "lw_maps:crystal",
+			sign = "East: the crystal tower. Climb the spiral stair inside a " ..
+				"tall glass-ribbed tower, stop at every window for a framed " ..
+				"view of floating rocks, glowing flora and slender arches, " ..
+				"and come out on the open crown.",
+		},
 	}
 end
 
