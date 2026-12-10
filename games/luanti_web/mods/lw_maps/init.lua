@@ -1610,6 +1610,30 @@ lw_maps.register({
 	}),
 })
 
+lw_maps.register({
+	id = "alpine_ridge",
+	title = "Alpine ridge",
+	blurb = "A high ridge walk at a pale blue hour: climb to a viewing platform, " ..
+		"pass a sheltered alcove at the midpoint, cross a thin bridge of ice " ..
+		"with the drop open on both sides, and stand on the far summit with a " ..
+		"range of pale peaks behind.",
+	-- West of the waterfall cascade, by a spur from its west lawn. The box is
+	-- the smallest in the pack: it is what was left of the cell budget.
+	size = {x = 37, y = 14, z = 9},
+	origin = {x = -66, y = BASE, z = -96},
+	spawn = {x = -30, y = BASE + 4, z = -91},
+	-- Bright overcast turning to blue hour: a pale blue sky into a pale,
+	-- slightly warm horizon, and a light fog that greys the distant peaks
+	-- into silhouettes without hiding the drop under the bridge.
+	day_night_ratio = 0.5,
+	sky = lw_maps.sky({
+		sky = "#7f9cc0", horizon = "#d6e2f0",
+		night_sky = "#2a3a58", night_horizon = "#6a7f9c", indoors = "#5f7088",
+		sun_tint = "#e8eef8", moon_tint = "#b8c8e0",
+		fog = 84, fog_start = 0.18,
+	}),
+})
+
 --------------------------------------------------------------------------
 -- Per-player atmosphere
 --------------------------------------------------------------------------

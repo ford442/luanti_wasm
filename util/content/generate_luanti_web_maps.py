@@ -5241,6 +5241,300 @@ def build_crystal_tower() -> Build:
 
 
 # --------------------------------------------------------------------------
+# 23. Alpine ridge
+# --------------------------------------------------------------------------
+
+# A high alpine ridge at a pale blue hour, west of the waterfall cascade (the
+# snow mountain's own spur). Its box is the smallest in the pack, 37 x 14 x 9
+# (4,662 cells) because that is what was left of the pack's cell budget, and
+# the ridge is a long thin thing anyway: a stair climbs the east spur from the
+# landing to a viewing platform on the first peak, a short ridge walk drops
+# to a saddle with a sheltered alcove at the exact middle of the route, an ice
+# bridge spans the gap beyond it, and a second platform crowns the far peak.
+# Behind the south flank two pale layers of peaks stand in the sea: the
+# distant range. Everything is nodes the pack already has: stone, snow, ice,
+# glass-like ice, polished stone, fences, the bazaar's lantern, the mirror
+# hall's crystal and the two lamp controllers.
+#
+# The route runs east to west (the causeway comes in on the east face), along
+# the middle row of the box, three nodes wide. +x is east, +z is north.
+AR_SIZE = (37, 14, 9)
+AR_SPAWN = (36, FLOOR, 5)
+AR_MID = 5                          # z of the middle of the walk (it is z 4..6)
+
+# x ranges of each part of the route, east to west.
+AR_LANDING = (34, 36)               # paving at the causeway's own level
+AR_CLIMB = (27, 33)                 # seven stairs, treads 4..10
+AR_PLATFORM_A = dict(x0=22, x1=26, z0=2, z1=8, deck=SURFACE + 7)
+AR_SADDLE = (16, 21)                # x=21 is the step down off the platform
+AR_ALCOVE = dict(x0=16, x1=20, z0=1, z1=3)
+AR_BRIDGE = (7, 15)                 # nine nodes of ice over open water
+AR_RISE = (5, 6)                    # two stairs up to the far summit
+AR_PLATFORM_B = dict(x0=0, x1=4, z0=2, z1=8, deck=SURFACE + 8)
+AR_PLATFORMS = (AR_PLATFORM_A, AR_PLATFORM_B)
+AR_SADDLE_Y = SURFACE + 6           # saddle and bridge deck
+# Every column the route crosses has a tread: the local y of the node you stand
+# on. The climb's stairs rise one node a column, so nobody has to jump.
+AR_TREAD = {}
+for _x in range(AR_LANDING[0], AR_LANDING[1] + 1):
+	AR_TREAD[_x] = SURFACE
+for _index, _x in enumerate(range(AR_CLIMB[1], AR_CLIMB[0] - 1, -1)):
+	AR_TREAD[_x] = FLOOR + _index
+for _x in range(AR_PLATFORM_A["x0"], AR_PLATFORM_A["x1"] + 1):
+	AR_TREAD[_x] = AR_PLATFORM_A["deck"]
+for _x in range(AR_SADDLE[0], AR_SADDLE[1] + 1):
+	AR_TREAD[_x] = AR_SADDLE_Y
+for _x in range(AR_BRIDGE[0], AR_BRIDGE[1] + 1):
+	AR_TREAD[_x] = AR_SADDLE_Y
+AR_TREAD[AR_RISE[1]] = AR_SADDLE_Y + 1
+AR_TREAD[AR_RISE[0]] = AR_SADDLE_Y + 2
+for _x in range(AR_PLATFORM_B["x0"], AR_PLATFORM_B["x1"] + 1):
+	AR_TREAD[_x] = AR_PLATFORM_B["deck"]
+
+# The two pale ranges behind the south flank, as (centre x, height, slope)
+# peaks. The tallest stand behind the platforms, so each summit has a crag
+# over it. Far is the palest; near is a little bluer.
+AR_FAR = ((5, 12, 0.9), (15, 11, 1.0), (26, 13, 0.9), (35, 10, 1.0))
+AR_NEAR = ((2, 13, 1.2), (12, 10, 1.3), (24, 13, 1.2), (32, 10, 1.2))
+AR_FAR_Z, AR_NEAR_Z = 0, 1
+AR_SLOPE = 3                        # the flanks fall three nodes a node out
+
+
+def ar_skyline(peaks, x: int) -> int:
+	return max(int(round(h - s * abs(x - c))) for c, h, s in peaks)
+
+
+def ar_role(x: int) -> str:
+	if AR_LANDING[0] <= x <= AR_LANDING[1]:
+		return "landing"
+	if AR_CLIMB[0] <= x <= AR_CLIMB[1]:
+		return "climb"
+	if AR_PLATFORM_A["x0"] <= x <= AR_PLATFORM_A["x1"]:
+		return "platform"
+	if AR_SADDLE[0] <= x <= AR_SADDLE[1]:
+		return "saddle"
+	if AR_BRIDGE[0] <= x <= AR_BRIDGE[1]:
+		return "bridge"
+	if AR_RISE[0] <= x <= AR_RISE[1]:
+		return "rise"
+	return "platform"
+
+
+def ar_walk_rows() -> range:
+	return range(AR_MID - 1, AR_MID + 2)
+
+
+def ar_lamp_sites() -> list[dict]:
+	"""Every chasing light, in the order a visitor meets them.
+
+	``post`` is a column and a lantern with the controller over it; ``stud``
+	is a crystal set in the ice bridge's edge with the controller over that.
+	``y`` is the controller's own height.
+	"""
+	sites = []
+	for x, z in ((34, 3), (34, 7)):
+		sites.append(dict(kind="post", x=x, z=z, base=AR_TREAD[x] + 1))
+	for x, z in ((32, 7), (30, 3), (28, 7)):
+		sites.append(dict(kind="post", x=x, z=z, base=AR_TREAD[x] + 1))
+	for x, z in ((26, 2), (26, 8), (22, 2), (22, 8)):
+		sites.append(dict(kind="post", x=x, z=z, base=AR_PLATFORM_A["deck"] + 1))
+	sites.append(dict(kind="post", x=16, z=7, base=AR_SADDLE_Y + 1))
+	for x, z in ((14, 4), (12, 6), (10, 4), (8, 6)):
+		sites.append(dict(kind="stud", x=x, z=z, base=AR_SADDLE_Y))
+	for x, z in ((6, 3), (6, 7)):
+		sites.append(dict(kind="post", x=x, z=z, base=AR_TREAD[x] + 1))
+	sites.sort(key=lambda s: (-s["x"], s["z"]))
+	for place, site in enumerate(sites):
+		site["place"] = place
+		site["y"] = site["base"] + (1 if site["kind"] == "stud" else 2)
+	return sites
+
+
+def build_ar_range(build: Build) -> None:
+	"""The sea, and the distant peaks standing in it behind the south flank."""
+	sx = build.sx
+	build.box(0, 0, 0, sx - 1, SURFACE - 1, build.sz - 1, WATER)
+	for z, peaks, node in ((AR_FAR_Z, AR_FAR, PACKED_SNOW),
+			(AR_NEAR_Z, AR_NEAR, PACKED_ICE)):
+		for x in range(sx):
+			top = ar_skyline(peaks, x)
+			if top < SURFACE:
+				continue
+			build.box(x, 0, z, x, SURFACE - 1, z, STONE)
+			build.box(x, SURFACE, z, x, top, z, node)
+			# A white cap on every peak: the top two nodes.
+			build.box(x, max(SURFACE, top - 1), z, x, top, z, SNOW)
+
+
+def build_ar_ridge(build: Build) -> None:
+	"""The rock under the route: a spine, wider under the platforms, whose
+	flanks fall three nodes for every node out, so the sea is always in view."""
+	for x in range(build.sx):
+		role = ar_role(x)
+		if role == "bridge":
+			continue
+		tread = AR_TREAD[x]
+		half = 3 if role == "platform" else 2
+		for z in range(build.sz):
+			d = abs(z - AR_MID)
+			top = tread - AR_SLOPE * max(0, d - half)
+			if d > half and (x * 5 + z * 3) % 4 == 0:
+				top -= 1                # a ragged skin, not a ramp
+			if top < SURFACE:
+				continue
+			build.box(x, 0, z, x, top - 1, z, STONE)
+			if d <= half:
+				if role == "landing":
+					surface = PAVING if d <= 1 else PACKED_SNOW
+				else:
+					surface = PACKED_SNOW
+			else:
+				surface = SNOW if top >= SURFACE + 3 else STONE
+				# A streak of blue ice down the faces, to break the grey.
+				if top > SURFACE + 2 and (x * 7 + z * 13) % 11 == 0:
+					build.set(x, top - 1, z, PACKED_ICE)
+			build.set(x, top, z, surface)
+
+
+def build_ar_stairs(build: Build) -> None:
+	"""A stair on every column that is one up from the next one east of it, low
+	half towards the lower tread, so a climb is half steps. The platform's
+	west edge gets one facing the other way, for the step down."""
+	for x in range(build.sx - 1):
+		if AR_TREAD[x] > AR_TREAD[x + 1] and ar_role(x) != "platform":
+			for z in ar_walk_rows():
+				build.set(x, AR_TREAD[x], z, SNOW_STAIR, WEST)
+	a = AR_PLATFORM_A
+	for z in ar_walk_rows():
+		build.set(a["x0"], a["deck"], z, SNOW_STAIR, EAST)
+
+
+def build_ar_rails(build: Build) -> None:
+	"""A fence down both sides of the walk, from the landing on, except at the
+	alcove's mouth and on the bridge, where there is nothing to hold. (The
+	platforms bring their own.)"""
+	al = AR_ALCOVE
+	for x in range(build.sx):
+		if ar_role(x) in ("bridge", "platform"):
+			continue
+		for z in (AR_MID - 2, AR_MID + 2):
+			if al["x0"] <= x <= al["x1"] and z == AR_MID - 2:
+				continue
+			build.set(x, AR_TREAD[x] + 1, z, FENCE)
+
+
+def lamp_pole(build: Build, x: int, base: int, z: int, chase: int | None) -> None:
+	"""A column, a lantern, and the chase controller over it."""
+	build.set(x, base, z, COLUMN)
+	build.set(x, base + 1, z, LANTERN)
+	if chase is not None:
+		build.set(x, base + 2, z, CHASE, chase % 8)
+
+
+def build_ar_platforms(build: Build) -> None:
+	for p in AR_PLATFORMS:
+		x0, x1, z0, z1, deck = p["x0"], p["x1"], p["z0"], p["z1"], p["deck"]
+		build.box(x0, deck, z0, x1, deck, z1, POLISHED)
+		# The rail: both long sides, both ends, but not across the way on and
+		# off the platform. The corners are lamp posts.
+		for x in range(x0, x1 + 1):
+			for z in (z0, z1):
+				build.set(x, deck + 1, z, FENCE)
+		for z in range(z0, z1 + 1):
+			if x0 == 0 or z not in ar_walk_rows():
+				build.set(x0, deck + 1, z, FENCE)
+			if z not in ar_walk_rows():
+				build.set(x1, deck + 1, z, FENCE)
+		# The way on is from the east; the way off the west end is the next
+		# stretch of the walk, so neither end is closed at the walk's rows,
+		# except the far platform's, which has nothing beyond it.
+		if p is AR_PLATFORM_B:
+			for z in ar_walk_rows():
+				build.set(x0, deck + 1, z, FENCE)
+	a, b = AR_PLATFORM_A, AR_PLATFORM_B
+	# A compass inlaid in the first summit's deck: brick lines, a gold stud.
+	build.box(a["x0"] + 1, a["deck"], AR_MID, a["x1"] - 1, a["deck"], AR_MID, BRICK)
+	build.box(24, a["deck"], a["z0"] + 1, 24, a["deck"], a["z1"] - 1, BRICK)
+	build.set(24, a["deck"], AR_MID, GOLD)
+	# The far summit: a gold cross and a flag on a pole.
+	build.box(b["x0"], b["deck"], AR_MID, b["x1"], b["deck"], AR_MID, GOLD)
+	build.box(2, b["deck"], b["z0"], 2, b["deck"], b["z1"], GOLD)
+	build.box(2, b["deck"] + 1, AR_MID, 2, b["deck"] + 2, AR_MID, FENCE)
+	build.box(0, b["deck"] + 2, AR_MID, 1, b["deck"] + 2, AR_MID, wool("red"))
+	# The far platform's corners are plain lanterns: it is the roof of the box.
+	for x, z in ((b["x0"], b["z0"]), (b["x0"], b["z1"]),
+			(b["x1"], b["z0"]), (b["x1"], b["z1"])):
+		lamp_pole(build, x, b["deck"] + 1, z, None)
+
+
+def build_ar_bridge(build: Build) -> None:
+	"""Nine nodes of ice, three wide and one thick, with nothing under it: the
+	middle row is clear ice you see the sea through, the edges are packed ice
+	with a crystal set in them every other column, and icicles hang off the
+	underside. No rail: the drop is the point."""
+	y = AR_SADDLE_Y
+	for x in range(AR_BRIDGE[0], AR_BRIDGE[1] + 1):
+		build.set(x, y, AR_MID - 1, PACKED_ICE)
+		build.set(x, y, AR_MID, ICE)
+		build.set(x, y, AR_MID + 1, PACKED_ICE)
+	for x, z, length in ((15, 4, 1), (13, 6, 2), (11, 4, 1), (9, 6, 2), (7, 4, 1)):
+		build.box(x, y - length, z, x, y - 1, z, ICE)
+	# The cold light of the chase, set into the edges.
+	for site in ar_lamp_sites():
+		if site["kind"] == "stud":
+			build.set(site["x"], site["base"], site["z"], CRYSTAL_DIM)
+
+
+def build_ar_alcove(build: Build) -> None:
+	"""A small shelter cut into the south wall of the saddle, midway along the
+	route: three walls, a roof, a bench and a guttering lantern, open to the
+	walk. Its west wall has a window of ice onto the gap."""
+	al = AR_ALCOVE
+	x0, x1, z0, z1 = al["x0"], al["x1"], al["z0"], al["z1"]
+	floor = AR_SADDLE_Y
+	roof = floor + 4
+	# Rock under it, so it does not float over the sea.
+	build.box(x0, 0, z0, x1, floor - 1, z1, STONE)
+	build.box(x0, floor, z0, x1, floor, z1, PACKED_SNOW)
+	build.box(x0 + 1, floor, z0 + 1, x1 - 1, floor, z1, PLANKS)
+	# Walls on three sides, then the roof, then the hollow they leave.
+	build.walls(x0, floor + 1, z0, x1, roof - 1, z1, BRICK)
+	build.clear(x0 + 1, floor + 1, z0 + 1, x1 - 1, roof - 1, z1)
+	build.box(x0, floor + 1, z1, x1, roof - 1, z1, AIR)
+	build.box(x0, floor + 1, z1, x0, roof - 1, z1, BRICK)
+	build.box(x1, floor + 1, z1, x1, roof - 1, z1, BRICK)
+	build.box(x0, roof, z0, x1, roof, z1, PLANKS)
+	# The window: two panes of ice in the west wall, at eye height.
+	build.box(x0, floor + 2, z0 + 1, x0, floor + 2, z1, ICE)
+	# A bench along the back wall, and a lantern that gutters over it.
+	build.box(x0 + 1, floor + 1, z0 + 1, x1 - 1, floor + 1, z0 + 1, PLANK_SLAB)
+	middle = (x0 + x1) // 2
+	build.set(middle, floor + 2, z0 + 1, LANTERN)
+	build.set(middle, floor + 3, z0 + 1, FLICKER)
+
+
+def build_ar_lights(build: Build) -> None:
+	for site in ar_lamp_sites():
+		if site["kind"] == "post":
+			lamp_pole(build, site["x"], site["base"], site["z"], site["place"])
+		else:
+			build.set(site["x"], site["y"], site["z"], CHASE, site["place"] % 8)
+
+
+def build_alpine_ridge() -> Build:
+	build = Build(*AR_SIZE)
+	build_ar_range(build)
+	build_ar_ridge(build)
+	build_ar_platforms(build)
+	build_ar_stairs(build)
+	build_ar_rails(build)
+	build_ar_bridge(build)
+	build_ar_alcove(build)
+	build_ar_lights(build)
+	return build
+
+
+# --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
 
@@ -5293,6 +5587,7 @@ SPECS = [
 	MapSpec("map_crater_rim", RC_SIZE, RC_SPAWN, build_crater_rim),
 	MapSpec("map_storm_coast", SC_SIZE, SC_SPAWN, build_storm_coast),
 	MapSpec("map_crystal_tower", CT_SIZE, CT_SPAWN, build_crystal_tower),
+	MapSpec("map_alpine_ridge", AR_SIZE, AR_SPAWN, build_alpine_ridge),
 ]
 
 MAPS = {spec.name: spec.build for spec in SPECS}
@@ -5325,7 +5620,9 @@ SPAWNS = {spec.name: spec.spawn for spec in SPECS}
 # nineteenth map, the slot canyon, filled the 512,000 cap to 511,110, and the
 # crater rim (28,512) raised it on purpose to 540,000: 539,622. The storm
 # coast (25,920) raised it on purpose again to 570,000: 565,542. The crystal
-# tower (29,744) raised it on purpose to 600,000: 595,286 now.
+# tower (29,744) raised it on purpose to 600,000: 595,286. The alpine ridge
+# (4,662) was fitted into the 4,714 that were left instead: 599,948 now, with 52
+# to spare, so the next map needs another deliberate raise.
 NODE_BUDGET = 600_000
 MAX_MAP_VOLUME = 65_536
 

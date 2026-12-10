@@ -6,7 +6,7 @@ Copyright (C) 2026 The Luanti Contributors
 
 # The themed maps
 
-Twenty-two authored maps ship with the showcase pack, as islands around the hub
+Twenty-three authored maps ship with the showcase pack, as islands around the hub
 plaza. They are design pieces, not procedural terrain: each one is a single
 committed schematic, compact enough for the WASM heap and short enough to walk
 in about three minutes.
@@ -29,8 +29,9 @@ in about three minutes.
    south side)               |               |     |
   [ storm coast ]--[ lighthouse ]--------'    |     '--[ rainbow storm ]--[ sky arches ]
    (spur off the      southwest              |           southeast         (spur from the
-   lighthouse's                    [ waterfall cascade ]  (spur from the    storm's far landing)
-   west beach)                           far south         tunnel's south mouth)
+   lighthouse's  [ alpine ridge ]--[ waterfall cascade ]  (spur from the    storm's far landing)
+   west beach)    (spur off the cascade's   far south         tunnel's south mouth)
+                   west lawn)
 
   [ cabaret club ]  west of the lighthouse: its causeway leaves the plaza's
    west-southwest   south-west corner, south of the Halloween lane's
@@ -48,7 +49,9 @@ spur south of Cliff Rim Overlook, the crater rim a spur east of it (walk
 round the overlook's beach to the east side), the crystal tower a spur
 east of the crater rim, off its east beach, the sky arches a spur off
 the rainbow storm (cross the rainbow and keep going east), and the storm
-coast a spur west of the lighthouse tide, off its west beach.
+coast a spur west of the lighthouse tide, off its west beach. The alpine
+ridge is a spur west of the waterfall cascade, off its west lawn: it is the
+pack's smallest box, and a stroll from the snow mountain's tunnel.
 
 Every causeway is walkable. Fly, fast and noclip are on for everyone, but the
 tour never needs them.
@@ -79,6 +82,7 @@ tour never needs them.
 | Crater rim | `crater_rim` | `map_crater_rim.mts` | 36 × 22 × 36 | `(194, 5, -13)` | `(194, 9, 4)` | overcast red hour (`0.32`, deep red sky, warm close fog at 56, embers) |
 | Storm coast | `storm_coast` | `map_storm_coast.mts` | 36 × 20 × 36 | `(-108, 5, -95)` | `(-73, 9, -66)` | thunderstorm (`0.3`, slate sky, close fog at 48, rain, lightning and thunder) |
 | Crystal tower | `crystal_tower` | `map_crystal_tower.mts` | 26 × 44 × 26 | `(236, 5, -9)` | `(236, 9, 4)` | twilight (`0.18`, saturated violet sky over a cyan horizon, light fog at 110) |
+| Alpine ridge | `alpine_ridge` | `map_alpine_ridge.mts` | 37 × 14 × 9 | `(-66, 5, -96)` | `(-30, 9, -91)` | bright overcast to blue hour (`0.5`, pale blue sky over a pale horizon, light fog at 84) |
 
 Local `y = 0` of every map schematic is stamped at world `y = 5`
 (`lw_maps.base_y`), so local `y = 3` is the world's `GROUND` and local `y = 4`
@@ -1093,6 +1097,62 @@ the mirror hall's crystals, the cascade's glowing moss, ferns and shrooms, the
 Christmas star, columns and the chase controller. It has no mobs, no
 particles and no sound.
 
+### Alpine ridge
+
+A high ridge walk at a pale blue hour, west of the waterfall cascade by a spur
+off its west lawn. The box is 37 × 14 × 9 (4,662 cells), the smallest in the
+pack and on purpose: it is what was left of the pack's cell budget, so the map
+was fitted to the budget rather than the budget raised for it (see Budget). The
+route runs east to west along the middle of the box, three nodes wide, from the
+causeway to the far summit, and the sea is in view the whole way: the ridge
+falls away three nodes for every node out.
+
+* **The walk in.** The causeway lands on a paved landing at the east end,
+  railed on both sides, with a lantern post at each side of the way up.
+* **The climb.** Seven stairs of packed snow, one node a column, facing the way
+  they are climbed, with a fence down both sides and lantern posts along it,
+  take the route up the east spur to the first viewing platform.
+* **The first platform.** A polished deck, 5 × 7, seven nodes above the
+  ground, railed all round but the ways on and off, with a compass inlaid in
+  brick and a gold stud at its heart, and a lantern post on each corner.
+* **The alcove.** A step down to the saddle, and at the exact middle of the
+  route a small shelter cut into the south side: stone-brick walls on three
+  sides, a plank roof and floor, a window of ice in the west wall onto the gap,
+  a bench of plank slabs along the back and a lantern over it that gutters
+  (`flicker`). It is open to the walk, so it is somewhere to stop, not a
+  detour.
+* **The ice bridge** is the centrepiece: nine nodes long, three wide and one
+  thick, over open water with nothing beside it and nothing under it but a few
+  icicles. The middle row is clear ice you can see the sea through, the edges
+  are packed ice with a cold `crystal_dim` set in them every other column. It
+  has no rail: the drop, seven nodes to the sea, is visible on both sides.
+* **The far summit.** Two stairs up from the bridge's end is the second
+  platform, a node higher than the first and the high point of the route, with
+  a gold cross inlaid in its deck, a flagpole with a red pennant, and the
+  same rail and lantern posts.
+* **The distant peaks.** Behind the south flank, two ranges of peaks one node
+  thick stand in the sea: a far row of packed snow and a nearer, bluer row of
+  packed ice, each with a white cap and the tallest behind the platforms. They
+  are silhouettes, not places: nobody can walk onto them, and with the fog
+  they read as distance, although the nearest is only three nodes from the
+  path. Nothing in them is a prop, a light or a rail.
+* **The lights.** Sixteen `chase` controllers, over the lantern posts and the
+  bridge's crystals, count up the route in the order a visitor meets them, so a
+  pulse of light runs ahead of whoever is on the way to the far summit.
+* **The sky** is bright overcast turning to blue hour (`0.5`): a pale blue sky
+  over a paler horizon and a light fog from close in, so the distant peaks
+  grey out and the drop under the bridge does not.
+
+It is 33 steps from the walk in to the far platform: a stroll of seconds,
+though the views are what keep a visitor there. The budget left no room for a
+longer route; a bigger box would take a deliberate raise (see Budget).
+
+The map adds no nodes, textures, entities or sounds, and no Lua beyond its
+registry row and its causeway: stone, packed snow and its stair, snow, packed
+ice, ice, polished stone, stone brick, planks and their slab, paving, fences,
+columns, wool, gold trim, the bazaar's lantern, the mirror hall's crystal and
+the lamp controllers. It has no mobs, no particles and no sound.
+
 ## Getting there
 
 * Walk. A causeway leaves the plaza for every map, each with a gate whose
@@ -1105,7 +1165,8 @@ particles and no sound.
   islands, `/maps waterfall_cascade` for the falls, `/maps christmas` and
   `/maps wof_christmas` for the two Christmas islands, `/maps sky_arches` for
   the arches, `/maps crater_rim` for the crater rim, `/maps storm_coast` for
-  the storm coast, `/maps crystal_tower` for the crystal tower). It emerges the area
+  the storm coast, `/maps crystal_tower` for the crystal tower, `/maps alpine_ridge` for the
+  alpine ridge). It emerges the area
   around the spawn first and moves the visitor only once that is done, because
   the islands are far enough out that a visitor moved straight away can arrive
   before the chunk does and fall through the place it will be.
@@ -1131,8 +1192,8 @@ Geometry is why: the maps are cones, ellipsoids and a helical ramp, and doing
 that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
-a chase controller knows its place in the loop) and compresses all twenty-two
-maps to about 40 KiB.
+a chase controller knows its place in the loop) and compresses all twenty-three
+maps to about 44 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1362,6 +1423,8 @@ loader under Lua 5.1:
 | twenty-one maps kept (with the storm coast) | — | **220 KiB** |
 | Crystal tower (29,744 cells) | — | 18 KiB |
 | twenty-two maps kept (with the crystal tower) | — | **239 KiB** |
+| Alpine ridge (4,662 cells) | — | 3 KiB |
+| twenty-three maps kept (with the alpine ridge) | — | **242 KiB** |
 | load peak, Christmas village | — | 9.4 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
@@ -1384,7 +1447,7 @@ saved with (plus a synthetic piece with runs past 255 cells, never-place and
 * one map's box passes **65,536** cells (`MAX_MAP_VOLUME`);
 * the pack's total box volume passes **600,000** cells (`NODE_BUDGET`). This
   is a creep guard on how much world has to be generated and meshed, no longer
-  a heap figure: the twenty-two maps are 595,286 cells, leaving 4,714.
+  a heap figure: the twenty-three maps are 599,948 cells, leaving 52.
 
 The limits used to be set by the box: a 120,000-cell cap before the cost was
 measured, then 200,000 to 272,000 cells against an 8 to 10.5 MiB kept-heap cap,
@@ -1408,8 +1471,10 @@ That left 378 cells, so the storm coast (25,920 cells, 8.2 KiB kept, a
 too few for a tower of any height, so the crystal tower (29,744 cells,
 18.5 KiB kept, a 7.2 MiB load peak) raised it on purpose again, from 570,000
 to 600,000, with a new measurement in `wasm_porting.md`: the pack is 22 maps,
-595,286 cells and 239 KiB. The other caps did not move. The next map needs
-another deliberate raise. The
+595,286 cells and 239 KiB. The other caps did not move. That left 4,714,
+and the alpine ridge did not raise it: it was fitted to them (a 37 × 14 × 9 box
+of 4,662 cells, 3.3 KiB kept, a 1.2 MiB load peak), so the pack is 23 maps,
+599,948 cells and 242 KiB. The next map needs another deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
@@ -1431,7 +1496,7 @@ Two more guards in the same file cover what a map costs the *server*:
   other than always. `/lw_schem place` hands the file to the engine on the web
   build (`core.place_schematic_sliced`), which would roll those where the
   loader above always places. The schematics themselves are about 38 KiB on disk and the twenty-two
-to fit. The schematics themselves are about 43 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 44 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel

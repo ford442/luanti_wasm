@@ -507,6 +507,28 @@ def crystal_tower_landmarks() -> dict:
 	return marks
 
 
+def alpine_ridge_landmarks() -> dict:
+	mid = maps.AR_MID
+	tread = maps.AR_TREAD
+	a, b, al = maps.AR_PLATFORM_A, maps.AR_PLATFORM_B, maps.AR_ALCOVE
+	bridge_lo, bridge_hi = maps.AR_BRIDGE
+	return {
+		"the walk in": maps.AR_SPAWN,
+		"foot of the climb": (maps.AR_CLIMB[1], tread[maps.AR_CLIMB[1]] + 1, mid),
+		"top of the climb": (maps.AR_CLIMB[0], tread[maps.AR_CLIMB[0]] + 1, mid),
+		"first platform, on the compass": (24, a["deck"] + 1, mid),
+		"first platform, south rail": (24, a["deck"] + 1, a["z0"] + 1),
+		"alcove, at the mouth": ((al["x0"] + al["x1"]) // 2, maps.AR_SADDLE_Y + 1, al["z1"]),
+		"alcove, on the bench": (al["x0"] + 1, maps.AR_SADDLE_Y + 2, al["z0"] + 1),
+		"bridge, east foot": (bridge_hi, maps.AR_SADDLE_Y + 1, mid),
+		"bridge, middle": ((bridge_lo + bridge_hi) // 2, maps.AR_SADDLE_Y + 1, mid),
+		"bridge, west foot": (bridge_lo, maps.AR_SADDLE_Y + 1, mid),
+		"the stair up to the far summit": (maps.AR_RISE[0], tread[maps.AR_RISE[0]] + 1, mid),
+		"far platform": (3, b["deck"] + 1, mid),
+		"far platform, north rail": (3, b["deck"] + 1, b["z1"] - 1),
+	}
+
+
 # Every map in the pack, and what it has to deliver. A map the generator
 # builds but this table does not name fails test_every_map_has_landmarks: the
 # flood-fill is the acceptance test, so it is not optional for a new one.
@@ -533,6 +555,7 @@ LANDMARKS = {
 	"map_crater_rim": lambda schem: crater_rim_landmarks(),
 	"map_storm_coast": lambda schem: storm_coast_landmarks(),
 	"map_crystal_tower": lambda schem: crystal_tower_landmarks(),
+	"map_alpine_ridge": lambda schem: alpine_ridge_landmarks(),
 }
 
 # Both arenas' trusses, for the checks that hold for either:
@@ -1098,6 +1121,208 @@ def test_crystal_tower_crown_is_railed() -> None:
 				assert_true(node in ("air", maps.GLASS, maps.COLUMN, maps.LANTERN, maps.CRYSTAL)
 					or (x, z) == (maps.CT_CENTRE, maps.CT_CENTRE),
 					f"the crown is roofed or walled at {(x, y + dy, z)}: {node!r}")
+
+
+def ridge_walk():
+	"""The alpine ridge's schematic, its walker, and the walker's cells."""
+	schem = maps.schematics()["map_alpine_ridge"]
+	world = World(schem)
+	return schem, world, world.walk_distances(maps.AR_SPAWN)
+
+
+def test_alpine_ridge_climbs_in_half_steps() -> None:
+	"""Going west the route only ever rises a node at a time, and every rise is
+	a stair facing the way it is climbed, so nobody has to jump, and the whole
+	walk is short enough to be a stroll with stops, not a trek."""
+	schem, world, steps = ridge_walk()
+	tread = maps.AR_TREAD
+	rises = 0
+	for x in range(1, schem.size[0]):
+		assert_true(abs(tread[x - 1] - tread[x]) <= 1,
+			f"the route jumps {tread[x - 1] - tread[x]} nodes between x {x} and {x - 1}")
+		if tread[x - 1] > tread[x]:
+			rises += 1
+			for z in maps.ar_walk_rows():
+				node = world.at(x - 1, tread[x - 1], z)
+				facing = param2_at(schem, x - 1, tread[x - 1], z)
+				assert_true(node == maps.SNOW_STAIR and facing == maps.WEST,
+					f"no stair rising west at {(x - 1, tread[x - 1], z)}: {node!r} facing {facing}")
+	assert_true(rises >= 9, f"the route only rises {rises} times")
+	assert_true(tread[0] > tread[schem.size[0] - 1] + 6,
+		"the far summit is not well above the landing")
+	# Every cell of the walk, end to end, is reachable.
+	# (Past x 2 is the flagpole and the rail at the end of the line.)
+	for x in range(3, schem.size[0]):
+		for z in maps.ar_walk_rows():
+			assert_true((x, tread[x] + 1, z) in steps, f"the walk at {(x, z)} is unreachable")
+	far = (3, maps.AR_PLATFORM_B["deck"] + 1, maps.AR_MID)
+	assert_true(30 <= steps[far] <= 80, f"the far summit is {steps[far]} steps from the walk in")
+
+
+def test_alpine_ridge_bridge_is_over_open_water() -> None:
+	"""The ice bridge is nine nodes of ice, three wide and one thick, with the
+	sea a long way down on both sides and nothing to hold: no rail, nothing under
+	it but a few icicles, nothing over it, and clear air to either side."""
+	schem, world, steps = ridge_walk()
+	lo, hi = maps.AR_BRIDGE
+	assert_true(hi - lo + 1 == 9, "the bridge is not nine nodes long")
+	y = maps.AR_SADDLE_Y
+	assert_true(y - maps.SURFACE >= 5, "the bridge is not high over the water")
+	mid = maps.AR_MID
+	rows = {mid - 1: (maps.PACKED_ICE, maps.CRYSTAL_DIM), mid: (maps.ICE,),
+		mid + 1: (maps.PACKED_ICE, maps.CRYSTAL_DIM)}
+	for x in range(lo, hi + 1):
+		for z, kinds in rows.items():
+			assert_true(world.at(x, y, z) in kinds,
+				f"the bridge at {(x, z)} is {world.at(x, y, z)!r}, not ice")
+			assert_true((x, y + 1, z) in steps, f"the bridge at {(x, z)} cannot be walked")
+			# Headroom above, and a drop beneath: the icicles hang under the edge
+			# rows only, and no further than two nodes.
+			for above in range(y + 1, y + 4):
+				assert_true(world.at(x, above, z) in ("air", maps.CHASE),
+					f"something stands over the bridge at {(x, above, z)}")
+			hung = 0
+			for below in range(y - 1, maps.SURFACE - 1, -1):
+				if world.at(x, below, z) == "air":
+					break
+				hung += 1
+				assert_true(world.at(x, below, z) == maps.ICE and z != mid,
+					f"something other than an icicle hangs under the bridge at {(x, below, z)}")
+			assert_true(hung <= 2, f"an icicle at {(x, z)} is {hung} nodes long")
+			assert_true(all(world.at(x, below, z) == "air"
+				for below in range(y - 3, maps.SURFACE)),
+				f"the water under the bridge at {(x, z)} is not open")
+	# Open on both sides, from the sea to well over the walkers' heads.
+	for x in range(lo + 1, hi):
+		for z in (mid - 3, mid - 2, mid + 2, mid + 3):
+			for yy in range(maps.SURFACE, y + 3):
+				assert_true(world.at(x, yy, z) in ("air", maps.WATER),
+					f"the bridge is walled in at {(x, yy, z)}: {world.at(x, yy, z)!r}")
+	# No rail anywhere on or beside it.
+	for x in range(lo, hi + 1):
+		for z in range(world.sz):
+			assert_true(world.at(x, y + 1, z) not in (maps.FENCE, maps.COLUMN),
+				f"a rail on the bridge at {(x, z)}")
+
+
+def test_alpine_ridge_alcove_shelters_the_middle_of_the_route() -> None:
+	"""A small room halfway: a roof, walls on three sides and a window of ice,
+	open to the walk on the fourth, with a bench and a lantern that gutters,
+	and it sits at the middle of the walk, not at an end."""
+	schem, world, steps = ridge_walk()
+	al = maps.AR_ALCOVE
+	x0, x1, z0, z1 = al["x0"], al["x1"], al["z0"], al["z1"]
+	floor = maps.AR_SADDLE_Y
+	roof = floor + 4
+	sx = schem.size[0]
+	assert_true(abs((x0 + x1) / 2 - (sx - 1) / 2) <= 2, "the alcove is not midway along the walk")
+	for x in range(x0, x1 + 1):
+		for z in range(z0, z1 + 1):
+			assert_true(world.at(x, roof, z) == maps.PLANKS, f"the alcove has no roof at {(x, z)}")
+	for y in range(floor + 1, roof):
+		for z in range(z0, z1 + 1):
+			if z != z1 and y != floor + 2:
+				assert_true(world.at(x0, y, z) == maps.BRICK, f"no west wall at {(x0, y, z)}")
+			assert_true(world.at(x1, y, z) == maps.BRICK, f"no east wall at {(x1, y, z)}")
+		for x in range(x0, x1 + 1):
+			assert_true(world.at(x, y, z0) == maps.BRICK, f"no back wall at {(x, y, z0)}")
+	assert_true(world.at(x0, floor + 2, z0 + 1) == maps.ICE, "the west wall has no window")
+	# Open to the walk at the front, with a clear way in.
+	for x in range(x0 + 1, x1):
+		assert_true(world.at(x, floor + 1, z1) in ("air",) and world.at(x, floor + 2, z1) == "air",
+			f"the alcove's mouth is closed at x {x}")
+		assert_true((x, floor + 1, z1) in steps, f"the alcove's floor at x {x} is out of reach")
+	middle = (x0 + x1) // 2
+	assert_true(world.at(middle, floor + 2, z0 + 1) == maps.LANTERN, "no lantern over the bench")
+	assert_true(world.at(middle, floor + 3, z0 + 1) == maps.FLICKER, "the lantern does not gutter")
+	for x in range(x0 + 1, x1):
+		if x != middle:
+			assert_true(world.at(x, floor + 1, z0 + 1) == maps.PLANK_SLAB, f"no bench at x {x}")
+
+
+def test_alpine_ridge_platforms_are_the_peaks() -> None:
+	"""Both viewing platforms are whole decks of polished stone, railed on every
+	side but the way on, and each is higher than anything the walk crosses
+	before it: the second summit is the high point."""
+	schem, world, steps = ridge_walk()
+	tread = maps.AR_TREAD
+	for p in maps.AR_PLATFORMS:
+		x0, x1, z0, z1, deck = p["x0"], p["x1"], p["z0"], p["z1"], p["deck"]
+		for x in range(x0, x1 + 1):
+			for z in range(z0, z1 + 1):
+				assert_true(world.at(x, deck, z) != "air", f"a hole in the deck at {(x, deck, z)}")
+		for x in range(x0, x1 + 1):
+			for z in (z0, z1):
+				assert_true(world.at(x, deck + 1, z) in (maps.FENCE, maps.COLUMN),
+					f"no rail along the platform at {(x, deck + 1, z)}")
+		for z in range(z0, z1 + 1):
+			if z not in maps.ar_walk_rows() or p is maps.AR_PLATFORM_B:
+				assert_true(world.at(x0, deck + 1, z) in (maps.FENCE, maps.COLUMN),
+					f"no rail across the platform's end at {(x0, deck + 1, z)}")
+	a, b = maps.AR_PLATFORM_A, maps.AR_PLATFORM_B
+	assert_true(b["deck"] > a["deck"] > maps.AR_SADDLE_Y,
+		"the platforms are not the high points of the route")
+	assert_true(max(tread.values()) == b["deck"], "the far summit is not the highest tread")
+	assert_true(world.at(0, b["deck"] + 2, maps.AR_MID) == maps.wool("red"), "the far summit has no flag")
+	assert_true(world.at(2, b["deck"] + 2, maps.AR_MID) == maps.FENCE, "the flag has no pole")
+
+
+def test_alpine_ridge_lights_chase_the_route() -> None:
+	"""Every chase controller sits over a lantern or a bridge crystal, the
+	places count up the route in the order a visitor meets them and use every
+	place in the loop, and the alcove's one light gutters instead."""
+	schem, world, _ = ridge_walk()
+	controllers = chase_controllers(schem)
+	assert_true(len(controllers) >= 12, f"only {len(controllers)} chasing lights")
+	route = sorted(controllers, key=lambda cell: (-cell[0], cell[2]))
+	for index, cell in enumerate(route):
+		x, y, z = cell
+		below = world.at(x, y - 1, z)
+		assert_true(below in (maps.LANTERN, maps.CRYSTAL_DIM),
+			f"the chase controller at {cell} is over {below!r}, not a lamp")
+		assert_true(controllers[cell] == index % 8,
+			f"the chase at {cell} has place {controllers[cell]}, not {index % 8}")
+	assert_true(set(controllers.values()) == set(range(8)), "the loop does not use every place")
+	crystals = [c for c in route if world.at(c[0], c[1] - 1, c[2]) == maps.CRYSTAL_DIM]
+	lo, hi = maps.AR_BRIDGE
+	assert_true(len(crystals) >= 4 and all(lo <= c[0] <= hi for c in crystals),
+		"the bridge's cold light is not on the bridge")
+	flicker = schem.names.index(maps.FLICKER)
+	assert_true(sum(1 for c in schem.content if c == flicker) == 1, "more than one guttering light")
+
+
+def test_alpine_ridge_peaks_are_a_silhouette() -> None:
+	"""Two pale ranges stand in the sea beyond the south flank, taller than the
+	platforms, as nothing but backdrop: nobody can walk onto them, and nothing
+	in them is a light, a door or a rail."""
+	schem = maps.schematics()["map_alpine_ridge"]
+
+	class NoPropsToStandOn(World):
+		"""A rail or a lamp post is something to lean on, not a floor: the
+		walker in `World` hops a fence, a player cannot."""
+
+		def standable(self, x: int, y: int, z: int) -> bool:
+			return (super().standable(x, y, z)
+				and self.at(x, y - 1, z) not in (maps.FENCE, maps.COLUMN, maps.LANTERN))
+
+	world = NoPropsToStandOn(schem)
+	steps = world.walk_distances(maps.AR_SPAWN)
+	tall = 0
+	for z in (maps.AR_FAR_Z, maps.AR_NEAR_Z):
+		tops = [max((y for y in range(world.sy) if world.at(x, y, z) != "air"
+			and world.at(x, y, z) != maps.WATER), default=0) for x in range(world.sx)]
+		assert_true(max(tops) > maps.AR_PLATFORM_B["deck"] + 1,
+			f"the range at row {z} is lower than the far platform")
+		tall += sum(1 for t in tops if t > maps.AR_PLATFORM_A["deck"])
+		assert_true(len({t for t in tops}) >= 6, f"the range at row {z} is a flat wall")
+	assert_true(tall >= 12, "the distant peaks are too few and low")
+	assert_true(not any(cell[2] < 2 for cell in steps),
+		"a visitor can walk out onto the distant peaks")
+	for z in (maps.AR_FAR_Z, maps.AR_NEAR_Z):
+		for x in range(world.sx):
+			for y in range(world.sy):
+				assert_true(world.at(x, y, z) not in (maps.LANTERN, maps.FENCE, maps.CHASE,
+					maps.CRYSTAL_DIM), f"the backdrop has a prop at {(x, y, z)}")
 
 
 def test_snow_goes_through_the_mountain() -> None:
