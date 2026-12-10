@@ -68,7 +68,7 @@ the authority on flags.
 
 - The proxy is hardened for public exposure (connection caps, shared rate limit, Origin and port/server-list allowlists, health and metrics, Docker + Caddy recipe), has an outside-in deployment check (`npm run check`), and the launcher probes it before starting the engine. The public acceptance test and its manual workflow exist. A deployed TLS proxy, the acceptance run against a consenting public server, and the first join-to-first-position / head-of-line measurement (`util/wasm/proxy/README.md`) are still outstanding.
 - Full world persistence acceptance across Chrome/Edge/Firefox is outstanding (the world library test runs in Firefox as a non-gating CI step).
-- Gamepad delivery is not yet verified. Touch defaults are checked by `util/wasm/test_touch_input.py`.
+- Touch-only play and gamepad delivery are checked on Chrome device emulation (`util/wasm/test_touch_input.py`); hit targets and the soft keyboard covering the text field still need a real phone.
 - Some CI steps are non-gating until they have run green there: the WebGL context tests in both render modes, the frame-time benchmark and the allocator trial. The other numbers under "Appendix: Flag Matrix" were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
 - Performance follow-ups are listed under "Not yet done".
 
@@ -430,7 +430,9 @@ configured WSS regions, real engine loading status, deep links, sharing,
 fullscreen/pointer-lock affordances, a runtime console, and release-scoped PWA
 caching. See `doc/compiling/wasm-embedding.md` for the supported iframe contract.
 
-Touch-only gameplay remains follow-up work. Pause/unpause is
+Touch-only gameplay uses the engine's touch HUD (dig/place buttons, drag to
+look) and a page text field for chat and formspecs; see "Touch, soft keyboard
+and gamepad" in `doc/compiling/wasm-embedding.md`. Pause/unpause is
 `Module.luantiLauncher.setPaused(bool)`: it writes one atomic flag in shared
 memory that `FpsControl::limit()` honours on the application worker, so it
 cannot race the synchronous `callMain` lifecycle (see
@@ -1647,7 +1649,8 @@ mimalloc trial on the pinned 6.0.3 SDK, and re-enabling `enable_post_processing`
 - [x] Phase 5: Sound enabled via OpenAL + Vorbis (`ENABLE_SOUND=TRUE`)
 - [x] Phase 6: Input functional (keyboard, mouse look & pointer-lock, text input, touch)
   - Touch defaults: the launcher sets `Module.luantiInput = {maxTouchPoints, coarsePointer}` before `callMain`; `defaultsettings.cpp` reads it once (`porting::emscripten_input_probe`). Coarse pointer → `touch_controls=true`, `touch_gui=true`; otherwise `touch_controls=auto`. Pinned on (not `auto`) because browsers synthesize mouse events after a tap, which made `auto` drop the HUD again. Checked by `util/wasm/test_touch_input.py`.
-- [ ] Phase 6: Gamepad delivery verified
+  - Touch-only play: dig, place, drag-to-look and chat through the page text field (`Module.luantiTextInput` ↔ `_luanti_web_text_input`), with no mouse or keyboard events; tap compatibility mouse events are dropped on the page.
+- [x] Phase 6: Gamepad delivery verified (`_IRR_COMPILE_WITH_JOYSTICK_EVENTS_` on for Emscripten; a synthetic "standard" pad in `util/wasm/test_touch_input.py` moves, looks and digs, and the log names SDL's mapping)
 - [x] Phase 7: Release profile (`-O3` with Binaryen, 256 MiB / 2 GiB + 64 KiB memory, heap ceiling probe), size log, CI workflow and Cloudflare Pages deploy
 - [ ] Phase 7: Performance follow-ups (see "Not yet done"); the numbers in "Appendix: Flag Matrix" re-measured on the pinned 6.0.3
 - [x] **Shaders**: Added integer precision qualifiers (`int`, `uint`, `sampler2DArray`) in `src/client/shader.cpp` to ensure WebGL 2 / GLES 3 compilation passes for advanced features like FXAA and 3D UI nodes.

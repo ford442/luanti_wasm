@@ -91,7 +91,8 @@ add_compile_definitions("_IRR_COMPILE_WITH_SDL_DEVICE_")
 
 # Joystick
 
-if(NOT (BSD OR SOLARIS OR EMSCRIPTEN))
+# Emscripten: SDL2 reads the browser Gamepad API ("Standard Gamepad" mapping).
+if(NOT (BSD OR SOLARIS))
 	add_compile_definitions(_IRR_COMPILE_WITH_JOYSTICK_EVENTS_)
 endif()
 

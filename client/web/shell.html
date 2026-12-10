@@ -130,9 +130,6 @@ Copyright (C) 2026 The Luanti Contributors
 					<span id="luanti-play-label">Preparing engine…</span><span aria-hidden="true">→</span>
 				</button>
 			</form>
-			<p id="luanti-mobile-warning" class="mobile-warning" hidden>
-				Touch controls are not ready yet. A keyboard and mouse are recommended.
-			</p>
 		</section>
 	</main>
 
@@ -165,6 +162,11 @@ Copyright (C) 2026 The Luanti Contributors
 			<span id="luanti-proxy-alert-text"></span>
 			<button id="luanti-proxy-alert-reload" type="button">Back to launcher</button>
 		</div>
+		<form id="luanti-text-field" class="text-field" hidden autocomplete="off">
+			<input id="luanti-text-input" type="text" enterkeyhint="send" autocapitalize="off" spellcheck="false" aria-label="Text for the game">
+			<button type="submit">Send</button>
+			<button id="luanti-text-cancel" type="button">Cancel</button>
+		</form>
 		<div id="luanti-resume" class="resume-panel" hidden>
 			<button id="luanti-resume-button" type="button">Click to return to the game</button>
 			<p>Escape releases the pointer.</p>

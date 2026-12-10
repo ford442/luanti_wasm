@@ -300,6 +300,8 @@ private:
 	static EM_BOOL MouseUpDownCallback(int eventType, const EmscriptenMouseEvent *event, void *userData);
 	// After webglcontextrestored: rebuild the driver's GL resources.
 	void restoreAfterContextLoss();
+	// Post what the page's text field sent (luanti_web_text_input).
+	void drainWebTextInput();
 #endif
 	// Check if a key is a known special character with no side effects on text boxes.
 	static bool keyIsKnownSpecial(EKEY_CODE irrlichtKey);

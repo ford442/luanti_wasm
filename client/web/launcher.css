@@ -140,7 +140,6 @@ input:disabled, .text-button:disabled { opacity: .5; cursor: not-allowed; }
 .secondary-button { border: 1px solid var(--line); background: transparent; color: var(--ink); }
 .check-row { display: flex; align-items: center; gap: .55rem; margin: .8rem 0 0; font-weight: 600; }
 .check-row input { width: 1rem; min-height: 0; accent-color: var(--leaf); }
-.mobile-warning { margin: 1rem 0 0; padding: .75rem; border-radius: 9px; background: rgba(135, 91, 27, .24); color: #f1d3a0; font-size: .78rem; line-height: 1.4; }
 
 .game-shell { position: fixed; inset: 0; overflow: hidden; background: #050806; }
 #canvas { display: block; width: 100%; height: 100%; border: 0; outline: 0; }
@@ -174,6 +173,12 @@ input:disabled, .text-button:disabled { opacity: .5; cursor: not-allowed; }
  * those need clicks to reach the canvas underneath, not this panel. */
 .resume-panel { position: absolute; z-index: 3; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: grid; justify-items: center; gap: .3rem; padding: .55rem; border: 1px solid var(--line); border-radius: 10px; background: rgba(4, 8, 5, .88); }
 .resume-panel[hidden] { display: none; }
+/* Above the canvas, at the top so a soft keyboard does not cover it. */
+.text-field { position: absolute; z-index: 4; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(92vw, 36rem); display: flex; gap: .4rem; padding: .45rem; border: 1px solid var(--line); border-radius: 10px; background: rgba(4, 8, 5, .92); }
+.text-field[hidden] { display: none; }
+.text-field input { flex: 1; min-width: 0; padding: .55rem .6rem; border: 1px solid var(--line); border-radius: 7px; background: #0c140e; color: var(--ink); font-size: 16px; }
+.text-field button { padding: .55rem .72rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(7,13,9,.82); color: var(--ink); }
+.text-field button[type="submit"] { background: var(--leaf); color: #142016; font-weight: 800; }
 .gl-lost-panel { position: absolute; z-index: 5; inset: 0; margin: auto; width: min(26rem, calc(100% - 32px)); height: fit-content; display: grid; gap: .7rem; padding: 1.2rem; border: 1px solid var(--line); border-radius: 12px; background: rgba(4, 8, 5, .94); color: var(--ink); }
 .gl-lost-panel[hidden] { display: none; }
 .gl-lost-panel h2 { margin: 0; font-size: 1.1rem; }
