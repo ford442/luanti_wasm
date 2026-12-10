@@ -32,8 +32,9 @@
 -- path, the Weeks on Fire Christmas south of the laser serpent's field,
 -- Cliff Rim Overlook east of the Christmas village, the sky arches east
 -- of the rainbow storm, out of its far landing, the slot canyon south of
--- Cliff Rim Overlook, the crater rim east of it, and the storm coast west of
--- the lighthouse tide.
+-- Cliff Rim Overlook, the crater rim east of it, the storm coast west of
+-- the lighthouse tide, the crystal tower east of the crater rim, and the
+-- alpine ridge west of the waterfall cascade.
 --
 -- Each map is one island with its own beach, in one sea, joined to the plaza
 -- by a paved causeway with a themed gate at the hub end. Fly is on for
@@ -463,6 +464,23 @@ function maps.causeways(api)
 				"tall glass-ribbed tower, stop at every window for a framed " ..
 				"view of floating rocks, glowing flora and slender arches, " ..
 				"and come out on the open crown.",
+		},
+		{
+			-- A spur off the waterfall cascade's west lawn (local 0, 45):
+			-- straight west over the water to the alpine ridge's landing (local
+			-- 36, 5), where the climb to the first platform begins. The gate
+			-- stands on the cascade's west beach.
+			map = "alpine_ridge",
+			from = "waterfall_cascade",
+			legs = {
+				{x0 = -29, z0 = -92, x1 = -23, z1 = -90},
+			},
+			gate = {x = -21, z = -91},
+			post = "lw_maps:packed_ice",
+			sign = "West: the alpine ridge. Climb to a viewing platform, " ..
+				"shelter in the alcove halfway, cross the ice bridge with " ..
+				"nothing but sea on either side, and look back at the pale " ..
+				"peaks from the far summit.",
 		},
 	}
 end
