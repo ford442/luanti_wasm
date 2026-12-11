@@ -232,6 +232,11 @@ jobs:
             --browser "$(command -v google-chrome)" \
             --screenshot-dir wasm-gate-screenshots
 
+      # Touch-only play (HUD dig/place, drag to look, chat through the page
+      # text field), fine-pointer pointer lock, and a synthetic gamepad.
+      - name: Run the touch, soft-keyboard and gamepad check in Chrome
+        run: python3 util/wasm/test_touch_input.py --browser "$(command -v google-chrome)"
+
       - name: Upload first playable gate screenshots
         if: always()
         uses: actions/upload-artifact@v7

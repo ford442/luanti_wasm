@@ -53,6 +53,11 @@ void TouchControls::buttonEmitAction(button_info &btn, bool action)
 	if (!btn.game_key)
 		return;
 
+#ifdef __EMSCRIPTEN__
+	// util/wasm/test_touch_input.py checks that a finger reaches the game key.
+	actionstream << "Touch button " << button_names[btn.id]
+			<< (action ? " down" : " up") << std::endl;
+#endif
 	emitGameKeyEvent(btn.game_key, action);
 
 	if (action) {
@@ -313,6 +318,21 @@ void TouchControls::applyLayout(const ButtonLayout &layout)
 		rect.addInternalPoint(text->getRelativePosition().LowerRightCorner);
 		m_overflow_button_rects.push_back(rect);
 	});
+
+#ifdef __EMSCRIPTEN__
+	// Where each button is, in canvas CSS pixels, for the browser touch test.
+	auto log_rect = [](const char *where, touch_gui_button_id id, const recti &r) {
+		actionstream << "Touch layout " << where << " " << button_names[id] << " "
+				<< r.UpperLeftCorner.X << " " << r.UpperLeftCorner.Y << " "
+				<< r.getWidth() << " " << r.getHeight() << std::endl;
+	};
+	for (const auto &btn : m_buttons)
+		log_rect("hud", btn.id, btn.gui_button->getAbsolutePosition());
+	if (m_overflow_btn)
+		log_rect("hud", overflow_id, m_overflow_btn->getAbsolutePosition());
+	for (const auto &btn : m_overflow_buttons)
+		log_rect("overflow", btn.id, btn.gui_button->getAbsolutePosition());
+#endif
 
 	m_status_text = grab_gui_element<IGUIStaticText>(
 			m_guienv->addStaticText(L"", recti(), false, false));

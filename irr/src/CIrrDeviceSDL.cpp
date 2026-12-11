@@ -28,6 +28,10 @@
 #endif
 
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <cassert>
@@ -122,6 +126,55 @@ EM_BOOL CIrrDeviceSDL::MouseUpDownCallback(int eventType, const EmscriptenMouseE
 	// fail as their request are infinitely deferred.
 	// Not exactly certain why, maybe SDL does catch those mouse-events otherwise and not pass them on.
 	return EM_FALSE;
+}
+
+// The page's text field (launcher-input.js) stands in for a hardware keyboard
+// on touch devices: the engine says when a text box wants input, and the page
+// hands back what was typed. The page calls luanti_web_text_input() on the
+// browser main thread, the engine drains the queue on its own thread in run().
+namespace {
+enum WebTextAction { WEB_TEXT_INSERT = 0, WEB_TEXT_ENTER = 1, WEB_TEXT_ESCAPE = 2 };
+std::mutex g_webTextMutex;
+std::vector<std::pair<int, std::string>> g_webTextQueue;
+bool g_webTextFieldShown = false;
+
+void showWebTextField(bool show, const core::rect<s32> &area)
+{
+	if (show == g_webTextFieldShown)
+		return;
+	g_webTextFieldShown = show;
+	MAIN_THREAD_ASYNC_EM_ASM({
+		var field = Module["luantiTextInput"];
+		if (typeof field === "function")
+			field($0 !== 0, {x: $1, y: $2, width: $3, height: $4});
+	}, show ? 1 : 0, area.UpperLeftCorner.X, area.UpperLeftCorner.Y,
+		area.getWidth(), area.getHeight());
+}
+} // namespace
+
+extern "C" {
+// The page writes UTF-8 here (through Module.HEAPU8) before it calls
+// luanti_web_text_input(); both run on the browser main thread only.
+static char g_webTextBuffer[4096];
+
+EMSCRIPTEN_KEEPALIVE char *luanti_web_text_buffer()
+{
+	return g_webTextBuffer;
+}
+
+EMSCRIPTEN_KEEPALIVE int luanti_web_text_buffer_size()
+{
+	return sizeof(g_webTextBuffer);
+}
+
+// action: 0 inserts the `length` bytes in the buffer, 1 is Enter, 2 is Escape.
+EMSCRIPTEN_KEEPALIVE void luanti_web_text_input(int action, int length)
+{
+	if (length < 0 || length > (int)sizeof(g_webTextBuffer))
+		length = 0;
+	std::lock_guard<std::mutex> lock(g_webTextMutex);
+	g_webTextQueue.emplace_back(action, std::string(g_webTextBuffer, length));
+}
 }
 #endif
 
@@ -354,7 +407,50 @@ void CIrrDeviceSDL::resetReceiveTextInputEvents()
 		if (SDL_TextInputActive(Window))
 			SDL_StopTextInput(Window);
 	}
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	showWebTextField(elem && elem->acceptsIME(),
+		elem ? elem->getAbsolutePosition() : core::rect<s32>());
+#endif
 }
+
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+void CIrrDeviceSDL::drainWebTextInput()
+{
+	std::vector<std::pair<int, std::string>> queue;
+	{
+		std::lock_guard<std::mutex> lock(g_webTextMutex);
+		queue.swap(g_webTextQueue);
+	}
+	for (const auto &item : queue) {
+		SEvent irrevent;
+		if (item.first == WEB_TEXT_INSERT) {
+			if (item.second.empty())
+				continue;
+			core::stringw text;
+			core::utf8ToWString(text, item.second.c_str());
+			irrevent.EventType = EET_STRING_INPUT_EVENT;
+			irrevent.StringInput.Str = &text;
+			postEventFromUser(irrevent);
+			continue;
+		}
+		const EKEY_CODE key = item.first == WEB_TEXT_ENTER ? KEY_RETURN : KEY_ESCAPE;
+		os::Printer::log("Web text field", item.first == WEB_TEXT_ENTER ?
+			"enter" : "escape", ELL_INFORMATION);
+		for (bool down : {true, false}) {
+			irrevent = SEvent();
+			irrevent.EventType = EET_KEY_INPUT_EVENT;
+			irrevent.KeyInput.Key = key;
+			irrevent.KeyInput.PressedDown = down;
+			irrevent.KeyInput.Char = 0;
+			irrevent.KeyInput.Shift = false;
+			irrevent.KeyInput.Control = false;
+			irrevent.KeyInput.SystemKeyCode = key == KEY_RETURN ?
+				SDL_SCANCODE_RETURN : SDL_SCANCODE_ESCAPE;
+			postEventFromUser(irrevent);
+		}
+	}
+}
+#endif
 
 //! constructor
 CIrrDeviceSDL::CIrrDeviceSDL(const SIrrlichtCreationParameters &param) :
@@ -1490,6 +1586,10 @@ bool CIrrDeviceSDL::run()
 	os::Timer::tick();
 
 #ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	drainWebTextInput();
+#endif
+
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
 	// Rebuild before this frame draws anything with the dead GL objects.
 	// The restored event reaches this thread only while SwapWindow() idles,
 	// i.e. after a frame has already been drawn on the revived context, so
@@ -1858,13 +1958,20 @@ bool CIrrDeviceSDL::run()
 #else
 			auto id = SDL_event.cdevice.which;
 #endif
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+			// The browser console shows warnings, not info: the mapping SDL
+			// picked for the Gamepad API is what a web bug report needs.
+			const ELOG_LEVEL gamepadLogLevel = ELL_WARNING;
+#else
+			const ELOG_LEVEL gamepadLogLevel = ELL_INFORMATION;
+#endif
 			if (auto gamepad = SDL_OpenGamepad(id); gamepad != nullptr) {
 				gamepads.emplace(id, gamepad);
 				recentGamepadID = id;
-				os::Printer::log("Gamepad connected", SDL_GetGamepadName(gamepad), ELL_INFORMATION);
+				os::Printer::log("Gamepad connected", SDL_GetGamepadName(gamepad), gamepadLogLevel);
 				os::Printer::log("Gamepad type", SDL_GetGamepadStringForType(SDL_GetGamepadType(gamepad)), ELL_INFORMATION);
 				if (auto mapping = SDL_GetGamepadMapping(gamepad); mapping != nullptr) {
-					os::Printer::log("Gamepad mapping", mapping, ELL_INFORMATION);
+					os::Printer::log("Gamepad mapping", mapping, gamepadLogLevel);
 					SDL_free(mapping);
 				}
 			} else {
@@ -1927,6 +2034,13 @@ bool CIrrDeviceSDL::run()
 		} // end switch
 		resetReceiveTextInputEvents();
 	} // end while
+
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	// Focus moves between frames too (chat opened from a touch button, a
+	// formspec shown by the server), not only in answer to an SDL event: the
+	// page's text field has to follow it without waiting for the next input.
+	resetReceiveTextInputEvents();
+#endif
 
 	return !Close;
 }

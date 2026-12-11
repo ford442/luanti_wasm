@@ -598,7 +598,14 @@ void set_default_settings()
 	settings->setDefault("touch_long_tap_delay", "400");
 	settings->setDefault("fixed_virtual_joystick", "false");
 	settings->setDefault("virtual_joystick_triggers_aux1", "false");
+#if defined(__EMSCRIPTEN__)
+	// Web: explicit dig and place buttons (place on the right) beside a
+	// crosshair, so neither action depends on hover or on telling a short tap
+	// from a long one in a browser that also fires its own gestures.
+	settings->setDefault("touch_interaction_style", "buttons_crosshair");
+#else
 	settings->setDefault("touch_interaction_style", "tap");
+#endif
 	settings->setDefault("touch_punch_gesture", "short_tap");
 	settings->setDefault("clickable_chat_weblinks", "true");
 

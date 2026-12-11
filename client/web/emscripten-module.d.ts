@@ -354,6 +354,11 @@ interface LuantiModule {
 	_luanti_frame_clock_last_dtime_ms?: () => number;
 	/** launcher-glloss.js, tests: lose the WebGL context owned by the engine worker. */
 	_luanti_debug_lose_webgl_context?: () => void;
+	/** launcher-input.js: the UTF-8 buffer luanti_web_text_input reads, and its size. */
+	_luanti_web_text_buffer?: () => number;
+	_luanti_web_text_buffer_size?: () => number;
+	/** launcher-input.js: 0 inserts `length` buffer bytes, 1 presses Enter, 2 presses Escape. */
+	_luanti_web_text_input?: (action: number, length: number) => void;
 	/** network.js: deliver a datagram to the engine's UDP socket `handle`. */
 	_luanti_websocket_proxy_receive?: (handle: number, pointer: number, length: number, address: number, port: number) => void;
 	/** perf.js: address of the frame-statistics ring in shared memory. */
@@ -372,6 +377,8 @@ interface LuantiModule {
 	luantiLauncher?: LuantiLauncher;
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
+	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL). */
+	luantiTextInput?: (show: boolean, area: { x: number; y: number; width: number; height: number }) => void;
 	luantiPackages?: LuantiPackages;
 	/** Override for the asset manifest location (default: asset-manifest.json). */
 	luantiAssetManifestUrl?: string;

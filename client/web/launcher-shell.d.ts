@@ -57,7 +57,10 @@ interface LuantiLauncherUi {
 	error: HTMLElement;
 	serverListButton: HTMLButtonElement;
 	serverList: HTMLElement;
-	mobileWarning: HTMLElement;
+	/** The text field that stands in for a hardware keyboard (launcher-input.js). */
+	textField: HTMLFormElement;
+	textInput: HTMLInputElement;
+	textCancel: HTMLButtonElement;
 	loading: HTMLElement;
 	loadingPhase: HTMLElement;
 	loadingStatus: HTMLElement;
@@ -145,6 +148,8 @@ interface LuantiLauncherInput {
 	syncCanvasBackingStore(): void;
 	/** What the engine reads once, before `callMain` (`Module.luantiInput`). */
 	probe(): NonNullable<LuantiModule["luantiInput"]>;
+	/** Show or hide the soft-keyboard text field (the engine drives it on coarse pointers). */
+	setTextField(show: boolean): void;
 }
 
 /** `window.luantiShell`: created by launcher.js, extended by each launcher script after it. */

@@ -154,7 +154,7 @@ talks to one object and nothing else.
 | `launcher.js` | Shared state and element lookups (`window.luantiShell`), the loading panel, status line, runtime log, the Local / Join server tabs, the in-game toolbar, and `Module.luantiLauncher` | the engine (`reportEngineStatus`, `setPaused`, ...) |
 | `launcher-connect.js` | Multiplayer proxy picker, hosted regions and their `expires`, its privacy notice, the server fields' availability, the pre-join proxy check, the public server list | `Module.luantiNetwork` |
 | `launcher-library.js` | World list and menu, New / Rename / Delete / Import dialogs, export, `?world=` offers, world thumbnails | `Module.luantiWorlds` |
-| `launcher-input.js` | Pointer-lock resume panel, audio unlock, canvas size before the engine owns it, the touch/pointer probe | `Module.luantiInput`, `audio_unlock.js` |
+| `launcher-input.js` | Pointer-lock resume panel, audio unlock, canvas size before the engine owns it, the touch/pointer probe, the soft-keyboard text field, dropping tap compatibility mouse events | `Module.luantiInput`, `Module.luantiTextInput`, `audio_unlock.js` |
 | `launcher-glloss.js` | WebGL context-loss overlay; adds `getGLState` and `notifyContext*` to `Module.luantiLauncher` | `Module.luantiPersistence` |
 | `launcher-update.js` | Service-worker registration and the "new version" toast | `service-worker.js` |
 | `launcher-start.js` | The launch form: validation, the game's asset package, `callMain` | all of the above |
@@ -252,8 +252,20 @@ Each completed change is announced with the existing `luanti:persistence`
 window event: `event.detail` is the usual persistence state plus
 `library: {operation, world, from?}`, where `operation` is `create`,
 `rename`, `duplicate`, `delete`, `import`, `export` or `thumbnail`.
-- Touch-only devices receive a warning. Browser touch controls remain roadmap
-  work; use a keyboard and mouse for this MVP.
+- Touch, soft keyboard and gamepad. On a coarse pointer the engine's own touch
+  HUD is the control surface (`touch_controls` and `touch_gui` pinned on,
+  `touch_interaction_style = buttons_crosshair`: dig and place buttons, look by
+  dragging the empty canvas). The page never takes pointer lock there, and it
+  drops the compatibility mouse events a tap produces. When chat or a formspec
+  field takes focus, the engine calls `Module.luantiTextInput(show, rect)` and
+  the launcher shows `#luanti-text-field` above the canvas, which opens the
+  browser's soft keyboard. Send presses Enter in the engine, Cancel presses
+  Escape (`_luanti_web_text_input`). A fine pointer never sees that field. A
+  browser gamepad goes through Emscripten's SDL "Standard Gamepad" mapping:
+  left stick moves, right stick looks, the right and left triggers dig and
+  place. `util/wasm/test_touch_input.py` covers all three on Chrome device
+  emulation. A real phone is still needed for hit-target sizes, and to check
+  that the soft keyboard leaves the text field visible.
 
 See [wasm.md](wasm.md) for building, serving, cache versioning, and deployment
 headers.

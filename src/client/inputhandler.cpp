@@ -151,6 +151,14 @@ bool MyEventReceiver::setKeyDown(KeyPress keyCode, float value)
 	if (keysListenedFor.find(keyCode) == keysListenedFor.end()) // ignore irrelevant key input
 		return false;
 	auto action = keysListenedFor[keyCode];
+#ifdef __EMSCRIPTEN__
+	// The browser Gamepad API goes through SDL's mapping; util/wasm/
+	// test_touch_input.py asserts these lines to prove a binding arrived.
+	if (keyCode.getSourceType() == KeyPress::InputSourceType::GAMEPAD &&
+			(value > 0) != (physicalKeyDown.find(keyCode) != physicalKeyDown.end()))
+		actionstream << "Gamepad " << keyCode.sym() << " -> game key "
+				<< static_cast<int>(action) << (value > 0 ? " down" : " up") << std::endl;
+#endif
 	if (value > 0) {
 		if (physicalKeyDown.find(keyCode) == physicalKeyDown.end())
 			physicalKeyDown[keyCode].last_binary_update = porting::getTimeMs() / 1000.0;
