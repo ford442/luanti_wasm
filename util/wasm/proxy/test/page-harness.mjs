@@ -47,6 +47,7 @@ export function loadPage({proxyUrl = "", pageOrigin = "http://page.test", protoc
 	const statuses = [];
 	const received = [];
 	const created = new Set();
+	const rooms = [];
 	class PageWebSocket extends NodeWebSocket {
 		constructor(url) {
 			super(url, {origin: pageOrigin});
@@ -79,14 +80,16 @@ export function loadPage({proxyUrl = "", pageOrigin = "http://page.test", protoc
 		Date: {now: () => clock.now},
 		setInterval: () => 1,
 		setTimeout, clearTimeout,
-		window: {dispatchEvent: () => {}},
+		crypto: globalThis.crypto,
+		window: {dispatchEvent: event => event.type === "luanti:room" && rooms.push(event.detail),
+			setTimeout},
 		_malloc: () => 1024,
 		_free: () => {},
 	};
 	vm.runInNewContext(source, context, {filename: "network.js"});
 	const api = context.Module["luantiNetwork"];
 	return {
-		api, heap, clock, statuses, received,
+		api, heap, clock, statuses, received, rooms,
 		/** Queue one datagram from the engine, as socket.cpp does. */
 		send(bytes, {handle = 1, address = "127.0.0.1", port = 30000} = {}) {
 			if (!created.has(handle)) {

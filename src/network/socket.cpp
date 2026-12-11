@@ -177,6 +177,9 @@ void UDPSocket::Bind(Address addr)
 		throw SocketException("WebSocket proxy transport supports IPv4 only");
 
 	u16 port;
+	// A socket bound to a chosen port is a server's (the in-process one of
+	// a hosted world); clients bind port 0. Only a server can host a room.
+	const bool listening = addr.getPort() != 0;
 	{
 		std::lock_guard<std::mutex> lock(sockets_mutex);
 		if (m_emscripten->bind_address.getPort() != 0)
@@ -193,7 +196,16 @@ void UDPSocket::Bind(Address addr)
 		m_bound_port = port;
 	}
 	// In-process singleplayer only needs the C++ port map. The WSS proxy
-	// link is created lazily in JS on the first remote _send.
+	// link is created lazily in JS on the first remote _send, except for a
+	// listening socket while the page hosts a room: its guests speak first,
+	// so network.js opens the room link as soon as it learns the handle.
+	if (listening) {
+		MAIN_THREAD_EM_ASM({
+			var network = Module["luantiNetwork"];
+			if (network && network["_bindSocket"])
+				network["_bindSocket"]($0, $1);
+		}, m_handle, port);
+	}
 }
 
 Address UDPSocket::GetLocalAddress()

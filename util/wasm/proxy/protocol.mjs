@@ -66,6 +66,19 @@ export function parseResolve(text) {
 	return {virtualAddress: tokens[1], hostname: tokens[2]};
 }
 
+// Room control lines (README.md, "Rooms"). A room id is 128 random bits and
+// the host token at least as many, both lowercase hex. The guest link carries
+// only the id; the token never leaves the hosting tab.
+export function parseRoomCommand(text) {
+	const tokens = String(text).trim().split(/\s+/);
+	if (tokens.length === 3 && tokens[0] === "HOST" &&
+			/^[0-9a-f]{32}$/.test(tokens[1]) && /^[0-9a-f]{32,64}$/.test(tokens[2]))
+		return {role: "host", room: tokens[1], token: tokens[2]};
+	if (tokens.length === 2 && tokens[0] === "JOIN" && /^[0-9a-f]{32}$/.test(tokens[1]))
+		return {role: "guest", room: tokens[1]};
+	throw new Error("invalid room command");
+}
+
 export function isHostname(value) {
 	return value.length > 0 && value.length <= 253 &&
 		/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(value);

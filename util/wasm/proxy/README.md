@@ -40,6 +40,8 @@ Configuration is through environment variables:
 | `LUANTI_PROXY_MAX_TARGETS_PER_SESSION` | `64` | Remembered reply sources per session (oldest forgotten first) |
 | `LUANTI_PROXY_MAX_MAPPINGS_PER_SESSION` | `256` | `RESOLVE` mappings per session |
 | `LUANTI_PROXY_TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy that overwrites `X-Forwarded-For` (Caddy does): the last entry becomes the client address for the caps and the rate limit. Without it every client behind Caddy would share Caddy's address |
+| `LUANTI_PROXY_ROOMS` | `1` on loopback, else `0` | Offer rooms ("Play with a friend", see "Rooms"). Turn it on for a public proxy only behind TLS (`wss://`) |
+| `LUANTI_PROXY_MAX_ROOM_GUESTS` | `8` | Guests per room (`room_full` beyond it). Every guest is also one connection for the connection caps |
 | `LUANTI_PROXY_METRICS_TOKEN` | unset | Bearer token for `/metrics`. Unset: only a direct loopback request (not via a reverse proxy) is served |
 
 Private, loopback, link-local, multicast, and reserved targets remain denied by
@@ -219,6 +221,11 @@ the logs. `client/web/network.js` turns each into a sentence for the launcher
 | `idle` | 1001 | No datagram in either direction for `LUANTI_PROXY_IDLE_TIMEOUT_SECONDS` |
 | `shutdown` | 1001 | The proxy is stopping |
 | `udp_error` | 1011 | The proxy's UDP socket failed |
+| `room_not_found` | 1008 | `JOIN` named no open room (a wrong id and an ended room look the same) |
+| `room_full` | 1013 | The room has `LUANTI_PROXY_MAX_ROOM_GUESTS` guests |
+| `room_taken` | 1008 | `HOST` named a room another connection already hosts |
+| `room_closed` | 1001 | Sent to every guest when the host's connection ends |
+| `rooms_disabled` | 1008 | `HOST` or `JOIN` on a proxy with `LUANTI_PROXY_ROOMS=0` |
 
 A close with no reason (1006) therefore means the proxy was unreachable, not
 that it refused the page. Reasons are limited to 123 bytes. After any close
@@ -247,6 +254,33 @@ datagram with this network-byte-order header:
 Emscripten uses synthetic IPv4 addresses for DNS names. The browser announces
 those mappings with `RESOLVE <virtual-ip> <hostname>` text messages before the
 associated datagrams. `PING <id> <timestamp>` / `PONG` measures proxy-link RTT.
+
+### Rooms
+
+A room lets two browsers share one world, one of them hosting it: the hosting
+tab's in-process server is the server the guests join. After `PROXY OK 1`:
+
+* The host sends `HOST <room> <token>`: the room id is 32 lowercase hex digits
+  (128 random bits), the token 32 to 64. The proxy answers `ROOM OK host`, then
+  `GUESTS <n>` whenever the number of guests changes.
+* A guest sends `JOIN <room>` and gets `ROOM OK guest`, or a close with
+  `room_not_found` / `room_full`. The guest link (`?room=<id>`) carries only
+  the id; the token never leaves the hosting tab.
+* Each guest gets a virtual address in `100.64.0.0/10`, unique within the room.
+  A guest's datagram reaches the host as a frame from that address, whatever
+  destination the guest wrote; the host addresses its reply to it, and the
+  guest receives it as coming from the destination it last sent to.
+* A room connection never uses UDP or `RESOLVE`. The proxy does not parse
+  Luanti's protocol; a datagram for a guest that left is dropped. Guest
+  datagrams count against the guest's address rate limit. A guest whose
+  socket has more than 4 MiB unsent stops receiving until it catches up.
+* The host closing ends the room: every guest is closed with `room_closed`.
+  Room members' `PING`s keep them from the idle timeout, so a room may wait
+  for its first guest. Logs never contain the room id.
+
+The page side (`client/web/network.js`, `hostRoom` / `joinRoom`) keeps the
+loopback traffic of the hosting tab out of the room: `src/network/socket.cpp`
+delivers it in-process and tells the page which socket is the server's.
 
 For compatibility with paradust's direct-client mode, the server also accepts
 `PROXY IPV4 UDP <ip> <port>`, replies `PROXY OK`, and then forwards raw binary

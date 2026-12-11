@@ -67,6 +67,20 @@ interface LuantiNetworkTimings {
 	rtt: { samples: number; minMs: number | null; maxMs: number | null; meanMs: number | null };
 }
 
+/** The room this page hosts or joined (`Module.luantiNetwork.getRoom`). */
+interface LuantiNetworkRoom {
+	role: "host" | "guest" | string;
+	/** 32 hex digits; the guest link is `?room=<id>`. The host token is never exposed. */
+	id: string;
+	/** waiting (server not bound yet / not joined), connecting, open, error, closed. */
+	state: string;
+	/** Guests connected, as the proxy last reported (host only). */
+	guests: number;
+	error: string | null;
+	/** The proxy's close tag (room_not_found, room_closed, room_full, ...). */
+	reason: string | null;
+}
+
 /** What `Module.luantiNetwork.probe` learned from dialling a proxy once. */
 interface LuantiNetworkProbeResult {
 	/** The proxy accepted this page's origin and protocol version 1. */
@@ -97,6 +111,14 @@ interface LuantiNetwork {
 	 * proxy, on the first datagram.
 	 */
 	probe(value: string, timeoutMs?: number): Promise<LuantiNetworkProbeResult>;
+	/** Open a room for the world about to be hosted; returns the room id. */
+	hostRoom(): string;
+	/** Send this page's next join into the room `id` instead of to a server. */
+	joinRoom(id: string): void;
+	leaveRoom(): void;
+	getRoom(): LuantiNetworkRoom | null;
+	/** socket.cpp: a socket bound to a chosen port (the in-process server's). */
+	_bindSocket(handle: number, port: number): unknown;
 	_createSocket(handle: number, port: number): unknown;
 	_destroySocket(handle: number): unknown;
 	/** `address` is the dotted-quad IPv4 string (socket.cpp passes UTF8ToString). */

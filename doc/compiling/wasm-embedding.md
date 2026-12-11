@@ -48,7 +48,8 @@ The launcher accepts these query parameters:
 | `view` | View-distance preset: `60`, `100`, or `160`. |
 | `language` | Engine locale code when the deployment includes locale packs. |
 | `proxy` | Custom `ws://` or `wss://` UDP proxy URL. HTTPS pages require WSS. |
-| `autostart=1` | Start after assets and storage are ready if all fields validate. Ignored with `world`. |
+| `autostart=1` | Start after assets and storage are ready if all fields validate. Ignored with `world` and `room`. |
+| `room` | Join a friend's hosted world: 32 hex digits from their "Play with a friend" link. Opens Join server with the address fixed; the player picks a name and confirms. `roomworld` and `game` name what they are joining; `proxy` names the host's proxy. |
 | `worldname` | Preselect a saved world by name (it must belong to `game`). |
 | `world` | HTTPS (or same-origin) URL of a `.luantiworld` to offer. The launcher downloads it, shows its game, size and mods, and imports a copy only if the player confirms. The host must allow CORS. |
 
@@ -56,6 +57,13 @@ An ordinary shared server link should omit `name`, `proxy`, and `autostart` so
 the recipient chooses their identity and uses the deployment's nearest proxy.
 The in-game Copy invite link button follows that rule. URLs never include a
 password.
+
+"Play with a friend" (world menu) starts the world with the engine's server
+(host and join, so the player needs a name), opens a room on the configured
+proxy, and shows a link with `room`, `roomworld`, `game` and `proxy`, plus the
+guest count. The host tab is the server: closing it ends the room, and its
+world file stays the only save. A proxy restart shows an error and the room is
+reopened under the same id; guests rejoin from the link.
 
 ## Hosted proxy regions
 

@@ -45,6 +45,124 @@
 	else if (["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1)
 		ui.quality.value = shell.safeStorageGet("luanti.viewDistance");
 
+	// "Play with a friend" (util/wasm/proxy/README.md, "Rooms"). The host runs
+	// its library world with the engine's own server and opens a room on the
+	// proxy; a guest's engine joins ROOM_ADDRESS, which the proxy never dials:
+	// it only stamps the host's replies with it.
+	var ROOM_ADDRESS = "10.77.0.1";
+	var roomQuery = String(query.get("room") || "").trim().toLowerCase();
+	var guestRoom = /^[0-9a-f]{32}$/.test(roomQuery) ? roomQuery : "";
+	var hostRequested = false;
+	if (roomQuery && !guestRoom)
+		shell.showError("That room link is not valid. Ask your friend for a new one.");
+	if (guestRoom) {
+		ui.address.value = ROOM_ADDRESS;
+		ui.port.value = "30000";
+		ui.address.readOnly = true;
+		ui.port.readOnly = true;
+		var invite = document.createElement("p");
+		invite.className = "luanti-room-invite";
+		var worldName = String(query.get("roomworld") || "").slice(0, 64);
+		invite.textContent = "A friend invited you to " +
+			(worldName ? "\u201c" + worldName + "\u201d" : "their world") +
+			" (game: " + String(query.get("game") || "unknown").slice(0, 64) + "). " +
+			"Choose a player name, then press Join server.";
+		ui.form.insertBefore(invite, ui.form.firstChild);
+	}
+
+	/** @type {HTMLElement|null} */
+	var roomPanel = null;
+	/** @type {HTMLInputElement|null} */
+	var roomLink = null;
+	/** @type {HTMLElement|null} */
+	var roomText = null;
+
+	function ensureRoomPanel() {
+		if (roomPanel)
+			return;
+		roomPanel = document.createElement("div");
+		roomPanel.className = "luanti-room";
+		roomPanel.setAttribute("role", "status");
+		roomText = document.createElement("span");
+		roomLink = document.createElement("input");
+		roomLink.type = "text";
+		roomLink.readOnly = true;
+		roomLink.setAttribute("aria-label", "Link for your friend");
+		var copy = document.createElement("button");
+		copy.type = "button";
+		copy.textContent = "Copy link";
+		copy.addEventListener("click", function() {
+			if (!roomLink)
+				return;
+			roomLink.select();
+			if (navigator.clipboard)
+				navigator.clipboard.writeText(roomLink.value).catch(function() {});
+		});
+		roomPanel.append(roomText, roomLink, copy);
+		roomPanel.hidden = true;
+		document.body.appendChild(roomPanel);
+	}
+
+	/**
+	 * The link a guest opens: the room id, never the host token, plus what
+	 * the guest needs to see before confirming (world, game) and the proxy.
+	 * @param {string} id
+	 * @param {LuantiSession} session
+	 */
+	function guestLink(id, session) {
+		var link = new URL(location.pathname, location.href);
+		link.searchParams.set("room", id);
+		link.searchParams.set("roomworld", session.world || session.game);
+		link.searchParams.set("game", session.game);
+		var proxy = Module["luantiNetwork"]["getState"]()["url"];
+		if (proxy)
+			link.searchParams.set("proxy", proxy);
+		return link.href;
+	}
+
+	window.addEventListener("luanti:room", function(event) {
+		/** @type {LuantiNetworkRoom|null} */
+		var room = /** @type {CustomEvent} */ (event).detail;
+		if (!room) {
+			if (roomPanel)
+				roomPanel.hidden = true;
+			return;
+		}
+		ensureRoomPanel();
+		var panel = /** @type {HTMLElement} */ (roomPanel);
+		var text = /** @type {HTMLElement} */ (roomText);
+		var link = /** @type {HTMLInputElement} */ (roomLink);
+		link.hidden = room.role !== "host";
+		/** @type {HTMLElement} */ (link.nextElementSibling).hidden = room.role !== "host";
+		panel.classList.toggle("is-error", room.state === "error" || room.state === "closed");
+		if (room.role === "host") {
+			panel.hidden = false;
+			if (room.state === "open")
+				text.textContent = "Room open \u00b7 " + room.guests + (room.guests === 1 ? " guest" : " guests");
+			else if (room.state === "error")
+				text.textContent = (room.error || "Lost the room.") + " Reopening\u2026";
+			else if (room.state === "closed")
+				text.textContent = room.error || "The room is closed.";
+			else
+				text.textContent = "Opening room\u2026";
+		} else {
+			// A guest needs the panel only when something went wrong: the
+			// engine shows its own connect progress.
+			panel.hidden = room.state !== "error" && room.state !== "closed";
+			text.textContent = room.error || "";
+		}
+	});
+
+	/** @param {string} world */
+	shell.playWithFriend = function(world) {
+		if (state.started || state.launchInFlight || !world)
+			return;
+		hostRequested = true;
+		if (state.activeMode === "remote")
+			ui.localTab.click();
+		ui.form.requestSubmit();
+	};
+
 	function reducedRange() {
 		var memory = Module["luantiStartup"] && Module["luantiStartup"]["memory"];
 		if (!memory || !memory["reduced"] || !memory["maximum"])
@@ -69,6 +187,8 @@
 			throw new Error("Player names may contain up to 19 letters, numbers, dashes, or underscores.");
 		if (remote && !name)
 			throw new Error("Choose a player name before joining a server.");
+		if (!remote && hostRequested && !name)
+			throw new Error("Choose a player name before playing with a friend.");
 
 		var port = Number(ui.port.value);
 		var address = ui.address.value.trim();
@@ -85,7 +205,9 @@
 			game: ui.game.value || "luanti_web",
 			world: remote ? null : library.selectedWorld(),
 			view: ui.quality.value,
-			language: ui.language.value
+			language: ui.language.value,
+			host: !remote && hostRequested,
+			room: remote && guestRoom ? guestRoom : undefined
 		};
 	}
 
@@ -101,11 +223,18 @@
 		else
 			args.push("--gameid", session.game,
 				"--world", "/home/web_user/.luanti/worlds/" + session.world);
+		// A name turns the singleplayer start into host-and-join: the engine's
+		// server accepts other players (singleplayer refuses a second client).
+		if (session.mode === "local" && session.host)
+			args.push("--name", session.name);
 		return args;
 	}
 
 	/** @param {any} error */
 	function abortLaunch(error) {
+		hostRequested = false;
+		if (Module["luantiNetwork"] && Module["luantiNetwork"]["getRoom"]())
+			Module["luantiNetwork"]["leaveRoom"]();
 		state.started = false;
 		state.launchInFlight = false;
 		ui.play.disabled = !(state.runtimeReady && state.coreReady);
@@ -201,16 +330,16 @@
 				throw new Error("The engine is still preparing. Try again in a moment.");
 			// With no proxy the server fields are disabled and empty, so the missing
 			// proxy is the reason to give, not the missing address.
-			var blocked = state.activeMode === "remote" ? connect.blocker() : "";
+			var blocked = state.activeMode === "remote" || hostRequested ? connect.blocker() : "";
 			if (blocked)
 				throw new Error(blocked);
 			session = validatedSession();
-			connect.validateProxy(session.mode === "remote");
+			connect.validateProxy(session.mode === "remote" || !!session.host);
 		} catch (error) {
 			abortLaunch(error);
 			return;
 		}
-		if (session.mode !== "remote") {
+		if (session.mode !== "remote" && !session.host) {
 			begin(session);
 			return;
 		}
@@ -222,9 +351,19 @@
 		ui.play.disabled = true;
 		ui.playLabel.textContent = "Checking proxy…";
 		connect.preflight().then(function() {
+			var network = Module["luantiNetwork"];
+			if (session.host) {
+				// Opened now, before the engine exists: the room link is made
+				// when the engine's server binds its port (socket.cpp).
+				var id = network["hostRoom"]();
+				ensureRoomPanel();
+				/** @type {HTMLInputElement} */ (roomLink).value = guestLink(id, session);
+			} else if (session.room) {
+				network["joinRoom"](session.room);
+			}
 			begin(session);
 		}, function(/** @type {any} */ error) {
-			ui.playLabel.textContent = "Join server";
+			ui.playLabel.textContent = session.mode === "remote" ? "Join server" : "Start world";
 			abortLaunch(error);
 		});
 	});

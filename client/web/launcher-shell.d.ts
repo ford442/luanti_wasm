@@ -24,6 +24,10 @@ interface LuantiSession {
 	/** View-distance preset: "60", "100" or "160". */
 	view: string;
 	language: string;
+	/** A local world hosted for guests ("Play with a friend"): the engine runs a server. */
+	host?: boolean;
+	/** A remote join into a friend's room (`?room=`): the room id. */
+	room?: string;
 }
 
 /**
@@ -176,6 +180,8 @@ interface LuantiLauncherShell {
 
 	library?: LuantiLauncherLibrary;
 	connect?: LuantiLauncherConnect;
+	/** Host the named library world for guests (launcher-start.js). */
+	playWithFriend?: (world: string) => void;
 	input?: LuantiLauncherInput;
 }
 

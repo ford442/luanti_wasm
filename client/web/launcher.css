@@ -222,3 +222,39 @@ input:disabled, .text-button:disabled { opacity: .5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
+
+/* "Play with a friend": the host's room link and guest count, or a guest's room error. */
+.luanti-room {
+	position: fixed;
+	top: 8px;
+	right: 8px;
+	z-index: 30;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+	max-width: min(560px, calc(100vw - 16px));
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: rgba(16, 20, 24, 0.86);
+	color: #e8eef2;
+	font: 13px/1.4 system-ui, sans-serif;
+}
+
+.luanti-room[hidden] {
+	display: none;
+}
+
+.luanti-room.is-error {
+	background: rgba(96, 24, 24, 0.9);
+}
+
+.luanti-room input {
+	flex: 1 1 220px;
+	min-width: 0;
+	font: inherit;
+}
+
+.luanti-room-invite {
+	margin: 0 0 8px;
+}
