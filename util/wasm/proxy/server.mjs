@@ -15,7 +15,9 @@ import {
 	ServerRegistry, TargetPolicy, isPublicIPv4, originAllowed, parseAllowedOrigins,
 	parseAllowedTargets, parsePortRanges,
 } from "./policy.mjs";
-import {closeReason, decodeFrame, encodeFrame, parseHandshake, parseResolve} from "./protocol.mjs";
+import {
+	closeReason, decodeFrame, encodeFrame, parseHandshake, parseResolve, parseRoomCommand,
+} from "./protocol.mjs";
 
 export {isPublicIPv4, parseAllowedTargets};
 
@@ -23,6 +25,53 @@ class ProxyError extends Error {
 	constructor(message, tag) {
 		super(message);
 		this.tag = tag;
+	}
+}
+
+// Guests of a room get 100.64.0.0/10 (shared address space) addresses, so
+// the hosting server can tell them apart, ban and kick them, and none of them
+// can be mistaken for its own loopback client.
+const GUEST_PORT = 30000;
+// A guest that does not read stops getting datagrams rather than growing the
+// proxy's memory: UDP may drop, and Luanti resends what is reliable.
+const ROOM_SEND_BUFFER = 4 * 1048576;
+
+function guestAddress(index) {
+	return "100.64." + ((index >> 8) & 255) + "." + (index & 255);
+}
+
+// One hosting tab and its guests. The proxy splices datagrams between them
+// without parsing Luanti's protocol.
+export class Room {
+	constructor(id, token, host, maxGuests) {
+		this.id = id;
+		this.token = token;
+		this.host = host;
+		this.maxGuests = maxGuests;
+		this.guests = new Map();
+		this.nextGuest = 0;
+	}
+
+	addGuest(session) {
+		if (this.guests.size >= this.maxGuests)
+			return null;
+		let key;
+		do {
+			this.nextGuest = this.nextGuest % 65534 + 1;
+			key = guestAddress(this.nextGuest) + ":" + GUEST_PORT;
+		} while (this.guests.has(key));
+		this.guests.set(key, session);
+		this.announce();
+		return {address: guestAddress(this.nextGuest), port: GUEST_PORT, key};
+	}
+
+	removeGuest(key) {
+		if (this.guests.delete(key))
+			this.announce();
+	}
+
+	announce() {
+		this.host.sendText("GUESTS " + this.guests.size);
 	}
 }
 
@@ -35,6 +84,11 @@ export function defaultConfig(env = process.env) {
 	};
 	return {
 		host: env.LUANTI_PROXY_HOST || "127.0.0.1",
+		// Rooms default to on only for a loopback proxy: a public one serves
+		// them behind TLS (wss://), which its operator turns on knowingly.
+		rooms: env.LUANTI_PROXY_ROOMS === undefined || env.LUANTI_PROXY_ROOMS === "" ?
+			isLoopbackHost(env.LUANTI_PROXY_HOST || "127.0.0.1") : env.LUANTI_PROXY_ROOMS === "1",
+		maxRoomGuests: number("LUANTI_PROXY_MAX_ROOM_GUESTS", 8, 1, 64),
 		port: number("LUANTI_PROXY_PORT", 8080, 0, 65535),
 		allowPublic: env.LUANTI_PROXY_ALLOW_PUBLIC === "1",
 		allowedTargets: parseAllowedTargets(env.LUANTI_PROXY_ALLOWED_TARGETS || "127.0.0.1:30000"),
@@ -92,6 +146,13 @@ export class UDPProxySession {
 		this.metrics = context.metrics;
 		this.log = context.log;
 		this.onClosed = context.onClosed || (() => {});
+		this.rooms = context.rooms || new Map();
+		// Set by HOST or JOIN: the room, this end's role, and for a guest its
+		// virtual address and the address its engine sends to (replies wear it).
+		this.room = null;
+		this.role = null;
+		this.guest = null;
+		this.replyAs = null;
 		this.mode = null;
 		this.legacyTarget = null;
 		this.mappings = new Map();
@@ -133,6 +194,8 @@ export class UDPProxySession {
 			if (!isBinary) {
 				const text = data.toString();
 				if (text.startsWith("RESOLVE ")) {
+					if (this.room)
+						throw new ProxyError("RESOLVE is unavailable in a room", "protocol");
 					if (this.mode !== "encapsulated")
 						throw new ProxyError("RESOLVE is unavailable in legacy mode", "protocol");
 					const request = parseResolve(text);
@@ -144,8 +207,16 @@ export class UDPProxySession {
 					this.mappings.set(request.virtualAddress, answer.address);
 					return;
 				}
+				if (text.startsWith("HOST ") || text.startsWith("JOIN ")) {
+					this.enterRoom(parseRoomCommand(text));
+					return;
+				}
 				const ping = /^PING (\d+) (\d+(?:\.\d+)?)$/.exec(text);
 				if (ping) {
+					// A room member's keepalive: a host with no guests yet is
+					// not idle, it is waiting for them.
+					if (this.room)
+						this.lastActivity = Date.now();
 					this.sendText("PONG " + ping[1] + " " + ping[2]);
 					return;
 				}
@@ -157,11 +228,105 @@ export class UDPProxySession {
 				return;
 			}
 			const frame = decodeFrame(data);
+			if (this.room) {
+				this.relay(frame);
+				return;
+			}
 			const mapped = this.mappings.get(frame.address) || frame.address;
 			const target = this.authorize(mapped, frame.port);
 			await this.forward(target.address, target.port, frame.payload);
 		} catch (error) {
 			this.close(1008, error.message, error.tag || "protocol");
+		}
+	}
+
+	enterRoom(command) {
+		if (this.mode !== "encapsulated")
+			throw new ProxyError("rooms need protocol version 1", "protocol");
+		if (this.room || this.permittedResponses.size || this.mappings.size)
+			throw new ProxyError("this connection is already in use", "protocol");
+		if (!this.options.rooms)
+			throw new ProxyError("this proxy does not offer rooms", "rooms_disabled");
+		let room = this.rooms.get(command.room);
+		if (command.role === "host") {
+			if (room)
+				throw new ProxyError("that room is already hosted", "room_taken");
+			room = new Room(command.room, command.token, this, this.options.maxRoomGuests);
+			this.rooms.set(room.id, room);
+			this.room = room;
+			this.role = "host";
+		} else {
+			// The same answer for a wrong id and an ended room: neither tells a
+			// guesser anything.
+			if (!room || room.host.closed)
+				throw new ProxyError("no such room", "room_not_found");
+			const guest = room.addGuest(this);
+			if (!guest)
+				throw new ProxyError("the room is full", "room_full");
+			this.room = room;
+			this.role = "guest";
+			this.guest = guest;
+		}
+		// A room member never sends UDP: its datagrams stay inside the proxy.
+		this.closeUdp();
+		this.lastActivity = Date.now();
+		this.sendText("ROOM OK " + this.role);
+		if (this.role === "host")
+			room.announce();
+		this.log("info", "room_" + (this.role === "host" ? "opened" : "joined"), {
+			ip: this.ip, guests: room.guests.size});
+	}
+
+	relay(frame) {
+		this.lastActivity = Date.now();
+		if (this.role === "guest") {
+			this.consumeRate(frame.payload.length);
+			this.replyAs = {address: frame.address, port: frame.port};
+			this.room.host.deliver(encodeFrame(this.guest.address, this.guest.port, frame.payload));
+			return;
+		}
+		// The hosting server answers a guest by its virtual address. A guest
+		// that already left is a stale datagram, dropped as UDP would.
+		const guest = this.room.guests.get(frame.address + ":" + frame.port);
+		if (!guest || !guest.replyAs)
+			return;
+		guest.lastActivity = this.lastActivity;
+		guest.deliver(encodeFrame(guest.replyAs.address, guest.replyAs.port, frame.payload));
+	}
+
+	deliver(frame) {
+		const websocket = this.websocket;
+		if (!websocket || websocket.readyState !== WebSocket.OPEN ||
+				websocket.bufferedAmount > ROOM_SEND_BUFFER)
+			return;
+		this.metrics.inc("luanti_proxy_room_datagrams_total");
+		this.metrics.inc("luanti_proxy_room_bytes_total", null, frame.length - 12);
+		websocket.send(frame, {binary: true});
+	}
+
+	leaveRoom() {
+		const room = this.room;
+		if (!room)
+			return;
+		this.room = null;
+		if (this.role === "guest") {
+			room.removeGuest(this.guest.key);
+			return;
+		}
+		if (this.rooms.get(room.id) === room)
+			this.rooms.delete(room.id);
+		for (const guest of [...room.guests.values()])
+			guest.close(1001, "the host left", "room_closed");
+		room.guests.clear();
+	}
+
+	closeUdp() {
+		if (this.udp) {
+			try {
+				this.udp.close();
+			} catch (_) {
+			}
+			this.udp = null;
 		}
 	}
 
@@ -224,13 +389,8 @@ export class UDPProxySession {
 			return;
 		this.closed = true;
 		this.endReason = tag;
-		if (this.udp) {
-			try {
-				this.udp.close();
-			} catch (_) {
-			}
-			this.udp = null;
-		}
+		this.closeUdp();
+		this.leaveRoom();
 		if (this.websocket && this.websocket.readyState < WebSocket.CLOSING)
 			this.websocket.close(code, closeReason(tag, String(reason)));
 		this.websocket = null;
@@ -255,8 +415,10 @@ export function createProxyServer(userOptions = {}) {
 		allowedTargets: options.allowedTargets, allowPublic: options.allowPublic,
 		allowedPorts: options.allowedPorts, registry});
 	const sessions = new Set();
+	const rooms = new Map();
 
 	metrics.gauge("luanti_proxy_connections_active", () => tracker.total);
+	metrics.gauge("luanti_proxy_rooms_active", () => rooms.size);
 	if (registry)
 		metrics.gauge("luanti_proxy_registry_targets", () => registry.size);
 
@@ -310,12 +472,12 @@ export function createProxyServer(userOptions = {}) {
 		}
 		metrics.inc("luanti_proxy_connections_total");
 		const session = new UDPProxySession(websocket, options, {
-			ip, limiter, policy, metrics, log,
+			ip, limiter, policy, metrics, log, rooms,
 			onClosed: (closed, tag) => {
 				tracker.release(ip);
 				sessions.delete(closed);
 				metrics.inc("luanti_proxy_sessions_closed_total", {reason: tag});
-				log("info", "session_closed", {ip, reason: tag, mode: closed.mode,
+				log("info", "session_closed", {ip, reason: tag, mode: closed.mode, role: closed.role || undefined,
 					seconds: Math.round((Date.now() - closed.createdAt) / 1000)});
 			},
 		});
@@ -352,7 +514,7 @@ export function createProxyServer(userOptions = {}) {
 		httpServer.closeAllConnections();
 		return server;
 	};
-	server.proxy = {options, sessions, metrics, tracker, limiter, policy, registry};
+	server.proxy = {options, sessions, rooms, metrics, tracker, limiter, policy, registry};
 	httpServer.listen(options.port, options.host);
 	return server;
 }
@@ -383,6 +545,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 				options.allowedOrigins.any ? "any" : "restricted",
 			maxConnections: options.maxConnections,
 			maxConnectionsPerIp: options.maxConnectionsPerIp,
+			rooms: options.rooms ? {maxGuests: options.maxRoomGuests} : false,
 		});
 	});
 	for (const signal of ["SIGINT", "SIGTERM"]) {

@@ -41,7 +41,7 @@
 		// Embedder pause request (luantiLauncher.setPaused). Kept here so a
 		// request made before the runtime exists is applied the moment it does.
 		enginePaused: false,
-		activeMode: query.get("address") ? "remote" : "local",
+		activeMode: query.get("address") || query.get("room") ? "remote" : "local",
 		activePhase: "assets",
 		currentSession: null,
 		loadingShellDismissed: false,
@@ -428,8 +428,9 @@
 		ui.play.disabled = false;
 		ui.playLabel.textContent = state.activeMode === "remote" ? "Join server" : "Start world";
 		reportStatus("Ready to launch", 100, "engine");
-		// A shared world link always waits for the player to confirm it.
-		if (query.get("autostart") === "1" && !query.get("world"))
+		// A shared world link, and a friend's room, always wait for the player
+		// to confirm them.
+		if (query.get("autostart") === "1" && !query.get("world") && !query.get("room"))
 			ui.form.requestSubmit();
 	}
 

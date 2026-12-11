@@ -13,6 +13,9 @@ const HELP = {
 	luanti_proxy_rate_limited_total: ["counter", "Datagrams refused by the per-address rate limit."],
 	luanti_proxy_targets_denied_total: ["counter", "Datagrams or handshakes refused by the target policy."],
 	luanti_proxy_connections_active: ["gauge", "Currently open WebSocket connections."],
+	luanti_proxy_room_datagrams_total: ["counter", "Datagrams spliced between room hosts and guests."],
+	luanti_proxy_room_bytes_total: ["counter", "Bytes spliced between room hosts and guests."],
+	luanti_proxy_rooms_active: ["gauge", "Rooms with a connected host."],
 	luanti_proxy_registry_targets: ["gauge", "Endpoints currently allowed by the server-list registry."],
 };
 

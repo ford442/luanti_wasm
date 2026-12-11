@@ -24,6 +24,21 @@
 	 * @property {number} [backoff] Current retry delay in ms.
 	 * @property {number} [readyAt] Date.now() when this connection completed the handshake.
 	 * @property {number} [retryAt] Date.now() before which no reconnect is tried.
+	 * @property {boolean} [inRoom] This link carries a room (HOST or JOIN was sent).
+	 * @property {boolean} [awaitingRoom] HOST or JOIN was sent; ROOM OK not yet seen.
+	 * @property {number} [reopenTimer] A hosting link's pending reconnect.
+	 */
+
+	/**
+	 * The room this page hosts or joined (util/wasm/proxy/README.md, "Rooms").
+	 * @typedef {Object} NetworkRoom
+	 * @property {string} role "host" or "guest".
+	 * @property {string} id 32 hex digits: the only part a guest link carries.
+	 * @property {string} token The host's secret; empty for a guest.
+	 * @property {string} state One of waiting, connecting, open, error, closed.
+	 * @property {number} guests Connected guests, as the proxy last counted them (host only).
+	 * @property {string|null} error
+	 * @property {string|null} reason The proxy's close tag, if it closed the room link.
 	 */
 
 	/**
@@ -90,6 +105,11 @@
 	/** @type {Map<string, string>} */
 	var hostnames = new Map();
 	var pingSequence = 0;
+	/** @type {NetworkRoom|null} */
+	var room = null;
+	// The handle of the in-process server's socket (src/network/socket.cpp
+	// reports a socket bound to a chosen port): the one a hosted room feeds.
+	var listeningHandle = 0;
 	var configuredUrl = readConfiguredUrl();
 	/** @type {LuantiNetworkState} */
 	var snapshot = {
@@ -323,6 +343,28 @@
 			break;
 		case "udp_error":
 			message = proxy + " could not use its UDP socket" + (detail ? " (" + detail + ")" : "") + ".";
+			break;
+		case "room_not_found":
+			message = "That room is not open. The host may have closed it, or the link is wrong.";
+			state = "closed";
+			retry = false;
+			break;
+		case "room_closed":
+			message = "The host closed the room.";
+			state = "closed";
+			retry = false;
+			break;
+		case "room_full":
+			message = "That room already has as many players as it allows.";
+			retry = false;
+			break;
+		case "room_taken":
+			message = "That room is already hosted from another tab.";
+			retry = false;
+			break;
+		case "rooms_disabled":
+			message = proxy + " does not offer rooms for playing with friends.";
+			retry = false;
 			break;
 		case "idle":
 			message = proxy + " closed the connection after a period with no traffic.";
@@ -653,6 +695,8 @@
 
 	/** @param {NetworkLink} link */
 	function sendMappings(link) {
+		if (link["inRoom"])
+			return;
 		hostnames.forEach(function(hostname, address) {
 			link["ws"].send("RESOLVE " + address + " " + hostname);
 		});
@@ -665,12 +709,20 @@
 	function openLink(link) {
 		if (!configuredUrl)
 			return false;
+		if (link["reopenTimer"]) {
+			clearTimeout(link["reopenTimer"]);
+			link["reopenTimer"] = 0;
+		}
 		if (link["ws"] && (link["state"] === "connecting" || link["state"] === "ready"))
 			return true;
 
 		link["state"] = "connecting";
 		link["opened"] = false;
 		link["failure"] = null;
+		link["inRoom"] = !!room && (room["role"] === "guest" || link["handle"] === listeningHandle);
+		link["awaitingRoom"] = false;
+		if (link["inRoom"])
+			setRoom("connecting", null, null);
 		emitState("connecting", null);
 		/** @type {WebSocket} */
 		var ws;
@@ -693,8 +745,21 @@
 		ws.onmessage = function(event) {
 			try {
 				if (link["state"] !== "ready") {
-					if (event.data !== "PROXY OK 1")
-						throw new Error("Proxy rejected protocol version 1");
+					if (link["awaitingRoom"]) {
+						if (event.data !== "ROOM OK " + (room && room["role"]))
+							throw new Error("Proxy did not open the room");
+						link["awaitingRoom"] = false;
+						setRoom("open", null, null);
+					} else {
+						if (event.data !== "PROXY OK 1")
+							throw new Error("Proxy rejected protocol version 1");
+						if (link["inRoom"] && room) {
+							link["awaitingRoom"] = true;
+							ws.send(room["role"] === "host" ?
+								"HOST " + room["id"] + " " + room["token"] : "JOIN " + room["id"]);
+							return;
+						}
+					}
 					link["state"] = "ready";
 					if (session["readyAt"] === null)
 						session["readyAt"] = now();
@@ -712,6 +777,12 @@
 							Math.round(now() - Number(pong[2])));
 						noteRtt(snapshot["rttMs"]);
 						emitState("ready", null);
+						return;
+					}
+					var guests = /^GUESTS (\d+)$/.exec(event.data);
+					if (guests && link["inRoom"] && room && room["role"] === "host") {
+						room["guests"] = Number(guests[1]);
+						emitRoom();
 						return;
 					}
 					throw new Error("Unexpected proxy control message");
@@ -751,6 +822,18 @@
 			link["state"] = verdict["state"];
 			if (verdict["retry"])
 				scheduleRetry(link);
+			if (link["inRoom"] && room) {
+				setRoom(verdict["retry"] ? "error" : "closed", verdict["message"], verdict["reason"]);
+				// The hosting server never speaks first, so nothing else would
+				// redial: reopen the room under the same id until it works or
+				// the page gives up on it (leaveRoom).
+				if (verdict["retry"] && room["role"] === "host")
+					link["reopenTimer"] = window.setTimeout(function() {
+						link["reopenTimer"] = 0;
+						if (room && room["role"] === "host" && link["handle"] === listeningHandle)
+							openLink(link);
+					}, link["backoff"] || RETRY_FIRST_MS);
+			}
 			emitState(verdict["state"], new Error(verdict["message"]),
 				{"reason": verdict["reason"], "code": event.code});
 		};
@@ -759,6 +842,9 @@
 
 	/** @param {NetworkLink} link */
 	function closeLink(link) {
+		if (link["reopenTimer"])
+			clearTimeout(link["reopenTimer"]);
+		link["reopenTimer"] = 0;
 		if (link["ws"]) {
 			link["ws"].onopen = link["ws"].onmessage =
 				link["ws"].onerror = link["ws"].onclose = null;
@@ -769,6 +855,54 @@
 		link["queue"] = [];
 		link["backoff"] = 0;
 		link["retryAt"] = 0;
+	}
+
+	/** @returns {string} 128 random bits as lowercase hex. */
+	function randomHex() {
+		var bytes = new Uint8Array(16);
+		crypto.getRandomValues(bytes);
+		return Array.prototype.map.call(bytes, function(/** @type {number} */ byte) {
+			return (byte + 256).toString(16).slice(1);
+		}).join("");
+	}
+
+	/** @returns {LuantiNetworkRoom|null} */
+	function copyRoom() {
+		if (!room)
+			return null;
+		return {"role": room["role"], "id": room["id"], "state": room["state"],
+			"guests": room["guests"], "error": room["error"], "reason": room["reason"]};
+	}
+
+	function emitRoom() {
+		if (typeof window !== "undefined" && typeof CustomEvent === "function")
+			window.dispatchEvent(new CustomEvent("luanti:room", {"detail": copyRoom()}));
+	}
+
+	/**
+	 * @param {string} value
+	 * @param {string|null} error
+	 * @param {string|null} reason
+	 */
+	function setRoom(value, error, reason) {
+		if (!room)
+			return;
+		room["state"] = value;
+		room["error"] = error;
+		room["reason"] = reason;
+		if (value !== "open" && room["role"] === "host")
+			room["guests"] = 0;
+		emitRoom();
+	}
+
+	/** @param {number} handle */
+	function linkFor(handle) {
+		var link = links.get(handle);
+		if (!link) {
+			link = {"handle": handle, "port": 0, "state": "idle", "ws": null, "queue": []};
+			links.set(handle, link);
+		}
+		return link;
 	}
 
 	var api = {
@@ -806,12 +940,63 @@
 		"getTimings": copyTimings,
 		"probe": probe,
 		/**
+		 * Offer the world this page is about to host to guests. Call it before
+		 * the engine starts its server; the room opens once the server binds.
+		 * Returns the room id for the guest link (`?room=<id>`).
+		 * @returns {string}
+		 */
+		"hostRoom": function() {
+			if (!configuredUrl)
+				throw new Error("Playing with a friend needs a proxy. Set one under Multiplayer first.");
+			room = {"role": "host", "id": randomHex(), "token": randomHex(),
+				"state": "waiting", "guests": 0, "error": null, "reason": null};
+			emitRoom();
+			if (listeningHandle)
+				openLink(linkFor(listeningHandle));
+			return room["id"];
+		},
+		/**
+		 * Route this page's next join into a room instead of to a server.
+		 * @param {string} id
+		 */
+		"joinRoom": function(id) {
+			id = String(id || "").trim().toLowerCase();
+			if (!/^[0-9a-f]{32}$/.test(id))
+				throw new Error("That room link is not valid.");
+			if (!configuredUrl)
+				throw new Error("Joining a friend's world needs a proxy. Set one under Multiplayer first.");
+			room = {"role": "guest", "id": id, "token": "",
+				"state": "waiting", "guests": 0, "error": null, "reason": null};
+			emitRoom();
+		},
+		"leaveRoom": function() {
+			if (!room)
+				return;
+			links.forEach(function(link) {
+				if (link["inRoom"])
+					closeLink(link);
+			});
+			room = null;
+			emitRoom();
+		},
+		"getRoom": copyRoom,
+		/**
+		 * A socket bound to a chosen port: the in-process server's.
+		 * @param {number} handle
+		 * @param {number} port
+		 */
+		"_bindSocket": function(handle, port) {
+			listeningHandle = handle;
+			linkFor(handle)["port"] = port;
+			if (room && room["role"] === "host")
+				openLink(linkFor(handle));
+		},
+		/**
 		 * @param {number} handle
 		 * @param {number} port
 		 */
 		"_createSocket": function(handle, port) {
-			links.set(handle, {"handle": handle, "port": port, "state": "idle",
-				"ws": null, "queue": []});
+			linkFor(handle)["port"] = port;
 		},
 		/** @param {number} handle */
 		"_destroySocket": function(handle) {
@@ -829,7 +1014,7 @@
 				return;
 			hostnames.set(address, hostname);
 			links.forEach(function(link) {
-				if (link["state"] === "ready")
+				if (link["state"] === "ready" && !link["inRoom"])
 					link["ws"].send("RESOLVE " + address + " " + hostname);
 			});
 		},
@@ -850,6 +1035,13 @@
 			}
 			if (!configuredUrl)
 				return false;
+			// A room that ended or refused this page stays ended: the engine
+			// resending its handshake must not redial it.
+			if (room && room["state"] === "closed" &&
+					(room["role"] === "guest" || handle === listeningHandle)) {
+				snapshot["droppedPackets"]++;
+				return false;
+			}
 			if (link["retryAt"] && Date.now() < link["retryAt"] && !link["ws"]) {
 				snapshot["droppedPackets"]++;
 				return false;
