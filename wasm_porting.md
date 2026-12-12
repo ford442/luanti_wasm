@@ -47,8 +47,9 @@ the authority on flags.
   `util/wasm/packages.json`; no `--preload-file` and no monolithic
   `luanti.data`. Songs are runtime media ("File System Strategy").
 - **Persistence:** IDBFS mounted at `/home/web_user/.luanti`, synced by
-  `emscripten_sync_filesystem()`, with a world library (create, rename,
-  duplicate, delete, `.luantiworld` export and import, share links).
+  `emscripten_sync_filesystem()`. World databases are in OPFS through a SQLite
+  VFS ("Read-Write User Data"). A world library handles create, rename,
+  duplicate, delete, `.luantiworld` export and import, and share links.
 - **Networking:** in-process loopback for the internal server; remote servers
   through the WebSocket proxy in `util/wasm/proxy/` (not WebRTC).
 - **Sound and input:** OpenAL with Ogg/Vorbis (`ENABLE_SOUND=TRUE` in the
@@ -217,6 +218,7 @@ Emscripten provides virtual file systems:
 2. At runtime, mount an `IDBFS` on `/home/web_user/.luanti/` for `worlds/`, `minetest.conf`, and `debug.txt`
 3. Hydrate with `FS.syncfs(true)` from the `Module.preRun` bootstrap before `main()`
 4. Submit committed saves to the serialized `FS.syncfs(false)` service
+5. Keep world SQLite databases in OPFS through a VFS whose I/O never touches the browser main thread ("Read-Write User Data")
 
 **Files to modify:**
 - `src/filesys.cpp` — Path logic, directory listing
@@ -498,6 +500,8 @@ smoke, Cloudflare Pages deployment, cache strategy, and troubleshooting.
 - `src/porting.h` — `sleep_ms()`, `sleep_us()` macros (already work, but verify)
 - `src/porting_emscripten.cpp/h` — dirty generations and application-thread persistence service
 - `client/web/persistence.js` — pre-main hydration, IDBFS sync serialization, retries, and public API
+- `src/database/sqlite_vfs_opfs.cpp/h`, `client/web/library_opfs_vfs.js` — SQLite VFS on OPFS sync access handles, served by one I/O pthread
+- `client/web/storage.js` — main-thread OPFS access for the world library: backend choice, migration helpers, crash journal, backups
 - `client/web/shell.html` — generated-shell persistence status and sticky errors
 
 ### File System
@@ -849,13 +853,142 @@ a node's texture instead of an overlay) is a feasibility spike, not demo
 content — see `docs/wasm-issues/08-theater-tier-c-video-texture-spike.md`.
 
 ### Read-Write User Data
-Use `IDBFS` mounted at runtime.
+Two stores. A world's SQLite databases (`map`, `players`, `auth`,
+`mod_storage`, `rollback`, each `*.sqlite` with its `-journal`/`-wal`) live in
+the Origin Private File System. Everything else under `path_user` stays on
+`IDBFS`: `minetest.conf`, `world.mt`, `map_meta.txt`, `env_meta.txt`,
+thumbnails and mod files. If the browser has no usable OPFS, or the page asks
+for `?storage=idbfs` (or `Module.luantiStorageOptions = {backend: "idbfs"}`),
+the databases stay on IDBFS too, as before.
 
-The implementation is `client/web/persistence.js`, linked through `--pre-js` and
+The IDBFS side is `client/web/persistence.js`, linked through `--pre-js` and
 `-lidbfs.js`. It hydrates in `Module.preRun`, exposes
 `Module.luantiPersistence`, and serializes every `FS.syncfs(false)` call. Engine
 save paths record committed work; they do not call asynchronous JavaScript from
 worker threads. See `docs/wasm-issues/01-persistence-mvp.md`.
+
+#### World databases on OPFS
+
+**Why.** This build uses Emscripten's JS filesystem, so every file syscall
+from a pthread is proxied synchronously to the browser main thread. In proxy
+render mode that thread also drains the queued GL calls, so SQLite on the
+server and emerge threads waited behind frames: 0.13 server steps/s at the
+first baseline, 0.68 on the build before this change ("Frame-time baseline").
+IDBFS also rewrote every changed file on each sync and kept whole worlds in
+memory.
+
+**Decision: a SQLite VFS on `FileSystemSyncAccessHandle` (approach 1).**
+WASMFS with its OPFS backend (approach 2) was not needed and was not tried.
+After the change the proxied server runs at the speed of the dummy backend
+(see "Frame-time baseline").
+
+- `src/database/sqlite_vfs_opfs.cpp` (`#ifdef __EMSCRIPTEN__`, compiled only
+  `if(EMSCRIPTEN)`) registers the VFS `luanti-opfs` as SQLite's default before
+  the first database opens (`Database_SQLite3::openDatabase`, the rollback
+  database). It takes only
+  `<path_user>/worlds/<world>/<name>.sqlite[-journal|-wal]`. Any other path,
+  and every database while the page uses IDBFS, goes to the default VFS.
+- A sync access handle exists only in a worker, belongs to the worker that
+  created it, and is created asynchronously. The issue asked for handles
+  opened on the calling pthread. That does not work here: the server and
+  emerge threads block in C++, so they have no event loop to await
+  `createSyncAccessHandle()` on, and one connection is used from more than
+  one thread. Instead one dedicated I/O pthread (`luanti_opfs_serve` in
+  `client/web/library_opfs_vfs.js`, a `--js-library`) owns every handle.
+  A caller writes its request into a shared block and futex-waits. The I/O
+  thread waits in `Atomics.wait`, runs reads, writes, truncates, flushes and
+  sizes synchronously on the handle, and returns to its event loop only for
+  the operations that are asynchronous in the API: open, stat, delete,
+  remove, and a close that releases a lock. No database I/O goes through the
+  browser main thread.
+- **Exclusive handles, not `readwrite-unsafe`.** Handles are opened in the
+  default `"readwrite"` mode. With one I/O thread per page there is only one
+  handle per file per tab anyway, and the exclusive mode is what makes the
+  browser itself refuse a second tab with `NoModificationAllowedError`, even
+  a tab that hangs or crashes. `"readwrite-unsafe"` would let two tabs open
+  the same file and leave safety to a Web Locks protocol of our own. It gains
+  nothing here, and older Safari lacks the modes.
+- **Web Locks.** While a main database is open, the I/O thread also holds
+  `luanti-db:worlds/<world>/<name>.sqlite`. The lock is advisory: it lets the
+  main thread tell that a world is open (`Module.luantiWorlds.inUse`) without
+  touching a handle. A page that goes away releases its locks and handles
+  when its workers die. In Chrome a reload leaves them held for about two
+  seconds. So the launcher waits up to 5 s before it calls a world busy, and
+  the engine retries a busy open for about 6 s.
+- **Two tabs, one world.** The launcher refuses Play with "“<world>” is open
+  in another browser tab or window" and does not start the engine. If the
+  engine gets that far anyway, the busy open becomes `SQLITE_BUSY`, then a
+  `DatabaseException` ("This world is open in another browser tab or window.
+  Close it there, then try again."). That stops the server start cleanly, and
+  the first tab's files are never opened. The page shows the reason: after a
+  failed session the engine reports the error as status phase `error`, which
+  the loading panel displays. `~Server` no longer throws when mod storage
+  never opened (it used to reach `std::terminate`).
+- **PRAGMAs on the web:** `locking_mode=EXCLUSIVE`, because there is one
+  connection per file, and it keeps the rollback journal open and reused.
+  Without it, every commit would create and delete the journal, each an
+  asynchronous OPFS operation. Also `temp_store=MEMORY`. Writes reach the
+  browser's file as soon as SQLite issues them, and `xSync` is the handle's
+  `flush()`. A crashed or reloaded tab loses nothing that was committed, so
+  `sqlite_synchronous` defaults to `1` (NORMAL) on the web build (native
+  stays `2`). A new database is recognised by an empty schema, not by a
+  missing file.
+- **Errors.** Quota exhaustion maps to `SQLITE_FULL`. Every other failure is
+  logged with the OPFS exception's name, and the world does not open.
+
+**Migration (`client/web/worlds.js`, `prepareStorage`).** This runs once per
+world on the first load with OPFS. It runs on the main thread in the
+persistence hydration callback, while the run dependency still holds the
+engine back, so no database is open. For each world with databases on IDBFS:
+
+1. Check the quota: twice the world's size, plus 10%.
+2. Write a backup: a `.luantiworld` export of the IDBFS copy, at
+   `backups/<world>/<stamp>.luantiworld` in OPFS, before anything else
+   changes. This is the safety net the issue asked for. The library exposes
+   it as `Module.luantiWorlds.backups()`/`backupFile()`. Rename keeps it,
+   deleting the world deletes it, and the launcher shows no UI for it yet.
+3. For each database, write `<name>.sqlite.migrating` in OPFS.
+4. Copy the journal or WAL (or remove a stale OPFS one), then the database.
+5. Read every copy back and compare it byte for byte.
+6. Remove the marker. This is the commit point.
+7. Delete the IDBFS copies and sync.
+
+The engine follows the same rules (`decide()` in the VFS):
+
+- If a marker is present, the IDBFS copy is used, or nothing at all if that
+  copy is gone.
+- Otherwise a non-empty OPFS database wins.
+- Otherwise an IDBFS copy is used.
+- Otherwise the database is created in OPFS.
+
+So an interrupted migration at any step leaves a world that opens, and the
+next load finishes the job. If an OPFS database and an IDBFS copy both exist
+after the commit point, the IDBFS copy is deleted. If they differ, it is
+backed up first. A world that fails to migrate stays on IDBFS, is listed in
+`Module.luantiWorlds.migration().failed`, and is retried on the next load.
+A world another tab has open is skipped and also left for the next load.
+
+**World library on OPFS.** `worlds.js` runs on the main thread, so it uses
+only the asynchronous OPFS API there. Writes go through a small helper worker
+(`client/web/storage.js`) that holds a handle only for the duration of one
+file write, never while idle, and stops after 30 s idle. List, duplicate,
+rename, delete, export and import all read and write the OPFS files. Each
+refuses a world another tab has open, so the library never holds a handle
+the engine needs. Some operations span both stores: import, duplicate,
+rename and delete. These write a journal entry (`journal/<id>.json`, with
+the Web Lock `luanti-journal:<id>` held while they run). OPFS additions land
+before the IDBFS folder is committed, and OPFS removals happen after the
+folder is gone. Startup then removes whatever an interrupted operation left
+behind: an OPFS world directory is kept exactly when its IDBFS folder
+exists. A world name is taken if either store has it.
+
+`util/wasm/test_opfs_world_browser.py` covers each part in a browser:
+
+- a node placed on IDBFS that survives the move to OPFS, and the backup
+  holding the IDBFS bytes;
+- place, then reload, then the node is present;
+- two-tab refusal by the launcher and by the engine;
+- export/import, rename, duplicate and delete on OPFS.
 
 #### World library
 
@@ -910,9 +1043,10 @@ only after the player confirms. `autostart=1` is ignored with `world=`. The
 host must send CORS headers; under `COEP: require-corp` that is what makes the
 cross-origin fetch allowed.
 
-**Still IDBFS.** The OPFS backend (tracking issue Part A) is not done: every
-sync still rewrites whole changed files and the world stays in memory.
-Export/import is the safety net for that migration.
+**On OPFS.** A world's databases live in OPFS ("World databases on OPFS"
+above); the archive reads them from there and import writes them there.
+`world.mt` and the other small files stay on IDBFS. Export runs once
+before each world's migration and is kept as that world's backup.
 
 ---
 

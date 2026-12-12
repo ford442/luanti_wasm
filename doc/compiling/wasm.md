@@ -199,8 +199,18 @@ python3 util/wasm/test_first_playable.py --browser "$(command -v google-chrome)"
 
 It seeds a `minetest.conf`, reloads, creates and enters a world, checks that
 keyboard input round-trips through a chat command, digs and places nodes, then
-hard-reloads the tab and requires `map.sqlite`, `players.sqlite` and
-`minetest.conf` to come back byte-identical before re-entering the same world.
+hard-reloads the tab and re-enters the same world. Before the reload,
+`minetest.conf` comes back byte-identical. The world databases depend on where
+they live:
+
+- On IDBFS, `map.sqlite` and `players.sqlite` also come back byte-identical
+  after a sync.
+- On OPFS, a running world writes in place and never goes quiet. The gate
+  waits for two engine saves after the interaction, then requires the
+  databases to be whole and no smaller after the reload. It then requires them
+  to stay byte-identical through a second page load: startup must not touch
+  them. That a placed node comes back is checked by
+  `test_opfs_world_browser.py`.
 `--screenshot-dir DIR` saves the launcher, the world and the reloaded world;
 `--engine firefox --browser PATH` drives a Playwright Firefox build instead of
 Chrome. `--game devtest` runs the same gate against the bare engine sandbox
@@ -211,6 +221,20 @@ Every run also prints the engine's stall record for the session
 (`Module.luantiPerf`: the longest server step, and the worst Lua callback batch
 or schematic place; see "Server step budget" in `wasm_porting.md`).
 `--step-budget-ms 50` turns it into a failure when a server step took longer.
+
+World databases live in the Origin Private File System, behind a SQLite VFS
+that never runs I/O on the browser main thread (`wasm_porting.md`, "World
+databases on OPFS"). A separate test covers that path in Chrome. It saves a
+world with `?storage=idbfs` (the old layout) and checks the one-time move to
+OPFS, including the backup and the byte-for-byte copies. It then checks that a
+node placed before a reload is present after it, and that a second tab on the
+same world is refused by both the launcher and the engine without harm to the
+first tab. Finally it runs export/import, rename, duplicate and delete on
+OPFS:
+
+```bash
+python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"
+```
 
 What the automation cannot decide stays manual: how the game feels to walk
 around in, mouse-look, sound, the pause menu, GPU rendering (the headless run
