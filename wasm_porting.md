@@ -873,14 +873,17 @@ worker threads. See `docs/wasm-issues/01-persistence-mvp.md`.
 from a pthread is proxied synchronously to the browser main thread. In proxy
 render mode that thread also drains the queued GL calls, so SQLite on the
 server and emerge threads waited behind frames: 0.13 server steps/s at the
-first baseline, 0.68 on the build before this change ("Frame-time baseline").
+first baseline, 0.77-4.63 on the Release build just before this change, with
+gaps of 3-5 s ("Frame-time baseline").
 IDBFS also rewrote every changed file on each sync and kept whole worlds in
 memory.
 
 **Decision: a SQLite VFS on `FileSystemSyncAccessHandle` (approach 1).**
 WASMFS with its OPFS backend (approach 2) was not needed and was not tried.
-After the change the proxied server runs at the speed of the dummy backend
-(see "Frame-time baseline").
+After the change the proxied server runs at 51.8-52.9 steps/s, 92-94% of
+the dummy backend, and its worst gap is about 0.66 s (see "Frame-time
+baseline", which also explains why that was measured on the Release build
+and what the PRAGMAs below contribute on their own).
 
 - `src/database/sqlite_vfs_opfs.cpp` (`#ifdef __EMSCRIPTEN__`, compiled only
   `if(EMSCRIPTEN)`) registers the VFS `luanti-opfs` as SQLite's default before
@@ -1573,9 +1576,10 @@ behaviour. `?glrestore=fail` makes every rebuild fail, which is how
 `test_webgl_context.py --scenario lose` tests that path. `--scenario restore`
 loses and restores the context, then checks for no reload, a drawn world, no
 stale-object WebGL warnings, a dig the server logs, and the saved world. On
-SwiftShader (2026-11-19) it passed: 170 → 195 colours, 2 digs. The dig is the
-flaky part in proxy mode, because the internal server starves (see "Frame-time
-baseline"); a control run with no context loss also once saw no dig.
+SwiftShader (2026-11-19) it passed: 170 → 195 colours, 2 digs. The dig was the
+flaky part in proxy mode, because the internal server starved until the world
+databases moved to OPFS (see "Frame-time baseline"); a control run with no
+context loss also once saw no dig.
 
 ### Render thread
 
@@ -1707,6 +1711,10 @@ and runs `emscripten_webgl_commit_frame()`.
 | 2026-11-11 | render-thread work | offscreen | same | SQLite | 4.0-4.2 | 216-237 / 440-527 / 491-663 | 138-187 | 327-330 | 41-42 |
 | 2026-11-11 | render-thread work | proxy | same | dummy | 2.9-3.2 | 289-345 / 430-501 / 520-605 | 151-200 | 329-331 | 46-49 |
 | 2026-11-11 | render-thread work | offscreen | same | dummy | 4.3-4.4 | 207-213 / 439-452 / 537-574 | 129-178 | 330-334 | 48 |
+| 2026-12-12 | `c6d39a5` (before OPFS), Release | proxy | SwiftShader, headless, 4 cores | SQLite on IDBFS | 34.8-39.1 | 26-28 / 49-56 / 67-97 | 40-42 | 222-233 | 0.77-4.63 |
+| 2026-12-12 | world databases on OPFS, Release | proxy | same | SQLite on OPFS | 15.2-15.9 | 64-68 / 94-100 / 108-112 | 34-39 | 331 | 51.8-52.9 |
+| 2026-12-12 | world databases on OPFS, Release | proxy | same | SQLite on IDBFS (`?storage=idbfs`) | 16.1-16.3 | 63-64 / 97-98 / 113-120 | 40-45 | 328-329 | 48.9 |
+| 2026-12-12 | world databases on OPFS, Release | proxy | same | dummy | 14.4-14.7 | 69-71 / 98-99 / 111-117 | 23-30 | 331 | 56.2-56.3 |
 
 Ranges are over two to four runs, all with post-processing off.
 
@@ -1749,9 +1757,39 @@ Changes measured in these rows besides the render mode:
 - The `webgl_compat.js` copies reuse scratch buffers. Chrome hands WebGL a
   non-growable heap here, so the shim copied nothing in any run.
 
+The 2026-12-12 rows are two runs each, on a 4-core host, so compare them
+with each other and not with the 8-core rows. They use the Release build.
+The `EmscriptenProfile` build now aborts within seconds in proxy mode once
+the server keeps up: "glDrawElements: Insufficient buffer size", then
+`abort()`. It does that with the dummy backend too, which does no SQLite
+I/O, so this is heap corruption in the proxied-GL path that the ASSERTIONS
+allocator catches, not the database. On Release, one dummy run failed once
+with `RuntimeError: function signature mismatch` and passed on retry; the
+cause is not known.
+
+- **Before** (`c6d39a5`, IDBFS), the server starved as in the first rows:
+  0.77 and 4.63 steps/s, with gaps of 5.0 and 3.3 s. The camera stayed near
+  its start (222-233 draw calls), so that row's frame rate is from a smaller
+  scene.
+- **On OPFS**, the server runs at 51.8-52.9 steps/s, 92-94% of the dummy
+  backend, and draws the same scene as the dummy rows. The acceptance bound
+  was "within 2×".
+- **Worst server gap:** 653-665 ms on OPFS, 134-135 ms with dummy, 1.9-3.0 s
+  with IDBFS on the same build, 3.3-5.0 s before.
+- **`?storage=idbfs` on the same build** reaches 48.9 steps/s. The web
+  PRAGMAs and `sqlite_synchronous = 1` ("World databases on OPFS") apply to
+  IDBFS too. With the journal kept open, a commit makes far fewer file
+  syscalls, and each of those is a proxied call that waits for the main
+  thread. That most likely carries most of the rate; it was not isolated
+  further. OPFS still takes database I/O off the main thread entirely: the
+  worst gap shrinks three- to four-fold, each transaction is durable when
+  it commits instead of at the next `syncfs`, and the databases are not
+  held in memory.
+
 `test_first_playable.py` passes with `--render offscreen` (2 of 2 runs). With
-`--render proxy` it fails with "dug 0 of 5", as it did before this work: the
-dig waits for the stalled server (see
+`--render proxy` it failed with "dug 0 of 5" until the world databases moved
+to OPFS: the dig waited for the stalled server. It now passes in proxy mode
+too (3 of 3 runs on the Release build, 2026-12-12; see
 `docs/wasm-issues/06-first-playable-gate-results.md`).
 
 The `wasm_mesh_*` knobs have not been re-benchmarked. On SwiftShader, mesh

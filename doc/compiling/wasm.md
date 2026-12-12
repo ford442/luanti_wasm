@@ -315,9 +315,11 @@ are only comparable with other SwiftShader runs.
 
 Compare render modes with `--query '&render=proxy'` and
 `--query '&render=offscreen'`. The report's `server` entry gives the internal
-server's globalsteps per second during the path. In proxy mode the server can
-starve, because its SQLite I/O runs on the busy browser main thread; the
-camera then stays near its start and the frame times describe a different
+server's globalsteps per second during the path. In proxy mode the server
+used to starve, because its SQLite I/O ran on the busy browser main thread.
+With world databases on OPFS it keeps up, but `?storage=idbfs` (or a browser
+without OPFS) still shows multi-second gaps. When the server falls behind,
+the camera stays near its start and the frame times describe a different
 scene. `--no-map-io` keeps the world in the `dummy` backends to compare
 rendering alone. Offscreen mode also reports `presented` (frames shown on the
 page) and both report `rafHz`, the page's animation-frame rate after the path.
