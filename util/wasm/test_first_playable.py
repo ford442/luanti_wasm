@@ -172,26 +172,31 @@ def wait_until_closed(page: Page, world: str, timeout_s: float = 30.0) -> None:
 		page.wait_for_timeout(250)
 
 
-def wait_for_saves(page: Page, path: str, saves: int = 2,
+def wait_for_saves(page: Page, path: str, saves: int = 2, quiet_s: float = 12.0,
 		timeout_s: float = 180.0) -> None:
-	"""Wait until a running engine has written a database `saves` times more.
+	"""Wait until a running engine has saved what changed before this call.
 
-	A world keeps changing while it runs (ABMs, node timers, mod storage), so
-	there is no quiet moment to wait for. Two changes are two save cycles: the
-	second started after the first was seen, so it holds everything changed
-	before this call. The writes then get a moment to finish, and the
+	A busy world (luanti_web: ABMs, node timers, mod storage) is written every
+	save cycle and never goes quiet; a quiet one (a flat devtest world) is
+	written once and then left alone. So this returns after `saves` changes to
+	the file -- the last of them from a save cycle that started after this
+	call -- or once the file has not changed for `quiet_s`, more than two
+	server_map_save_interval (5.3 s): anything changed before the call would
+	have been saved by then. The writes then get a moment to finish, and the
 	persistent tree is synced for a database still on IDBFS.
 	"""
 	deadline = time.monotonic() + timeout_s
 	last = digest(page, path)
+	last_change = time.monotonic()
 	seen = 0
-	while seen < saves:
+	while seen < saves and time.monotonic() - last_change < quiet_s:
 		if time.monotonic() > deadline:
-			raise AssertionError(f"{path} was saved {seen} of {saves} times in {timeout_s:.0f} s")
+			raise AssertionError(f"{path} kept changing without {saves} saves in {timeout_s:.0f} s")
 		page.wait_for_timeout(1000)
 		now = digest(page, path)
 		if now != last:
 			last = now
+			last_change = time.monotonic()
 			seen += 1
 	page.wait_for_timeout(3000)
 	sync_filesystem(page)
