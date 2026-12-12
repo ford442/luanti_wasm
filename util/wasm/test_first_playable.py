@@ -31,6 +31,7 @@ read back by the engine.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 import threading
@@ -110,13 +111,90 @@ def sync_filesystem(page: Page) -> None:
 	}""")
 
 
+# Reads a file of the persistent tree by its engine path. A world's SQLite
+# databases live in OPFS when the browser has it (client/web/storage.js,
+# src/database/sqlite_vfs_opfs.cpp), everything else in the IDBFS-backed tree.
+# Resolves to null when the file does not exist.
+READ_WORLD_FILE = """async path => {
+	const prefix = %s + "/";
+	const storage = Module.luantiStorage;
+	const rel = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+	const slash = rel.indexOf("/");
+	if (storage && storage.backend() === "opfs" && slash > 0 &&
+			slash === rel.lastIndexOf("/") && storage.isDatabase(rel.slice(slash + 1))) {
+		const file = await storage.file(rel.slice(0, slash), rel.slice(slash + 1));
+		return file ? new Uint8Array(await file.arrayBuffer()) : null;
+	}
+	return FS.analyzePath(path).exists ? FS.readFile(path) : null;
+}""" % json.dumps(WORLDS)
+
+# The engine's databases; each may have a journal next to it.
+DATABASES = ("map.sqlite", "players.sqlite", "auth.sqlite", "mod_storage.sqlite")
+
+
 def digest(page: Page, path: str) -> str:
 	return page.evaluate("""async path => {
-		const bytes = FS.readFile(path);
+		const read = %s;
+		const bytes = await read(path);
+		if (!bytes)
+			throw new Error(path + " does not exist");
 		const hash = await crypto.subtle.digest("SHA-256", bytes);
 		return Array.from(new Uint8Array(hash),
 			part => part.toString(16).padStart(2, "0")).join("");
-	}""", path)
+	}""" % READ_WORLD_FILE, path)
+
+
+def file_size(page: Page, path: str) -> int:
+	"""The size of a file of the persistent tree, 0 when it does not exist."""
+	return page.evaluate("""async path => {
+		const read = %s;
+		const bytes = await read(path);
+		return bytes ? bytes.length : 0;
+	}""" % READ_WORLD_FILE, path)
+
+
+def databases_on_opfs(page: Page) -> bool:
+	return page.evaluate("Module.luantiStorage?.backend() === 'opfs'")
+
+
+def wait_until_closed(page: Page, world: str, timeout_s: float = 30.0) -> None:
+	"""Wait until no page has the world's databases open.
+
+	A reload starts the new page while the old page's workers may still be
+	finishing a save (about two seconds in Chrome); read the files only after
+	they let go.
+	"""
+	name = world.rstrip("/").rsplit("/", 1)[-1]
+	deadline = time.monotonic() + timeout_s
+	while page.evaluate("name => Module.luantiWorlds.inUse(name)", name):
+		if time.monotonic() > deadline:
+			raise AssertionError(f"{name} stayed open for {timeout_s:.0f} s after a reload")
+		page.wait_for_timeout(250)
+
+
+def wait_for_saves(page: Page, path: str, saves: int = 2,
+		timeout_s: float = 180.0) -> None:
+	"""Wait until a running engine has written a database `saves` times more.
+
+	A world keeps changing while it runs (ABMs, node timers, mod storage), so
+	there is no quiet moment to wait for. Two changes are two save cycles: the
+	second started after the first was seen, so it holds everything changed
+	before this call. The writes then get a moment to finish, and the
+	persistent tree is synced for a database still on IDBFS.
+	"""
+	deadline = time.monotonic() + timeout_s
+	last = digest(page, path)
+	seen = 0
+	while seen < saves:
+		if time.monotonic() > deadline:
+			raise AssertionError(f"{path} was saved {seen} of {saves} times in {timeout_s:.0f} s")
+		page.wait_for_timeout(1000)
+		now = digest(page, path)
+		if now != last:
+			last = now
+			seen += 1
+	page.wait_for_timeout(3000)
+	sync_filesystem(page)
 
 
 def grab_pointer(page: Page) -> None:
@@ -337,20 +415,48 @@ def run(page: Page, url: str, console: list[str], screenshots: Path | None,
 			f"the budget is {step_budget_ms} ms", stalls)
 
 	# Step 7: the same world comes back after a hard reload.
-	sync_filesystem(page)
-	before = {
-		"map": digest(page, f"{world}/map.sqlite"),
-		"players": digest(page, f"{world}/players.sqlite"),
-		"config": digest(page, CONFIG)
-	}
-	page.reload(wait_until="domcontentloaded", timeout=120_000)
-	wait_for_launcher(page)
-	after = {
-		"map": digest(page, f"{world}/map.sqlite"),
-		"players": digest(page, f"{world}/players.sqlite"),
-		"config": digest(page, CONFIG)
-	}
-	assert before == after, {"before": before, "after": after}
+	if databases_on_opfs(page):
+		# OPFS is written in place while the world runs, so there is no copy
+		# to compare a live database with. Let the interaction be saved,
+		# reload, and check that the databases are whole and that loading
+		# the page again leaves them byte-identical; test_opfs_world_browser.py
+		# checks that placed nodes come back.
+		wait_for_saves(page, f"{world}/map.sqlite")
+		before = {"mapBytes": file_size(page, f"{world}/map.sqlite"),
+			"config": digest(page, CONFIG)}
+		page.reload(wait_until="domcontentloaded", timeout=120_000)
+		wait_for_launcher(page)
+		wait_until_closed(page, world)
+		after = {name: digest(page, f"{world}/{name}") for name in ("map.sqlite", "players.sqlite")}
+		assert file_size(page, f"{world}/map.sqlite") >= before["mapBytes"], before
+		for name in ("map.sqlite", "players.sqlite"):
+			header = page.evaluate("""async path => {
+				const read = %s;
+				const bytes = await read(path);
+				return bytes ? new TextDecoder().decode(bytes.subarray(0, 15)) : null;
+			}""" % READ_WORLD_FILE, f"{world}/{name}")
+			assert header == "SQLite format 3", (name, header)
+		assert digest(page, CONFIG) == before["config"]
+		page.reload(wait_until="domcontentloaded", timeout=120_000)
+		wait_for_launcher(page)
+		again = {name: digest(page, f"{world}/{name}") for name in ("map.sqlite", "players.sqlite")}
+		assert again == after, {"first load": after, "second load": again}
+		before["map"] = after["map.sqlite"]
+	else:
+		sync_filesystem(page)
+		before = {
+			"map": digest(page, f"{world}/map.sqlite"),
+			"players": digest(page, f"{world}/players.sqlite"),
+			"config": digest(page, CONFIG)
+		}
+		page.reload(wait_until="domcontentloaded", timeout=120_000)
+		wait_for_launcher(page)
+		after = {
+			"map": digest(page, f"{world}/map.sqlite"),
+			"players": digest(page, f"{world}/players.sqlite"),
+			"config": digest(page, CONFIG)
+		}
+		assert before == after, {"before": before, "after": after}
 	page.click("#luanti-play-button")
 	wait_for_world(page, console)
 	shot("04-reloaded-world")
