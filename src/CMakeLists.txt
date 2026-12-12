@@ -899,6 +899,12 @@ if(BUILD_CLIENT)
 			# Module.HEAPU8 pointing at the live buffer after a growth instead
 			# of a detached one.
 			-sEXPORTED_RUNTIME_METHODS=callMain,HEAPU8
+			# client/web/startup.js hands the glue its WebAssembly.Memory as
+			# Module.wasmMemory. The default INCOMING_MODULE_JS_API of the pinned
+			# 6.0.3 does not list wasmMemory, so the glue ignored that memory
+			# and made its own (and an ASSERTIONS build aborted at startup).
+			# This is the 6.0.3 default list plus wasmMemory.
+			-sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,wasmMemory
 			-lidbfs.js
 			"SHELL:--js-library ${WASM_HEAP_CEILING}"
 			# First, so a browser that cannot run this build stops luanti.js

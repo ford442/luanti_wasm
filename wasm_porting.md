@@ -1062,8 +1062,11 @@ any game code runs. WebAssembly only requires an imported memory to have
 Emscripten's glue uses `Module["wasmMemory"]` instead of creating a memory when
 one is supplied (and posts it to the pthread workers). Both hold on the
 3.1.61 SDK used locally and on the pinned 6.0.3
-(`src/runtime_init_memory.js`, behind `expectToReceiveOnModule('wasmMemory')`,
-which the default `INCOMING_MODULE_JS_API` includes). So the fallback is **not
+(`src/runtime_init_memory.js`, behind `expectToReceiveOnModule('wasmMemory')`).
+The default `INCOMING_MODULE_JS_API` of 6.0.3 does **not** list `wasmMemory`,
+so until the link listed it explicitly (`src/CMakeLists.txt`) the glue
+silently ignored the probed memory and made its own, and an `ASSERTIONS`
+build such as `EmscriptenProfile` aborted at startup. So the fallback is **not
 a second build**: `client/web/startup.js`, the first `--pre-js`, creates the
 memory itself with a ceiling the browser accepts and hands it to the same
 `luanti.wasm`. Consequences:
