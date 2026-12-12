@@ -38,6 +38,20 @@ export default [
 		},
 	},
 	{
+		// Emscripten --js-library files: run inside the generated glue, on
+		// whatever thread calls them.
+		files: ["client/web/library_*.js"],
+		languageOptions: {
+			globals: {
+				...globals.worker,
+				addToLibrary: "readonly",
+				HEAP32: "readonly",
+				HEAPU32: "readonly",
+				HEAPF64: "readonly",
+			},
+		},
+	},
+	{
 		// Runs in the service-worker scope, not a window.
 		files: ["client/web/service-worker.js"],
 		languageOptions: {

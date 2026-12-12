@@ -363,10 +363,25 @@
 					return;
 				}
 
-				ready = true;
-				emitState("ready", "startup", false, false, null);
-				removeRunDependency(dependencyName);
-				startFlush();
+				// World databases: choose OPFS or IDBFS and move worlds that
+				// are still on IDBFS (worlds.js, storage.js). The run
+				// dependency keeps the engine from starting until this is
+				// done. A failure here leaves worlds on IDBFS, never fatal.
+				var library = Module["luantiWorlds"];
+				var prepare = library && library["_prepareStorage"] ?
+					library["_prepareStorage"](function(/** @type {string} */ text) {
+						var status = document.getElementById("luanti-persistence-status");
+						if (status)
+							status.textContent = text;
+					}) : Promise.resolve();
+				prepare.catch(function(/** @type {unknown} */ prepareError) {
+					console.error("Luanti: world storage setup failed; worlds stay on IDBFS", prepareError);
+				}).then(function() {
+					ready = true;
+					emitState("ready", "startup", false, false, null);
+					removeRunDependency(dependencyName);
+					startFlush();
+				});
 			});
 		} catch (error) {
 			failStartup(error);
