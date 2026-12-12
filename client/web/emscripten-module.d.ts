@@ -398,6 +398,8 @@ interface LuantiModule {
 	_luanti_engine_version?: () => number;
 	luantiLauncher?: LuantiLauncher;
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
+	/** Run once the runtime is initialized; exports may be called from then on. */
+	postRun?: Array<() => void> | (() => void);
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
 	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL). */
 	luantiTextInput?: (show: boolean, area: { x: number; y: number; width: number; height: number }) => void;
