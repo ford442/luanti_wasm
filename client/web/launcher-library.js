@@ -421,9 +421,17 @@
 		var damage = modeSelect("luanti-new-world-damage");
 		var nameEdited = false;
 		name.addEventListener("input", function() { nameEdited = true; });
+		// The suggestion is asynchronous (it looks in OPFS too): never let one
+		// land over what the player typed meanwhile, or over a newer one.
+		var suggestion = 0;
 		var suggest = function() {
-			if (!nameEdited)
-				lib.suggestName(gameTitle(game.value)).then(function(value) { name.value = value; });
+			if (nameEdited)
+				return;
+			var ticket = ++suggestion;
+			lib.suggestName(gameTitle(game.value)).then(function(value) {
+				if (!nameEdited && ticket === suggestion)
+					name.value = value;
+			});
 		};
 		game.addEventListener("change", suggest);
 		suggest();
