@@ -13,6 +13,9 @@
 #include "map_settings_manager.h"
 #include "util/string.h"
 #include "exceptions.h"
+#ifdef __EMSCRIPTEN__
+#include "database/sqlite_vfs_opfs.h"
+#endif
 
 // The maximum number of identical world names allowed
 #define MAX_WORLD_NAMES 100
@@ -378,13 +381,22 @@ void loadGameConfAndInitWorld(const std::string &path, const std::string &name,
 
 	// If we're creating a new world, ensure that the path isn't already taken
 	if (create_world) {
+#ifdef __EMSCRIPTEN__
+		// Databases in OPFS (src/database/sqlite_vfs_opfs.h) whose world
+		// folder is gone take the name too: never reuse or delete them.
+		auto taken = [](const std::string &p) {
+			return fs::PathExists(p) || opfs_vfs::world_storage_exists(p);
+		};
+#else
+		auto taken = [](const std::string &p) { return fs::PathExists(p); };
+#endif
 		int counter = 1;
-		while (fs::PathExists(final_path) && counter < MAX_WORLD_NAMES) {
+		while (taken(final_path) && counter < MAX_WORLD_NAMES) {
 			final_path = path + "_" + std::to_string(counter);
 			counter++;
 		}
 
-		if (fs::PathExists(final_path)) {
+		if (taken(final_path)) {
 			throw BaseException("Too many similar filenames");
 		}
 	}

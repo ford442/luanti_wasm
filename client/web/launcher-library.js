@@ -132,6 +132,8 @@
 		});
 	}
 
+	var inUseRechecks = 0;
+
 	/** @returns {Promise<void>} */
 	function refreshWorlds() {
 		var lib = library();
@@ -141,6 +143,15 @@
 			worlds = list;
 			renderWorlds();
 			updateStorageNote();
+			// "Open in another tab" may only be the previous page letting go
+			// after a reload: look again a few times.
+			if (inUseRechecks < 4 && worlds.some(function(world) { return world.inUse; })) {
+				inUseRechecks++;
+				setTimeout(function() {
+					if (!state.started)
+						refreshWorlds();
+				}, 2500);
+			}
 		}, function(error) {
 			setLibraryStatus("Could not read saved worlds: " + messageOf(error), "error");
 		});
@@ -206,6 +217,8 @@
 			else
 				details.push("Never played");
 			details.push(sizeText(world.size));
+			if (world.inUse)
+				details.push("Open in another tab");
 			var thumb = make("span", {"className": "world-thumb", "aria-hidden": "true"}, "▦");
 			var radio = make("input", {"type": "radio", "name": "world", "value": world.name});
 			var row = make("div", {"className": "world-entry", "data-world": world.name}, [
@@ -708,6 +721,28 @@
 			thumbnail.requested = true;
 	});
 
+	// Right after a reload the previous page's workers keep their locks for a
+	// moment (about two seconds in Chrome), so a world only counts as open
+	// elsewhere once it has stayed busy for a few seconds.
+	var IN_USE_GRACE_MS = 5000;
+	var IN_USE_POLL_MS = 250;
+
+	/**
+	 * @param {LuantiWorldLibrary} lib
+	 * @param {string} name
+	 * @param {number} deadline
+	 * @returns {Promise<boolean>}
+	 */
+	function stillInUse(lib, name, deadline) {
+		return lib.inUse(name).catch(function() { return false; }).then(function(/** @type {boolean} */ busy) {
+			if (!busy || Date.now() >= deadline)
+				return busy;
+			return new Promise(function(resolve) { setTimeout(resolve, IN_USE_POLL_MS); }).then(function() {
+				return stillInUse(lib, name, deadline);
+			});
+		});
+	}
+
 	// Called on Start for a local session: the selected world, or the
 	// game's default world (named after the game) created on first use.
 	/**
@@ -731,6 +766,16 @@
 		name = name || session.game;
 		session.world = name;
 		return made.then(function() {
+			// Another tab playing the same world holds its databases (OPFS);
+			// the engine would refuse it too, but only after loading.
+			return stillInUse(lib, name, Date.now() + IN_USE_GRACE_MS);
+		}).then(function(busy) {
+			if (busy) {
+				var error = new Error("“" + name + "” is open in another browser tab or window. " +
+					"Close it there, or choose another world.");
+				error.name = "LuantiWorldError";
+				throw error;
+			}
 			return lib.markPlayed(name).catch(function() {});
 		});
 	}

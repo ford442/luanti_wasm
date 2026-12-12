@@ -907,12 +907,15 @@ if(BUILD_CLIENT)
 			-sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,wasmMemory
 			-lidbfs.js
 			"SHELL:--js-library ${WASM_HEAP_CEILING}"
+			# The OPFS SQLite VFS's I/O loop (src/database/sqlite_vfs_opfs.cpp).
+			"SHELL:--js-library ${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js"
 			# First, so a browser that cannot run this build stops luanti.js
 			# before packages.js starts downloading or anything is reserved.
 			"SHELL:--pre-js ${WASM_BUILD_INFO}"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/startup.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/network.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/persistence.js"
+			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/storage.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/worlds.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/packages.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/runtime_media.js"
@@ -987,8 +990,10 @@ if(BUILD_CLIENT)
 			${WASM_BUILD_INFO}
 			${CMAKE_SOURCE_DIR}/client/web/startup.js
 			${WASM_HEAP_CEILING}
+			${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js
 			${CMAKE_SOURCE_DIR}/client/web/network.js
 			${CMAKE_SOURCE_DIR}/client/web/persistence.js
+			${CMAKE_SOURCE_DIR}/client/web/storage.js
 			${CMAKE_SOURCE_DIR}/client/web/worlds.js
 			${CMAKE_SOURCE_DIR}/client/web/packages.js
 			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js

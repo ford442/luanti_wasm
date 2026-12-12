@@ -28,6 +28,9 @@
 #include "gettext.h"
 #include "log.h"
 #include "util/string.h"
+#ifdef __EMSCRIPTEN__
+#include "database/sqlite_vfs_opfs.h"
+#endif
 
 #include <cassert>
 #include <iostream>
@@ -691,6 +694,14 @@ int ModApiMainMenu::l_delete_world(lua_State *L)
 		return 1;
 	}
 	const WorldSpec &spec = worlds[world_id];
+#ifdef __EMSCRIPTEN__
+	// The databases first: if they cannot go (another tab has the world
+	// open), the world stays listed and whole.
+	if (!opfs_vfs::remove_world_storage(spec.path)) {
+		lua_pushstring(L, "Failed to delete world");
+		return 1;
+	}
+#endif
 	if (!fs::RecursiveDelete(spec.path)) {
 		lua_pushstring(L, "Failed to delete world");
 		return 1;
