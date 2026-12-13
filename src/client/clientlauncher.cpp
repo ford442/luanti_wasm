@@ -240,6 +240,12 @@ bool ClientLauncher::run(const GameParams &game_params, const Settings &cmd_args
 				chat_backend
 			);
 			porting::emscripten_report_status("Returned to main menu", 100, "menu");
+#ifdef __EMSCRIPTEN__
+			// The page has no main menu to show this in: a world that did not
+			// start (another tab holds its databases, a mod error) says why.
+			if (!errordata.message.empty())
+				porting::emscripten_report_status(errordata.message, 100, "error");
+#endif
 #ifdef NDEBUG
 		} catch (std::exception &e) {
 			errordata.message = "Some exception: " + debug_describe_exc(e);

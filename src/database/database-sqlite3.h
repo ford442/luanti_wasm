@@ -33,6 +33,11 @@ protected:
 	// Check if a specific table exists
 	bool checkTable(const char *table);
 
+#ifdef __EMSCRIPTEN__
+	// Check if the database has any table (false for a new, empty file)
+	bool hasTables();
+#endif
+
 	// Check if a table has a specific column
 	bool checkColumn(const char *table, const char *column);
 

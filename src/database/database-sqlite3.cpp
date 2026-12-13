@@ -16,6 +16,10 @@
 
 #include <cassert>
 
+#ifdef __EMSCRIPTEN__
+#include "sqlite_vfs_opfs.h"
+#endif
+
 // When to print messages when the database is being held locked by another process
 // Note: I've seen occasional delays of over 250ms while running minetestmapper.
 enum {
@@ -122,17 +126,54 @@ void Database_SQLite3::openDatabase()
 				"save directory");
 	}
 
+#ifdef __EMSCRIPTEN__
+	// World databases live in OPFS, where fs::PathExists cannot see them:
+	// needs_create is decided from the schema once the file is open.
+	opfs_vfs::ensure_registered();
+#else
 	bool needs_create = !fs::PathExists(dbp);
+#endif
 
 	auto flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
 #ifdef SQLITE_OPEN_EXRESCODE
 	flags |= SQLITE_OPEN_EXRESCODE;
 #endif
+#ifdef __EMSCRIPTEN__
+	if (sqlite3_open_v2(dbp.c_str(), &m_database, flags, NULL) != SQLITE_OK) {
+		std::string msg = std::string("Failed to open SQLite3 database file ")
+			+ dbp + ": " + sqlite3_errmsg(m_database);
+		sqlite3_close(m_database);
+		m_database = nullptr;
+		// The player sees this text: say what is wrong (another tab has
+		// the world open, no space) instead of "unable to open database".
+		auto error = opfs_vfs::take_open_error();
+		if (error != opfs_vfs::OpenError::None) {
+			errorstream << msg << std::endl;
+			throw DatabaseException(opfs_vfs::describe(error));
+		}
+		throw DatabaseException(msg);
+	}
+#else
 	SQLOK(sqlite3_open_v2(dbp.c_str(), &m_database, flags, NULL),
 		std::string("Failed to open SQLite3 database file ") + dbp);
+#endif
 
 	SQLOK(sqlite3_busy_handler(m_database, Database_SQLite3::busyHandler,
 		m_busy_handler_data), "Failed to set SQLite3 busy handler");
+
+#ifdef __EMSCRIPTEN__
+	// One connection per file and no other process: keep the lock and the
+	// rollback journal open between transactions (the journal header is
+	// zeroed instead of the file being deleted), so a commit is only
+	// synchronous reads and writes on the OPFS I/O thread, never an
+	// asynchronous open or delete. Statement journals and temporary
+	// tables stay in memory instead of the proxied MEMFS.
+	SQLOK(sqlite3_exec(m_database, "PRAGMA locking_mode = EXCLUSIVE", NULL, NULL, NULL),
+		"Failed to set SQLite3 locking mode");
+	SQLOK(sqlite3_exec(m_database, "PRAGMA temp_store = MEMORY", NULL, NULL, NULL),
+		"Failed to set SQLite3 temp store");
+	bool needs_create = !hasTables();
+#endif
 
 	if (needs_create) {
 		createDatabase();
@@ -159,6 +200,22 @@ void Database_SQLite3::verifyDatabase()
 
 	m_initialized = true;
 }
+
+#ifdef __EMSCRIPTEN__
+bool Database_SQLite3::hasTables()
+{
+	assert(m_database);
+
+	sqlite3_stmt *m_stmt_tmp = nullptr;
+	PREPARE_STATEMENT(tmp, "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1;");
+
+	bool ret = sqlite3_vrfy_step(sqlite3_step(m_stmt_tmp),
+		"Failed to read the database schema");
+
+	FINALIZE_STATEMENT(tmp)
+	return ret;
+}
+#endif
 
 bool Database_SQLite3::checkTable(const char *table)
 {

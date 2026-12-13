@@ -36,9 +36,9 @@ import zipfile
 from playwright.sync_api import Page, sync_playwright
 
 from serve import create_server
-from test_first_playable import (CONFIG, DIG_ITEMS, PLACE_ITEMS, WORLDS, digest, dig_nodes,
-	format_page_error, grab_pointer, send_chat, sync_filesystem, wait_for_launcher,
-	wait_for_world)
+from test_first_playable import (CONFIG, DIG_ITEMS, PLACE_ITEMS, WORLDS, databases_on_opfs, digest,
+	dig_nodes, file_size, format_page_error, grab_pointer, send_chat, sync_filesystem,
+	wait_for_launcher, wait_for_saves, wait_for_world, wait_until_closed)
 
 GAME = "devtest"
 CONFIG_TEXT = (
@@ -122,22 +122,26 @@ def run(page: Page, base: str, console: list[str], scratch: Path, engine: str,
 		dug = dig_nodes(page, console)
 		thumb = f"{WORLDS}/Alpha/web_thumbnail.jpg"
 		page.wait_for_function("p => FS.analyzePath(p).exists", arg=thumb, timeout=60_000)
-		sync_filesystem(page)
-		page.wait_for_timeout(1500)  # let the engine's own periodic save land
-		sync_filesystem(page)
+		# Let the engine's own periodic saves land.
+		wait_for_saves(page, f"{WORLDS}/Alpha/map.sqlite")
 		before = digest(page, f"{WORLDS}/Alpha/map.sqlite")
-		map_bytes = page.evaluate("p => FS.stat(p).size", f"{WORLDS}/Alpha/map.sqlite")
+		map_bytes = file_size(page, f"{WORLDS}/Alpha/map.sqlite")
 		assert map_bytes > 64 * 1024, f"map.sqlite has only {map_bytes} bytes; no blocks were saved"
 	else:
-		page.evaluate("""p => {
+		# Written into the IDBFS tree, as an older build stored it: with OPFS
+		# the reload below moves it there (client/web/worlds.js) before the
+		# launcher shows it.
+		before = page.evaluate("""async p => {
 			const bytes = new Uint8Array(1 << 20);
 			for (let i = 0; i < bytes.length; i += 65536)
 				crypto.getRandomValues(bytes.subarray(i, i + 65536));
 			FS.writeFile(p + "/map.sqlite", bytes);
 			FS.writeFile(p + "/web_thumbnail.jpg", new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+			const hash = await crypto.subtle.digest("SHA-256", bytes);
+			return Array.from(new Uint8Array(hash),
+				part => part.toString(16).padStart(2, "0")).join("");
 		}""", f"{WORLDS}/Alpha")
 		sync_filesystem(page)
-		before = digest(page, f"{WORLDS}/Alpha/map.sqlite")
 		map_bytes = 1 << 20
 
 	# 3. Reload: export, delete, import.
@@ -146,6 +150,12 @@ def run(page: Page, base: str, console: list[str], scratch: Path, engine: str,
 	assert sorted(world_names(page)) == ["Alpha", "Beta"]
 	if play:
 		assert page.locator('.world-entry[data-world="Alpha"] img').count() == 1, "thumbnail shown"
+	if play and databases_on_opfs(page):
+		# OPFS was written in place until the reload, so the copy to round
+		# trip is the one the engine left: whole and no smaller.
+		wait_until_closed(page, f"{WORLDS}/Alpha")
+		assert file_size(page, f"{WORLDS}/Alpha/map.sqlite") >= map_bytes
+		before = digest(page, f"{WORLDS}/Alpha/map.sqlite")
 	assert digest(page, f"{WORLDS}/Alpha/map.sqlite") == before
 	# Use the Blob download path in every browser; the save picker would
 	# need a real user to answer it.

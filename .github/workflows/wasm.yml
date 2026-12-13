@@ -217,6 +217,13 @@ jobs:
       - name: World library (create, export, delete, import, share link) in Chrome
         run: python3 util/wasm/test_worlds_browser.py --browser "$(command -v google-chrome)"
 
+      # World databases on OPFS: the one-time move from IDBFS (backup and
+      # verified copies), a node that survives a reload, two tabs on one
+      # world refused without harm, and export/import on OPFS.
+      # wasm_porting.md, "World databases on OPFS".
+      - name: World databases on OPFS (migration, reload, two tabs) in Chrome
+        run: python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"
+
       # Firefox covers the library flow without entering a world (headless
       # Firefox on the runner has no WebGL). Not a gate until it has run
       # green here.

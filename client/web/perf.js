@@ -31,6 +31,17 @@
 	// Header words: version, capacity, words per frame, written.
 	var HEADER_WORDS = 4;
 
+	// The exports exist as soon as the module is instantiated, but calling
+	// one before the runtime is initialized aborts an ASSERTIONS build
+	// (EmscriptenProfile, EmscriptenDebug). postRun runs right after
+	// onRuntimeInitialized, with or without callMain.
+	var runtimeReady = false;
+	var postRun = Module["postRun"];
+	if (!Array.isArray(postRun))
+		postRun = postRun ? [postRun] : [];
+	postRun.push(function() { runtimeReady = true; });
+	Module["postRun"] = postRun;
+
 	/**
 	 * @typedef {Object} PerfRing
 	 * @property {Uint32Array} u32
@@ -45,7 +56,7 @@
 	function ring() {
 		var heap = Module["HEAPU8"];
 		var locate = Module["_luanti_perf_ring"];
-		if (!heap || typeof locate !== "function")
+		if (!runtimeReady || !heap || typeof locate !== "function")
 			return null;
 		var base = locate() >>> 0;
 		if (!base || base % 4)
@@ -248,7 +259,7 @@
 		var perf = Module["luantiPerf"];
 		var setScale = Module["_luanti_set_render_scale"];
 		var getScale = Module["_luanti_get_render_scale"];
-		if (typeof setScale !== "function" || typeof getScale !== "function")
+		if (!runtimeReady || typeof setScale !== "function" || typeof getScale !== "function")
 			return;
 		setScale(requested);
 		var scale = getScale();

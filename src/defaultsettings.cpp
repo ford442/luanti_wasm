@@ -530,7 +530,14 @@ void set_default_settings()
 	settings->setDefault("chat_message_max_size", "500");
 	settings->setDefault("chat_message_limit_per_10sec", "8.0");
 	settings->setDefault("chat_message_limit_trigger_kick", "50");
+#ifdef __EMSCRIPTEN__
+	// Web: world databases are in OPFS (src/database/sqlite_vfs_opfs.h), where
+	// each sync flushes the file and so each transaction is durable once it
+	// commits. NORMAL skips the second journal sync that FULL adds.
+	settings->setDefault("sqlite_synchronous", "1");
+#else
 	settings->setDefault("sqlite_synchronous", "2");
+#endif
 	settings->setDefault("map_compression_level_disk", "-1");
 	settings->setDefault("map_compression_level_net", "-1");
 	settings->setDefault("full_block_send_enable_min_time_from_building", "2.0");

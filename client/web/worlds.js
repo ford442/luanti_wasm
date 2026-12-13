@@ -5,11 +5,20 @@
 // World library: list, create, rename, duplicate, delete, export and import
 // singleplayer worlds stored under /home/web_user/.luanti/worlds.
 //
-// This is an Emscripten --pre-js that runs after persistence.js and installs
-// Module.luantiPersistence.library. Every operation runs on the browser main
-// thread against the Emscripten FS before the engine starts (the launcher
-// hides itself once callMain runs), so no world is ever open in SQLite while
-// it is copied, zipped or replaced.
+// This is an Emscripten --pre-js that runs after persistence.js and
+// storage.js and installs Module.luantiPersistence.library. Every operation
+// runs on the browser main thread before the engine starts (the launcher
+// hides itself once callMain runs), so no world of this tab is ever open in
+// SQLite while it is copied, zipped or replaced; a world another tab has open
+// is refused ("in-use").
+//
+// A world is its folder on the Emscripten filesystem (IDBFS) plus, when the
+// page uses OPFS (storage.js), its SQLite databases in OPFS. Changes that
+// touch both halves are recorded in storage.js's journal first, add to OPFS
+// before the folder is committed and remove from OPFS only after it is, so a
+// tab closed half way leaves a world whole or gone, never a mix. Worlds whose
+// databases are still on IDBFS (made before OPFS was used) are copied over
+// once, at startup, by prepareStorage below.
 //
 // Archives (.luantiworld) are plain zip files:
 //   luanti-world.json   manifest (format, engine, game, required content)
@@ -40,6 +49,18 @@
 
 	/** @typedef {{rel: string, path: string, size: number, mtime: number}} WorldFile One file below a world directory. */
 
+	/**
+	 * One file of a world wherever it is stored (worldContents).
+	 * @typedef {{rel: string, size: number, mtime: number, source: "idbfs" | "opfs",
+	 *   read: ChunkReader}} WorldEntry
+	 */
+
+	/**
+	 * What prepareStorage did (Module.luantiWorlds.migration()).
+	 * @typedef {{backend: string, migrated: string[], failed: Array<{world: string, error: string}>,
+	 *   backups: string[], recovered: string[]}} MigrationReport
+	 */
+
 	/** @typedef {{id: string, title: string, source: "bundled" | "installed"}} WorldGame */
 
 	/** @typedef {{usage: number | null, quota: number | null, persisted: boolean | null}} StorageInfo */
@@ -58,7 +79,7 @@
 	 */
 
 	/** @typedef {{write: (bytes: Uint8Array) => Promise<unknown>, close: () => Promise<unknown>}} ZipSink */
-	/** @typedef {(position: number, length: number) => Uint8Array<ArrayBuffer>} ChunkReader */
+	/** @typedef {(position: number, length: number) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>} ChunkReader */
 
 	/**
 	 * ZipWriter is an ES5 constructor function, which TypeScript 7 does not
@@ -80,7 +101,7 @@
 
 	/** @typedef {(done: number, total: number) => void} ProgressCallback */
 
-	/** @typedef {{writable?: WorldWritable, onProgress?: ProgressCallback, store?: boolean}} ExportOptions */
+	/** @typedef {{writable?: WorldWritable, onProgress?: ProgressCallback, store?: boolean, preferLegacy?: boolean}} ExportOptions */
 	/** @typedef {{name?: string, fileName?: string, source?: string, onProgress?: ProgressCallback}} ImportOptions */
 	/** @typedef {{fileName?: string, games?: WorldGame[]}} InspectOptions */
 	/** @typedef {{signal?: AbortSignal, onProgress?: ProgressCallback}} FetchOptions */
@@ -105,6 +126,20 @@
 	var ARCHIVE_FORMAT = 1;
 	var CHUNK = 1 << 20;
 	var MAX_CONF_BYTES = 256 * 1024;
+	// SQLite database files directly in a world folder; in OPFS when the page
+	// uses it (src/database/sqlite_vfs_opfs.cpp routes the same names).
+	var DATABASE = /^[^/]+\.sqlite(-journal|-wal)?$/;
+	// The first bytes of a rollback journal that still has to be played back.
+	// A journal without them (zeroed, as SQLite leaves it in exclusive
+	// locking mode) holds nothing and is not exported.
+	var HOT_JOURNAL = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+
+	var storage = Module["luantiStorage"] || null;
+	// storage.js, once it chose OPFS; null while worlds live wholly on IDBFS.
+	/** @returns {LuantiStorage | null} */
+	function opfs() {
+		return storage && storage["backend"]() === "opfs" ? storage : null;
+	}
 
 	// Caps for anything imported. The whole world lives in memory while IDBFS
 	// is the backend, so these are well below the Wasm heap limit. An embedder
@@ -252,6 +287,22 @@
 					"mtime": info.mtime ? +new Date(info.mtime) : Date.now()});
 		});
 		return out;
+	}
+
+	/**
+	 * @param {string} rel A path relative to the world folder.
+	 * @returns {boolean}
+	 */
+	function isDatabase(rel) {
+		return DATABASE.test(rel);
+	}
+
+	/**
+	 * @param {string} name
+	 * @returns {string} The main database a -journal or -wal belongs to.
+	 */
+	function mainOf(name) {
+		return name.replace(/-(journal|wal)$/, "");
 	}
 
 	/**
@@ -403,18 +454,31 @@
 		return name || fallback || "Imported world";
 	}
 
+	// A name is taken by a world folder, and (OPFS) by databases that have
+	// none: a new world must neither pick those up nor delete them.
+	/**
+	 * @param {string} name
+	 * @returns {Promise<boolean>}
+	 */
+	async function taken(name) {
+		if (exists(WORLDS + "/" + name))
+			return true;
+		var store = opfs();
+		return !!store && await store["worldExists"](name);
+	}
+
 	/**
 	 * @param {string} base
-	 * @returns {string}
+	 * @returns {Promise<string>}
 	 */
-	function uniqueName(base) {
+	async function uniqueName(base) {
 		base = sanitizeName(base);
-		if (!exists(WORLDS + "/" + base))
+		if (!(await taken(base)))
 			return base;
 		var stem = base.replace(/ \(\d+\)$/, "").slice(0, NAME_MAX - 6).replace(/[. ]+$/, "");
 		for (var n = 2; n < 1000; n++) {
 			var candidate = stem + " (" + n + ")";
-			if (!exists(WORLDS + "/" + candidate))
+			if (!(await taken(candidate)))
 				return candidate;
 		}
 		throw LibraryError("Too many worlds named " + base + ".", "name");
@@ -447,13 +511,49 @@
 
 	/**
 	 * @param {string} name
-	 * @returns {string}
+	 * @returns {Promise<string>}
 	 */
-	function requireFree(name) {
+	async function requireFree(name) {
 		var path = worldPath(name);
-		if (exists(path))
+		if (await taken(validateName(name)))
 			throw LibraryError("A world called " + name + " already exists.", "exists");
 		return path;
+	}
+
+	// The OPFS half of a world must not be read or changed while another
+	// tab's engine has it open. Right after a reload the previous page's
+	// workers keep their locks for a moment (about two seconds in Chrome), so
+	// a world only counts as open elsewhere once it stays busy for a while.
+	var IDLE_GRACE_MS = 5000;
+	var IDLE_POLL_MS = 250;
+
+	/**
+	 * @param {string} name
+	 * @returns {Promise<void>}
+	 */
+	async function requireIdle(name) {
+		var store = opfs();
+		if (!store)
+			return;
+		var deadline = Date.now() + IDLE_GRACE_MS;
+		while (await store["inUse"](name)) {
+			if (Date.now() >= deadline)
+				throw LibraryError("This world is open in another browser tab or window. " +
+					"Close it there, then try again.", "in-use");
+			await new Promise(function(resolve) { setTimeout(resolve, IDLE_POLL_MS); });
+		}
+	}
+
+	/**
+	 * A storage.js error as a library error, so the launcher shows it.
+	 * @param {any} error
+	 * @returns {any}
+	 */
+	function libraryError(error) {
+		if (error && error.name === "LuantiStorageError")
+			return LibraryError(error.message, error.code === "quota" ? "quota" :
+				error.code === "in-use" ? "in-use" : "storage");
+		return error;
 	}
 
 	// ------------------------------------------------------- library metadata
@@ -484,14 +584,99 @@
 		return meta;
 	}
 
+	// A world's files as the engine sees them: its folder, each database
+	// taken from OPFS or from the folder by the rule of the engine's VFS
+	// (src/database/sqlite_vfs_opfs.cpp): from OPFS once OPFS holds it (and
+	// no copy into OPFS is unfinished, which storage.js already leaves out),
+	// else from the folder. preferLegacy takes a database from the folder
+	// whenever the folder has one: the backup of a copy about to be removed.
 	/**
 	 * @param {string} name
-	 * @returns {LuantiWorld}
+	 * @param {boolean} [preferLegacy]
+	 * @returns {Promise<WorldEntry[]>}
 	 */
-	function describe(name) {
+	async function worldContents(name, preferLegacy) {
+		var path = WORLDS + "/" + name;
+		var local = walk(path, "");
+		var store = opfs();
+		var remote = store ? await store["worldFiles"](name) : [];
+		/** @type {Record<string, boolean>} */
+		var inOpfs = {};
+		remote.forEach(function(file) {
+			if (file["name"] === mainOf(file["name"]) && file["size"] > 0)
+				inOpfs[file["name"]] = true;
+		});
+		/** @type {Record<string, boolean>} */
+		var inFolder = {};
+		local.forEach(function(file) {
+			if (isDatabase(file.rel) && file.rel === mainOf(file.rel) && file.size > 0)
+				inFolder[file.rel] = true;
+		});
+		/** @param {string} main */
+		var fromOpfs = function(main) {
+			return !!inOpfs[main] && !(preferLegacy && inFolder[main]);
+		};
+		/** @type {WorldEntry[]} */
+		var out = [];
+		local.forEach(function(file) {
+			if (store && isDatabase(file.rel) && fromOpfs(mainOf(file.rel)))
+				return;
+			out.push({"rel": file.rel, "size": file.size, "mtime": file.mtime, "source": "idbfs",
+				"read": function(position, length) { return readRange(file.path, position, length); }});
+		});
+		remote.forEach(function(file) {
+			if (!fromOpfs(mainOf(file["name"])))
+				return;
+			var data = file["file"];
+			out.push({"rel": file["name"], "size": file["size"], "mtime": file["mtime"] || Date.now(),
+				"source": "opfs",
+				"read": async function(position, length) {
+					return new Uint8Array(await data.slice(position, position + length).arrayBuffer());
+				}});
+		});
+		out.sort(function(a, b) { return a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0; });
+		return out;
+	}
+
+	/**
+	 * Whether a database file belongs in an export: an empty write-ahead log
+	 * or a rollback journal with nothing to play back does not.
+	 * @param {WorldEntry} file
+	 * @returns {Promise<boolean>}
+	 */
+	async function worthExporting(file) {
+		if (!isDatabase(file.rel) || file.rel === mainOf(file.rel))
+			return true;
+		if (/-wal$/.test(file.rel))
+			return file.size > 0;
+		if (file.size < HOT_JOURNAL.length)
+			return false;
+		var head = await file.read(0, HOT_JOURNAL.length);
+		return HOT_JOURNAL.every(function(byte, i) { return head[i] === byte; });
+	}
+
+	/**
+	 * @param {string} name
+	 * @returns {Promise<LuantiWorld>}
+	 */
+	async function describe(name) {
 		var path = WORLDS + "/" + name;
 		var conf = parseConf(readText(path + "/world.mt", MAX_CONF_BYTES));
-		var files = walk(path, "");
+		var busy = false;
+		var store = opfs();
+		if (store)
+			busy = await store["inUse"](name);
+		/** @type {Array<{rel: string, size: number, mtime: number}>} */
+		var files;
+		try {
+			files = await worldContents(name);
+		} catch (error) {
+			if (!error || /** @type {any} */ (error).code !== "in-use")
+				throw error;
+			// Another tab has the databases open: list what can be seen.
+			busy = true;
+			files = walk(path, "");
+		}
 		var size = 0;
 		var newest = 0;
 		files.forEach(function(file) {
@@ -511,7 +696,8 @@
 			"created": Number(meta["created"]) || null,
 			"lastPlayed": Number(meta["lastPlayed"]) || null,
 			"modified": newest || null,
-			"hasThumbnail": exists(path + "/" + THUMBNAIL_FILE)
+			"hasThumbnail": exists(path + "/" + THUMBNAIL_FILE),
+			"inUse": busy
 		};
 	}
 
@@ -665,11 +851,24 @@
 		});
 	}
 
+	// Exports may only be called once the runtime is up: a migration backup
+	// is written before it (an ASSERTIONS build aborts on an early call), so
+	// the version CMake recorded in the build info comes first.
+	var runtimeReady = false;
+	var postRunHooks = Module["postRun"];
+	if (!Array.isArray(postRunHooks))
+		postRunHooks = postRunHooks ? [postRunHooks] : [];
+	postRunHooks.push(function() { runtimeReady = true; });
+	Module["postRun"] = postRunHooks;
+
 	/** @returns {string} */
 	function engineVersion() {
+		var build = Module["luantiBuild"];
+		if (build && build["version"])
+			return build["version"];
 		try {
 			var fn = Module["_luanti_engine_version"];
-			if (typeof fn === "function" && typeof UTF8ToString === "function")
+			if (runtimeReady && typeof fn === "function" && typeof UTF8ToString === "function")
 				return UTF8ToString(fn());
 		} catch (_) {}
 		return "unknown";
@@ -767,7 +966,7 @@
 			})();
 			try {
 				for (var position = 0; position < size; position += CHUNK) {
-					var chunk = readChunk(position, Math.min(CHUNK, size - position));
+					var chunk = await readChunk(position, Math.min(CHUNK, size - position));
 					crc = crc32(crc, chunk);
 					await input.write(chunk);
 				}
@@ -779,7 +978,7 @@
 			await pump;
 		} else {
 			for (var at = 0; at < size; at += CHUNK) {
-				var piece = readChunk(at, Math.min(CHUNK, size - at));
+				var piece = await readChunk(at, Math.min(CHUNK, size - at));
 				crc = crc32(crc, piece);
 				compressed += piece.length;
 				await this.write(piece);
@@ -1234,27 +1433,50 @@
 				megabytes(plan["uncompressedBytes"]) + " and " +
 				megabytes(Math.max(0, info["quota"] - info["usage"])) + " is free.", "quota");
 
-		var name = options["name"] ? validateName(options["name"]) : uniqueName(plan["name"]);
-		var target = requireFree(name);
+		var name = options["name"] ? validateName(options["name"]) : await uniqueName(plan["name"]);
+		var target = await requireFree(name);
 		mkdirs(WORLDS);
 		var staging = WORLDS + "/.import-" + Date.now().toString(36) +
 			Math.random().toString(36).slice(2, 8);
 		var progress = typeof options["onProgress"] === "function" ? options["onProgress"] : null;
 		var written = 0;
+		// The databases go straight to OPFS; the folder, committed last, makes
+		// the world exist (storage.js journal).
+		var store = opfs();
+		var finished = store ? await store["journal"]("import", [name]) : null;
 		try {
 			FS.mkdir(staging);
 			for (var i = 0; i < plan["_entries"].length; i++) {
 				var entry = plan["_entries"][i];
 				var rel = entry["path"].slice(plan["_prefix"].length);
+				/** @param {Uint8Array} chunk */
+				var counted = function(chunk) {
+					written += chunk.length;
+					if (progress)
+						progress(written, plan["uncompressedBytes"]);
+				};
+				if (store && isDatabase(rel)) {
+					var remote = await store["writer"](name, rel);
+					try {
+						// Sequential: each piece is written before the next is inflated.
+						await extractEntry(blob, entry, function(chunk) {
+							counted(chunk);
+							return remote["write"](chunk);
+						});
+						await remote["close"]();
+					} catch (error) {
+						await remote["abort"]();
+						throw error;
+					}
+					continue;
+				}
 				var dest = staging + "/" + rel;
 				mkdirs(dest.slice(0, dest.lastIndexOf("/")));
 				var output = FS.open(dest, "w");
 				try {
 					await extractEntry(blob, entry, function(chunk) {
 						FS.write(output, chunk, 0, chunk.length);
-						written += chunk.length;
-						if (progress)
-							progress(written, plan["uncompressedBytes"]);
+						counted(chunk);
 					});
 				} finally {
 					FS.close(output);
@@ -1274,10 +1496,18 @@
 			try {
 				removeTree(staging);
 			} catch (_) {}
-			throw error;
+			if (store && finished) {
+				await store["removeWorld"](name).catch(function(cleanup) {
+					console.error("Luanti: could not remove a failed import", cleanup);
+				});
+				await finished();
+			}
+			throw libraryError(error);
 		}
-		var result = describe(name);
+		var result = await describe(name);
 		await commit("import", {"world": name});
+		if (finished)
+			await finished();
 		return result;
 	}
 
@@ -1289,12 +1519,36 @@
 	 * @returns {Promise<Blob | null>}
 	 */
 	async function exportWorld(name, options) {
-		options = options || {};
 		await whenReady();
+		requireWorld(name);
+		await requireIdle(name);
+		try {
+			return await writeArchive(name, options || {});
+		} catch (error) {
+			throw libraryError(error);
+		}
+	}
+
+	// exportWorld without the readiness and in-use checks: also what
+	// prepareStorage backs a world up with, before storage is ready.
+	/**
+	 * @param {string} name
+	 * @param {ExportOptions} options
+	 * @returns {Promise<Blob | null>}
+	 */
+	async function writeArchive(name, options) {
 		var path = requireWorld(name);
-		var world = describe(name);
+		var world = await describe(name);
 		var conf = parseConf(readText(path + "/world.mt", MAX_CONF_BYTES));
-		var files = walk(path, "").filter(function(file) { return file.rel !== LIBRARY_FILE; });
+		/** @type {WorldEntry[]} */
+		var files = [];
+		var contents = await worldContents(name, options["preferLegacy"]);
+		for (var f = 0; f < contents.length; f++) {
+			if (contents[f].rel !== LIBRARY_FILE && await worthExporting(contents[f]))
+				files.push(contents[f]);
+		}
+		var bytes = 0;
+		files.forEach(function(file) { bytes += file.size; });
 		/** @type {LuantiWorldArchivePlan["content"]} */
 		var content = [{"type": "game", "name": world["game"]}];
 		Object.keys(conf).sort().forEach(function(key) {
@@ -1312,7 +1566,7 @@
 			"engine": engineVersion(),
 			"exported": new Date().toISOString(),
 			"files": files.length,
-			"bytes": world["size"],
+			"bytes": bytes,
 			"content": content
 		};
 		var memory = options["writable"] ? null : memorySink();
@@ -1327,12 +1581,14 @@
 			await writer.addBytes(MANIFEST_NAME, encoder.encode(JSON.stringify(manifest, null, "\t") + "\n"));
 			for (var i = 0; i < files.length; i++) {
 				var file = files[i];
-				await writer.add("world/" + file.rel, file.size, function(position, length) {
-					var bytes = readRange(file.path, position, length);
-					done += bytes.length;
+				await writer.add("world/" + file.rel, file.size, async function(position, length) {
+					var chunk = await file.read(position, length);
+					if (chunk.length !== length)
+						throw LibraryError(file.rel + " changed while it was exported.", "storage");
+					done += chunk.length;
 					if (progress)
-						progress(done, world["size"]);
-					return bytes;
+						progress(done, bytes);
+					return chunk;
 				}, file.mtime);
 			}
 			await writer.finish();
@@ -1343,6 +1599,270 @@
 		}
 		emit("export", {"world": name, "bytes": writer.offset});
 		return memory ? memory["blob"]() : null;
+	}
+
+	// ------------------------------------------------- IDBFS -> OPFS, startup
+
+	/** @type {MigrationReport} */
+	var migration = {"backend": "idbfs", "migrated": [], "failed": [], "backups": [], "recovered": []};
+
+	/** @returns {Promise<void>} */
+	function syncIdbfs() {
+		return new Promise(function(resolve, reject) {
+			FS.syncfs(false, /** @param {Error | null} error */ function(error) {
+				if (error)
+					reject(error);
+				else
+					resolve();
+			});
+		});
+	}
+
+	/**
+	 * Byte-for-byte comparison of a folder file with an OPFS one.
+	 * @param {string} path
+	 * @param {File} copy
+	 * @returns {Promise<boolean>}
+	 */
+	async function sameBytes(path, copy) {
+		var size = FS.stat(path).size;
+		if (copy.size !== size)
+			return false;
+		var step = 4 * CHUNK;
+		for (var position = 0; position < size; position += step) {
+			var length = Math.min(step, size - position);
+			var mine = readRange(path, position, length);
+			var theirs = new Uint8Array(await copy.slice(position, position + length).arrayBuffer());
+			if (theirs.length !== mine.length)
+				return false;
+			for (var i = 0; i < mine.length; i++) {
+				if (mine[i] !== theirs[i])
+					return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * @param {Uint8Array} head
+	 * @returns {boolean}
+	 */
+	function isHot(head) {
+		return head.length >= HOT_JOURNAL.length &&
+			HOT_JOURNAL.every(function(byte, i) { return head[i] === byte; });
+	}
+
+	// Whether a database's folder copy says the same as its OPFS copy:
+	// the same database file, and on both sides the same journal or none that
+	// would be played back.
+	/**
+	 * @param {LuantiStorage} store
+	 * @param {string} world
+	 * @param {string} main
+	 * @returns {Promise<boolean>}
+	 */
+	async function sameDatabase(store, world, main) {
+		var folder = WORLDS + "/" + world;
+		var names = [main, main + "-journal", main + "-wal"];
+		for (var i = 0; i < names.length; i++) {
+			var local = exists(folder + "/" + names[i]) ? folder + "/" + names[i] : null;
+			var copy = await store["file"](world, names[i]);
+			if (i === 1) {
+				var localHot = !!local && isHot(readRange(local, 0, HOT_JOURNAL.length));
+				var copyHot = !!copy && isHot(new Uint8Array(await copy.slice(0, HOT_JOURNAL.length).arrayBuffer()));
+				if (!localHot && !copyHot)
+					continue;
+				if (localHot !== copyHot)
+					return false;
+			}
+			if (i === 2 && (!local || !FS.stat(local).size) && (!copy || !copy.size))
+				continue;
+			if (!local || !copy || !(await sameBytes(local, copy)))
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Copies a folder file into OPFS and reads the copy back.
+	 * @param {LuantiStorage} store
+	 * @param {string} world
+	 * @param {string} name
+	 * @returns {Promise<void>}
+	 */
+	async function copyIntoOpfs(store, world, name) {
+		var path = WORLDS + "/" + world + "/" + name;
+		var size = FS.stat(path).size;
+		var out = await store["writer"](world, name);
+		try {
+			for (var position = 0; position < size; position += 4 * CHUNK)
+				await out["write"](readRange(path, position, Math.min(4 * CHUNK, size - position)));
+			await out["close"]();
+		} catch (error) {
+			await out["abort"]();
+			throw error;
+		}
+		var copy = await store["file"](world, name);
+		if (!copy || !(await sameBytes(path, copy)))
+			throw new Error(name + " did not read back the same from OPFS");
+	}
+
+	/**
+	 * The export prepareStorage keeps before it changes a world.
+	 * @param {LuantiStorage} store
+	 * @param {string} world
+	 * @returns {Promise<void>}
+	 */
+	async function backUp(store, world) {
+		var out = await store["backupWriter"](world);
+		/** @type {WorldWritable} */
+		var writable = /** @type {any} */ ({
+			"write": async function(/** @type {Blob} */ blob) {
+				await out["write"](new Uint8Array(await blob.arrayBuffer()));
+			},
+			"close": function() { return out["close"](); },
+			"abort": function() { return out["abort"](); }
+		});
+		try {
+			await writeArchive(world, {"writable": writable, "preferLegacy": true});
+		} catch (error) {
+			await out["abort"]();
+			throw error;
+		}
+		migration["backups"].push(world);
+	}
+
+	// Moves the databases a world still has in its folder into OPFS. For each
+	// one: back the world up (an export into OPFS, once), mark the database
+	// as being copied, copy its journal and then the database, read every
+	// copy back, remove the mark -- from here on OPFS is the database -- and
+	// only then delete the folder copies. A database that is already in OPFS
+	// wins; a folder copy that says something else is backed up first.
+	/**
+	 * @param {LuantiStorage} store
+	 * @param {string} world
+	 * @returns {Promise<boolean>} Whether a folder file was deleted.
+	 */
+	async function migrateWorld(store, world) {
+		var folder = WORLDS + "/" + world;
+		var local = children(folder).filter(function(name) {
+			var info = stat(folder + "/" + name);
+			return !!info && FS.isFile(info.mode) && isDatabase(name);
+		});
+		if (!local.length)
+			return false;
+		/** @type {Record<string, string[]>} */
+		var groups = {};
+		local.forEach(function(name) {
+			var main = mainOf(name);
+			(groups[main] = groups[main] || []).push(name);
+		});
+		var opfsNames = await store["worldEntries"](world);
+		var backedUp = false;
+		var deleted = false;
+		/** @param {string[]} names */
+		var dropLocal = function(names) {
+			names.forEach(function(name) { FS.unlink(folder + "/" + name); });
+			deleted = true;
+		};
+		var mains = Object.keys(groups).sort();
+		for (var i = 0; i < mains.length; i++) {
+			var main = mains[i];
+			var marked = opfsNames.indexOf(main + store["marker"]) !== -1;
+			var copy = marked ? null : await store["file"](world, main);
+			if (copy && copy.size > 0) {
+				if (!(await sameDatabase(store, world, main)) && !backedUp) {
+					await backUp(store, world);
+					backedUp = true;
+				}
+				dropLocal(groups[main]);
+				continue;
+			}
+			var info = stat(folder + "/" + main);
+			if (!info || !info.size)
+				continue; // A journal without a database, or an empty one: SQLite starts afresh.
+
+			if (!backedUp) {
+				var estimate = navigator.storage && navigator.storage.estimate ?
+					await navigator.storage.estimate().catch(/** @returns {null} */ function() { return null; }) : null;
+				var need = 0;
+				walk(folder, "").forEach(function(file) { need += file.size; });
+				// The backup (at most the world's size) and the copy.
+				need *= 2;
+				if (estimate && estimate.quota && estimate.quota - (estimate.usage || 0) < need * 1.1)
+					throw LibraryError("Not enough browser storage to move " + world + " (" +
+						megabytes(need) + " needed).", "quota");
+				await backUp(store, world);
+				backedUp = true;
+			}
+			var markerWriter = await store["writer"](world, main + store["marker"]);
+			await markerWriter["close"]();
+			var suffixes = ["-journal", "-wal", ""];
+			for (var j = 0; j < suffixes.length; j++) {
+				var name = main + suffixes[j];
+				if (groups[main].indexOf(name) !== -1)
+					await copyIntoOpfs(store, world, name);
+				else
+					await store["removeFile"](world, name);
+			}
+			await store["removeFile"](world, main + store["marker"]);
+			migration["migrated"].push(world + "/" + main);
+			dropLocal(groups[main]);
+		}
+		return deleted;
+	}
+
+	// Runs once, after IDBFS is loaded and before the engine can start
+	// (persistence.js holds its run dependency until this settles): choose the
+	// backend, finish world operations a closed tab left half done, and move
+	// worlds whose databases are still on IDBFS. A world that cannot be moved
+	// stays on IDBFS, where the engine keeps using it.
+	/**
+	 * @param {(text: string) => void} [onStatus]
+	 * @returns {Promise<MigrationReport>}
+	 */
+	async function prepareStorage(onStatus) {
+		if (!storage)
+			return migration;
+		migration["backend"] = await storage["decide"]();
+		var store = opfs();
+		if (!store)
+			return migration;
+		migration["recovered"] = await store["recover"](function(world) {
+			return isDir(WORLDS + "/" + world);
+		});
+		var worlds = isDir(WORLDS) ? children(WORLDS).filter(function(name) {
+			return name.charAt(0) !== "." && isDir(WORLDS + "/" + name);
+		}) : [];
+		var deleted = false;
+		for (var i = 0; i < worlds.length; i++) {
+			if (onStatus)
+				onStatus("Moving worlds to faster storage… (" + (i + 1) + " of " + worlds.length + ")");
+			try {
+				// Another tab is playing it: leave it alone; a later load
+				// moves it if it still needs moving.
+				if (await store["inUse"](worlds[i]))
+					continue;
+				if (await migrateWorld(store, worlds[i]))
+					deleted = true;
+			} catch (error) {
+				var message = String(error && /** @type {any} */ (error).message || error);
+				migration["failed"].push({"world": worlds[i], "error": message});
+				console.error("Luanti: " + worlds[i] + " stays on IDBFS:", error);
+			}
+		}
+		if (deleted) {
+			try {
+				await syncIdbfs();
+			} catch (error) {
+				// The folder copies come back on the next start and are
+				// recognised as identical to OPFS then.
+				console.error("Luanti: could not save the moved worlds' folders", error);
+			}
+		}
+		if (migration["migrated"].length)
+			console.info("Luanti: moved to OPFS: " + migration["migrated"].join(", "));
+		return migration;
 	}
 
 	// ----------------------------------------------------------- share links
@@ -1410,12 +1930,12 @@
 		"limits": function() { return Object.assign({}, limits); },
 		"ready": whenReady,
 		"list": function() {
-			return whenReady().then(function() {
+			return whenReady().then(/** @returns {Promise<LuantiWorld[]>} */ function() {
 				if (!isDir(WORLDS))
-					return [];
-				return children(WORLDS).filter(function(name) {
+					return Promise.resolve([]);
+				return Promise.all(children(WORLDS).filter(function(name) {
 					return name.charAt(0) !== "." && exists(WORLDS + "/" + name + "/world.mt");
-				}).map(describe);
+				}).map(describe));
 			});
 		},
 		/** @param {string} name */
@@ -1431,16 +1951,48 @@
 		"suggestName": function(base) {
 			return whenReady().then(function() { return uniqueName(base); });
 		},
+		// Whether another tab (or this one's engine) has the world open.
+		/** @param {string} name */
+		"inUse": function(name) {
+			return whenReady().then(function() {
+				requireWorld(name);
+				var store = opfs();
+				return store ? store["inUse"](name) : false;
+			});
+		},
+		// "opfs" or "idbfs": where world databases are kept in this page.
+		"backend": function() {
+			var store = opfs();
+			return store ? "opfs" : "idbfs";
+		},
+		// What the move to OPFS at startup did.
+		"migration": function() {
+			return JSON.parse(JSON.stringify(migration));
+		},
+		// The exports taken before a world's databases moved to OPFS.
+		/** @param {string} [name] */
+		"backups": function(name) {
+			var store = opfs();
+			return store ? store["backups"](name) : Promise.resolve([]);
+		},
+		/**
+		 * @param {string} world
+		 * @param {string} name
+		 */
+		"backupFile": function(world, name) {
+			var store = opfs();
+			return store ? store["backupFile"](world, name) : Promise.resolve(null);
+		},
 		"pathFor": worldPath,
 		/** @param {CreateOptions} [options] */
 		"create": function(options) {
 			options = options || {};
-			return whenReady().then(function() {
+			return whenReady().then(async function() {
 				var name = validateName(options["name"]);
 				var game = String(options["game"] || "");
 				if (!/^[a-z0-9_-]+$/.test(game))
 					throw LibraryError("Choose a game for the new world.", "game");
-				var path = requireFree(name);
+				var path = await requireFree(name);
 				// Same choice as loadGameConfAndInitWorld (src/content/subgames.cpp),
 				// when the game's files are already in the filesystem.
 				var backend = "sqlite3";
@@ -1471,7 +2023,7 @@
 				if (seed)
 					FS.writeFile(path + "/map_meta.txt", "seed = " + seed + "\n[end_of_params]\n");
 				writeLibraryMeta(path, {"created": Date.now(), "lastPlayed": null});
-				var result = describe(name);
+				var result = await describe(name);
 				return commit("create", {"world": name}).then(function() { return result; });
 			});
 		},
@@ -1480,16 +2032,40 @@
 		 * @param {string} to
 		 */
 		"rename": function(from, to) {
-			return whenReady().then(function() {
+			return whenReady().then(async function() {
 				var source = requireWorld(from);
 				var name = validateName(to);
 				if (name === from)
 					return describe(from);
-				var target = requireFree(name);
+				var target = await requireFree(name);
+				await requireIdle(from);
+				// OPFS has no portable directory rename: copy the databases to
+				// the new name, commit the folder, then drop the old copy.
+				var store = opfs();
+				var finished = store ? await store["journal"]("rename", [from, name]) : null;
+				if (store) {
+					try {
+						await store["copyWorld"](from, name);
+					} catch (error) {
+						await store["removeWorld"](name).catch(function() {});
+						if (finished)
+							await finished();
+						throw libraryError(error);
+					}
+				}
 				FS.rename(source, target);
 				var mt = target + "/world.mt";
 				FS.writeFile(mt, setConfValue(readText(mt, MAX_CONF_BYTES), "world_name", name));
-				var result = describe(name);
+				await save("library-rename");
+				if (store) {
+					await store["removeWorld"](from);
+					await store["moveBackups"](from, name).catch(function(error) {
+						console.error("Luanti: could not move the backups of " + from, error);
+					});
+					if (finished)
+						await finished();
+				}
+				var result = await describe(name);
 				return commit("rename", {"world": name, "from": from}).then(function() { return result; });
 			});
 		},
@@ -1498,12 +2074,17 @@
 		 * @param {string} [to]
 		 */
 		"duplicate": function(from, to) {
-			return whenReady().then(function() {
+			return whenReady().then(async function() {
 				var source = requireWorld(from);
-				var name = to ? validateName(to) : uniqueName(from + " copy");
-				var target = requireFree(name);
+				var name = to ? validateName(to) : await uniqueName(from + " copy");
+				var target = await requireFree(name);
+				await requireIdle(from);
+				var store = opfs();
+				var finished = store ? await store["journal"]("duplicate", [name]) : null;
 				var staging = WORLDS + "/.copy-" + Date.now().toString(36);
 				try {
+					if (store)
+						await store["copyWorld"](from, name);
 					copyTree(source, staging);
 					var mt = staging + "/world.mt";
 					FS.writeFile(mt, setConfValue(readText(mt, MAX_CONF_BYTES), "world_name", name));
@@ -1513,16 +2094,42 @@
 					try {
 						removeTree(staging);
 					} catch (_) {}
-					throw error;
+					if (store && finished) {
+						await store["removeWorld"](name).catch(function() {});
+						await finished();
+					}
+					throw libraryError(error);
 				}
-				var result = describe(name);
-				return commit("duplicate", {"world": name, "from": from}).then(function() { return result; });
+				var result = await describe(name);
+				return commit("duplicate", {"world": name, "from": from}).then(async function() {
+					if (finished)
+						await finished();
+					return result;
+				});
 			});
 		},
 		/** @param {string} name */
 		"remove": function(name) {
-			return whenReady().then(function() {
-				removeTree(requireWorld(name));
+			return whenReady().then(async function() {
+				var path = requireWorld(name);
+				await requireIdle(name);
+				// The folder goes first and is saved; its databases follow.
+				var store = opfs();
+				var finished = store ? await store["journal"]("delete", [name]) : null;
+				removeTree(path);
+				await save("library-delete");
+				if (store) {
+					try {
+						await store["removeWorld"](name);
+						await store["removeBackups"](name);
+					} catch (error) {
+						// The journal entry stays; the next start finishes the job.
+						console.error("Luanti: could not remove the storage of " + name, error);
+						return commit("delete", {"world": name});
+					}
+					if (finished)
+						await finished();
+				}
 				return commit("delete", {"world": name});
 			});
 		},
@@ -1566,6 +2173,7 @@
 		},
 		"importArchive": importArchive,
 		"fetchShared": fetchShared,
+		"_prepareStorage": prepareStorage,
 		"storage": storageInfo,
 		"requestPersistence": function() {
 			persistRequested = false;

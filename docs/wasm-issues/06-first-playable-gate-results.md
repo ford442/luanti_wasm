@@ -86,6 +86,19 @@ These runs do not change the status of #32 and #33, which need the manual
 browser pass. They do suggest the automated gate depends on the render mode
 on slow GPUs.
 
+## Re-run notes, 2026-12-12 (local, 4-core host, SwiftShader, Release build)
+
+After world databases moved to OPFS (`wasm_porting.md`, "World databases on
+OPFS"), no database I/O goes through the browser main thread.
+
+| Render mode | Result |
+|---|---|
+| `?render=proxy` (the build default) | **pass**, 3 of 3 runs, `luanti_web`: 8 placed, 5 dug |
+
+On OPFS a running world keeps writing its databases, so the reload step now
+waits for engine saves and checks that the databases are whole and stay
+byte-identical across a second load (see `doc/compiling/wasm.md`, step 7).
+
 ## Not yet run
 
 - **Chrome stable and Firefox stable, driven by a human.** Everything above

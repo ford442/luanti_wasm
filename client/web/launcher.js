@@ -249,7 +249,8 @@
 		"engine": "Starting engine",
 		"menu": "Main menu",
 		"loading": "Loading world",
-		"playing": "Entering world"
+		"playing": "Entering world",
+		"error": "The world stopped"
 	};
 
 	/**
@@ -271,6 +272,16 @@
 		if (state.activePhase === "menu") {
 			ui.loading.hidden = true;
 			ui.share.hidden = true;
+		}
+		// The engine ended the session with an error (client/clientlauncher.cpp):
+		// put the reason in front of the player, over whatever was showing.
+		if (state.activePhase === "error" && message) {
+			ui.loading.hidden = false;
+			ui.loading.style.opacity = "1";
+			ui.loading.style.pointerEvents = "";
+			ui.loadingPhase.textContent = phaseLabels["error"];
+			ui.loadingStatus.textContent = message;
+			showError(message);
 		}
 		if (state.activePhase === "playing") {
 			startBackgroundContent();

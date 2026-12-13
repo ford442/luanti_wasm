@@ -13,6 +13,9 @@
 #include "inventorymanager.h" // deserializing InventoryLocations
 #include "sqlite3.h"
 #include "filesys.h"
+#ifdef __EMSCRIPTEN__
+#include "database/sqlite_vfs_opfs.h"
+#endif
 
 #define POINTS_PER_NODE (16.0f)
 
@@ -237,6 +240,10 @@ bool RollbackManager::initDatabase()
 {
 	verbosestream << "RollbackManager: Database connection setup" << std::endl;
 
+#ifdef __EMSCRIPTEN__
+	// rollback.sqlite is a world database like map.sqlite (OPFS).
+	opfs_vfs::ensure_registered();
+#endif
 	SQLOK(sqlite3_open_v2(database_path.c_str(), &db,
 			SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL));
 

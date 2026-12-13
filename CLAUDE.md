@@ -60,6 +60,7 @@ python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size r
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
 python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"  # 2 GiB refused -> still starts
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
+python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"      # world SQLite on OPFS: IDBFS migration, reload, two-tab refusal, export/import
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)" # stale-binary regression
 npm ci && npm run proxy:install               # once: lint/typecheck tooling + proxy deps
 npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++ Module-contract check
@@ -113,6 +114,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `util/wasm/packages.json`, `build_packages.py` | Source of truth for the streamed asset packages (core, one per game, songs) → `assets/<name>.<hash>.data` + `asset-manifest.json` |
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
 | `src/porting_emscripten.cpp/h` | IDBFS mount, `emscripten_sync_filesystem()` |
+| `src/database/sqlite_vfs_opfs.cpp`, `client/web/library_opfs_vfs.js`, `storage.js` | World SQLite on OPFS: a VFS served by one I/O pthread, plus the main-thread side (migration from IDBFS, backups, crash journal) |
 | `src/porting.cpp` | Sets `path_share="/"`, `path_user="/home/web_user/.luanti"` under WASM |
 | `src/network/socket.cpp` | Emscripten `UDPSocket` (loopback + WebSocket proxy) under `#ifdef __EMSCRIPTEN__` |
 | `src/threading/thread.cpp` | No-op `setName()` / `bindToProcessor()` for Emscripten |
@@ -126,7 +128,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `util/content/generate_luanti_web_textures.py` | Regenerates every `games/luanti_web` texture |
 
 ### WASM Port Status (see `wasm_porting.md` — authoritative)
-- Compile, FS init, IDBFS persistence, streamed asset packages (no monolithic `luanti.data`): done
+- Compile, FS init, IDBFS persistence, world SQLite on OPFS, streamed asset packages (no monolithic `luanti.data`): done
 - Main loop: `-sPROXY_TO_PTHREAD=1` + `-sOFFSCREEN_FRAMEBUFFER=1` (not ASYNCIFY / `emscripten_set_main_loop`)
 - Networking: WebSocket proxy (`util/wasm/proxy/`, Node `ws`), not WebRTC
 - Sound (Ogg/Vorbis ports, `ENABLE_SOUND=TRUE` in preset) and input/launcher: implemented

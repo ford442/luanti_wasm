@@ -463,7 +463,18 @@ Server::~Server()
 
 	// Write any changes before deletion.
 	if (m_mod_storage_database) {
+#ifdef __EMSCRIPTEN__
+		// A database that never opened (a world another tab holds, OPFS)
+		// throws here again; out of a destructor that would abort the page
+		// instead of showing why the world did not start.
+		try {
+			m_mod_storage_database->endSave();
+		} catch (const DatabaseException &e) {
+			errorstream << "Server: could not save mod storage: " << e.what() << std::endl;
+		}
+#else
 		m_mod_storage_database->endSave();
+#endif
 		porting::emscripten_mark_persistence_dirty(
 			porting::EmscriptenPersistenceReason::Periodic);
 	}

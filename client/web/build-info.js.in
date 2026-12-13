@@ -9,6 +9,9 @@
 // are the very values passed to -sINITIAL_MEMORY and -sMAXIMUM_MEMORY.
 Module["luantiBuild"] = {
 	"type": "@CMAKE_BUILD_TYPE@",
+	// The engine's g_version_string, readable before the runtime starts
+	// (client/web/worlds.js writes it into archives and migration backups).
+	"version": "@VERSION_STRING@",
 	"simd": @WASM_BUILD_SIMD@,
 	"lto": @WASM_BUILD_LTO@,
 	"malloc": "@WASM_BUILD_MALLOC@",

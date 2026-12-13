@@ -143,21 +143,21 @@ def scenario_lose(browser: Browser, base: str, extra: str) -> None:
 def world_files(page: Page) -> dict:
 	"""What the world on disk looks like: world.mt and the two databases."""
 	return page.evaluate("""async world => {
-		const read = path => FS.analyzePath(path).exists ? FS.readFile(path) : null;
+		const read = %s;
 		const hash = async bytes => bytes ? Array.from(new Uint8Array(
 			await crypto.subtle.digest("SHA-256", bytes)),
 			b => b.toString(16).padStart(2, "0")).join("") : null;
 		const header = bytes => bytes ?
 			new TextDecoder().decode(bytes.subarray(0, 15)) : null;
-		const map = read(world + "/map.sqlite");
-		const players = read(world + "/players.sqlite");
+		const map = await read(world + "/map.sqlite");
+		const players = await read(world + "/players.sqlite");
 		return {
-			worldMt: await hash(read(world + "/world.mt")),
+			worldMt: await hash(await read(world + "/world.mt")),
 			mapHeader: header(map),
 			mapSize: map ? map.length : 0,
 			playersHeader: header(players)
 		};
-	}""", f"{playable.WORLDS}/devtest")
+	}""" % playable.READ_WORLD_FILE, f"{playable.WORLDS}/devtest")
 
 
 def scenario_restore(browser: Browser, base: str, extra: str,
