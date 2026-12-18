@@ -143,6 +143,11 @@ def main() -> int:
 						page: gl && Module.luantiDescribeWebGL(gl)
 					};
 				}""")
+				# The pool occupancy a thread-pool sizing run reads (see
+				# wasm_porting.md, "Thread pool sizing"). Not an assertion on
+				# the size: only that the engine reports one.
+				page.evaluate("Module._luanti_debug_thread_pool()")
+				pool = page.evaluate("Module.luantiThreadPool")
 				if args.screenshot:
 					page.screenshot(path=args.screenshot)
 				browser.close()
@@ -171,6 +176,9 @@ def main() -> int:
 	assert state["canvas"]["height"] == state["canvas"]["clientHeight"], state
 	assert abs(state["canvas"]["width"] / state["canvas"]["height"] - 1280 / 720) < 0.05, state
 	check_webgl_info(webgl)
+	assert pool and pool["total"] == pool["idle"] + pool["running"], pool
+	assert pool["atStart"] >= 1 and pool["running"] >= 1, pool
+	print("thread pool:", pool)
 	assert any("application worker" in message for message in messages), {
 		"state": state, "console": messages[-30:]}
 	print("generated Luanti browser startup passed:", state)

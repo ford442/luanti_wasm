@@ -810,8 +810,15 @@ if(BUILD_CLIENT)
 	endif()
 
 	if(EMSCRIPTEN)
-		set(WASM_PTHREAD_POOL_SIZE "10" CACHE STRING
-			"Pre-spawned pthread pool size (integer or JS expression, e.g. navigator.hardwareConcurrency)")
+		# Eight threads are there whatever the machine (app, server, 2+2
+		# connection, sound, OPFS I/O), and the emerge pool and the async Lua
+		# pool grow with the core count; see wasm_porting.md, "Thread pool
+		# sizing". So: 8 + the cores, at least 2 and at most 6 of them, giving
+		# 10 on a small machine (what it always was) and 14 on a big one.
+		# Evaluated by the glue on the main thread. No spaces, so it survives
+		# the link command line unquoted.
+		set(WASM_PTHREAD_POOL_SIZE "8+Math.max(2,Math.min(navigator.hardwareConcurrency||4,6))" CACHE STRING
+			"Pre-spawned pthread pool size (integer or JS expression, e.g. 10 or navigator.hardwareConcurrency; no spaces)")
 		# WASM_ENABLE_LTO / WASM_ENABLE_SIMD are applied to every target in
 		# the top-level CMakeLists.txt.
 		set(WASM_MALLOC "" CACHE STRING "Emscripten allocator override: dlmalloc, emmalloc or mimalloc (empty = default)")

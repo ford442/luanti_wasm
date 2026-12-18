@@ -166,9 +166,39 @@ double perf_last_frame_ms = 0.0; // application worker only
 std::atomic<std::uint64_t> g_stall_worst{0};
 std::atomic<std::uint32_t> g_server_step_worst_us{0};
 
+// Pool occupancy, read on the browser main thread (the pool belongs to its
+// glue). Emscripten 6.0.3 keeps idle workers in PThread.unusedWorkers and the
+// ones running a thread in PThread.pthreads; a thread that finds the pool
+// empty makes a new worker on demand, so idle + running above the size the
+// pool started with means -sPTHREAD_POOL_SIZE was too small.
+// Module.luantiThreadPool is {idle, running, total, atStart}, atStart being
+// the total when the engine's main() began (the configured pool size).
+void publish_thread_pool(bool first)
+{
+	MAIN_THREAD_EM_ASM({
+		var idle = PThread.unusedWorkers.length;
+		var running = Object.keys(PThread.pthreads).length;
+		var info = ({idle: idle, running: running, total: idle + running});
+		var prev = Module["luantiThreadPool"];
+		info.atStart = ($0 || !prev) ? info.total : prev.atStart;
+		Module["luantiThreadPool"] = info;
+		console.log("Luanti: thread pool " + info.total + " workers (" +
+			info.running + " running, " + info.idle + " idle), " +
+			info.atStart + " at start");
+	}, first ? 1 : 0);
+}
+
 } // namespace
 
 extern "C" {
+
+// Tests and the Profile-build procedure (wasm_porting.md, "Thread pool
+// sizing"): re-read the occupancy into Module.luantiThreadPool. Callable
+// from the page or from the engine.
+EMSCRIPTEN_KEEPALIVE void luanti_debug_thread_pool()
+{
+	publish_thread_pool(false);
+}
 
 EMSCRIPTEN_KEEPALIVE void luanti_set_memory_ceiling(std::uint32_t bytes)
 {
@@ -357,6 +387,7 @@ void emscripten_validate_main_loop()
 			"Luanti: clock=emscripten_get_now t_ms=%.3f getTimeMs=%llu",
 			emscripten_get_now(),
 			(unsigned long long)porting::getTimeMs());
+	publish_thread_pool(true);
 }
 
 void emscripten_service_browser_frame()

@@ -445,6 +445,8 @@ interface LuantiModule {
 	_luanti_frame_clock_last_dtime_ms?: () => number;
 	/** launcher-glloss.js, tests: lose the WebGL context owned by the engine worker. */
 	_luanti_debug_lose_webgl_context?: () => void;
+	/** Tests, wasm_porting.md "Thread pool sizing": re-read the worker pool occupancy into `luantiThreadPool`. */
+	_luanti_debug_thread_pool?: () => void;
 	/** Tests: have the engine re-read its context's attributes into `luantiWebGLInfoNow` at the next frame. */
 	_luanti_debug_query_webgl_attributes?: () => void;
 	/** launcher-input.js: the UTF-8 buffer luanti_web_text_input reads, and its size. */
@@ -514,6 +516,13 @@ interface LuantiModule {
 		attempt: number;
 		explicitSwap: boolean;
 	};
+	/**
+	 * Worker pool occupancy (page only, written by the engine at startup and by
+	 * `_luanti_debug_thread_pool`). `total` is idle + running workers; `atStart` is the
+	 * total when the engine's main() began, which is -sPTHREAD_POOL_SIZE unless the glue
+	 * had already grown it. `total > atStart` later means threads outran the pool.
+	 */
+	luantiThreadPool?: { idle: number; running: number; total: number; atStart: number };
 	/** Tests: the same description, read again on request (`_luanti_debug_query_webgl_attributes`). */
 	luantiWebGLInfoNow?: LuantiModule["luantiWebGLInfo"];
 	/**

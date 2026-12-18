@@ -1120,7 +1120,7 @@ the CMake file wins; fix this table.
 | `-sALLOW_MEMORY_GROWTH=1` | Grow the heap dynamically |
 | `-sINITIAL_MEMORY=268435456` | 256 MiB starting heap (`WASM_INITIAL_MEMORY`) |
 | `-sMAXIMUM_MEMORY=2147549184` | 2 GiB + 64 KiB ceiling (`WASM_MAXIMUM_MEMORY`); `startup.js` hands the binary a smaller memory when the browser refuses it |
-| `-sPTHREAD_POOL_SIZE=10` | Pre-spawned worker pool (`WASM_PTHREAD_POOL_SIZE`) |
+| `-sPTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` | Pre-spawned worker pool, 10 to 14 by core count (`WASM_PTHREAD_POOL_SIZE`; "Thread pool sizing") |
 | `-sFETCH=1` | `emscripten_fetch` API |
 | `-sFORCE_FILESYSTEM=1` | Include FS support even if not auto-detected |
 | `-sEXIT_RUNTIME=0` | Keep browser callbacks and final persistence retries alive after `main()` returns |
@@ -1155,7 +1155,7 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY` | 256 MiB / 2 GiB + 64 KiB, from `WASM_INITIAL_MEMORY` / `WASM_MAXIMUM_MEMORY` in `src/CMakeLists.txt`, also written into `Module.luantiBuild` | same | same |
 | Memory ceiling actually granted | 2 GiB + 64 KiB, else 1 GiB, else 512 MiB: `client/web/startup.js`. **Measured:** reserved in 0.7-3.1 ms; with 2 GiB refused the same `luanti.wasm` reached the launcher and a world on 1 GiB and on 512 MiB (committed heap 256 MiB); with everything refused the launcher says why and the engine does not start ("Heap ceiling probe") | same | same |
 | Packed size, Brotli 11 (raw) | **Measured (Emscripten 3.1.61, not the CI-pinned 6.0.3):** `luanti.wasm` 2,690,745 B (10,641,925), `luanti.js` 88,105 B (467,558), `core` 3,140,060 B (9,334,893); a second `wasm-opt -O3` pass would save 5.0% of the Brotli size and is not shipped ("Download sizes") | not measured | not measured |
-| `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=10` (integer or JS expression) | same | same |
+| `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
 `-sDISABLE_EXCEPTION_CATCHING=0` was dropped: `-fexceptions` already implies it.
 
@@ -1682,6 +1682,57 @@ a black or half-drawn scene fails) and `bench_frame_time.py`. If every cell
 passes and the frame time does not regress, change the default to OFF. The
 flag is a link-time property of the one `luanti.wasm`, so it cannot be kept for
 WebGL1 only: either every cell passes or it stays on.
+
+### Thread pool sizing
+
+`-sPTHREAD_POOL_SIZE` pre-spawns workers so a `std::thread` does not have to
+round-trip through the browser main thread (which is also servicing proxied
+GL) before it can start. A pool that is too small does not fail: the glue makes
+a worker on demand, which is the slow path the pool exists to avoid, and an
+`ASSERTIONS` build (RelWithDebInfo / Profile) prints "Tried to spawn a new
+thread, but the thread pool is exhausted". Too large wastes a worker (stack,
+JS realm, a copy of the module) each.
+
+What the engine starts, counted from the sources (not yet measured in a
+running build):
+
+| Thread | Count |
+|---|---|
+| Application (`main`, the `PROXY_TO_PTHREAD` thread) | 1 |
+| `ServerThread` | 1 |
+| Connection send + receive, server and client | 4 |
+| `OpenALSoundManager` | 1 |
+| OPFS SQLite I/O thread (`sqlite_vfs_opfs.cpp`) | 1 |
+| Emerge threads | `min(4, max(1, cores - 2))`, further capped by memory / 1 GiB (musl reports little on the web, so probably 1) |
+| Mesh update threads | `wasm_mesh_threads`, default 1 |
+| Async Lua environment | starts at 1, grows with load up to `cores - 2` (not bounded by the pool) |
+
+So 8 are always there and 2 to 8 more depend on the machine. The default is
+now `8+Math.max(2,Math.min(navigator.hardwareConcurrency||4,6))`: 10 on a
+small machine (the old fixed number, so nothing gets smaller), 14 at six cores
+and above. The cap is the same 14 the issue proposed; `hardwareConcurrency + 4`
+alone was rejected because it would give 6 on a 2-core phone, below the 8
+threads that exist whatever the core count. This is a derived number, not a
+measured one: whether 14 is too many idle workers on a big machine, or too few
+once async Lua scales, is what the procedure below is for.
+
+To measure it, in a Profile build (`ASSERTIONS` on):
+
+1. Load the page, start a world, play for a minute (dig, walk to load new
+   map blocks, open the inventory).
+2. The console prints `Luanti: thread pool N workers (R running, I idle), S at
+   start` when the engine starts. Call `Module._luanti_debug_thread_pool()`
+   from the console and read `Module.luantiThreadPool`: `total` above `atStart`
+   means threads outran the pool and the pool should be that much bigger;
+   `idle` still well above zero after the world is running is what the pool
+   could give back.
+3. Search the console for "thread pool is exhausted".
+4. Repeat on a 4-core and an 8-core-or-more machine, since the variable part
+   follows the core count. Change the pool
+   with `-DWASM_PTHREAD_POOL_SIZE=<n or expression>`.
+
+`test_client_browser.py` prints the pool of the run it starts (and checks only
+that the engine reports one), so the number is in every CI log.
 
 ### Render thread
 
