@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -21,11 +24,35 @@ from build_packages import (
 import bench_startup
 import memory_import
 import size_report
-from package_demo import LAUNCHER_SCRIPTS, REQUIRED_OUTPUTS, package_demo
+from package_demo import package_demo
 from serve import create_server
+import web_files
 import write_launcher_config
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+@functools.lru_cache(maxsize=1)
+def generated_web_files() -> str:
+	"""web-files.json exactly as the build writes it: the real CMake function, run in script mode."""
+	cmake = shutil.which("cmake")
+	if not cmake:
+		raise RuntimeError("cmake is needed: the tests generate web-files.json with the build's own function")
+	with tempfile.TemporaryDirectory() as directory:
+		script = Path(directory) / "generate.cmake"
+		output = Path(directory) / "web-files.json"
+		script.write_text(
+			f'list(APPEND CMAKE_MODULE_PATH "{REPO / "cmake/Modules"}")\n'
+			"include(WasmWebFiles)\nwasm_web_files_json(json)\n"
+			f'file(WRITE "{output}" "${{json}}")\n', encoding="utf-8")
+		subprocess.run([cmake, "-P", str(script)], check=True, capture_output=True)
+		return output.read_text(encoding="utf-8")
+
+
+def web_files_of_the_build() -> web_files.WebFiles:
+	with tempfile.TemporaryDirectory() as directory:
+		(Path(directory) / web_files.FILE_NAME).write_text(generated_web_files(), encoding="utf-8")
+		return web_files.load(Path(directory))
 
 
 MEDIA_CONFIG = {"songs": {"src": "media", "url": "media/songs", "dest": "/g/songs",
@@ -47,7 +74,8 @@ def make_build(root: Path, media: bool = False) -> Path:
 	(tree / "worker.js").write_text('var BUILD_ID = "__LUANTI_BUILD_ID__";\n')
 	source = root / "bin"
 	source.mkdir()
-	for index, name in enumerate(REQUIRED_OUTPUTS):
+	(source / web_files.FILE_NAME).write_text(generated_web_files(), encoding="utf-8")
+	for index, name in enumerate(web_files_of_the_build().required_outputs):
 		(source / name).write_bytes(f"artifact {index}\n".encode())
 	config = {
 		"schema": 1,
@@ -56,7 +84,6 @@ def make_build(root: Path, media: bool = False) -> Path:
 			"game": {"mounts": [{"src": "game", "dest": "/game"}]},
 		},
 		"games": {"demo": {"packages": ["game"]}},
-		"shell": ["luanti.html", "luanti.js", "luanti.wasm"],
 		"verified": ["luanti.wasm"],
 		"serviceWorker": "worker.js",
 	}
@@ -89,7 +116,7 @@ class DemoToolsTest(unittest.TestCase):
 			self.assertIn(
 				"/releases/:version/asset-manifest.json\n  Cache-Control: no-cache", headers)
 			self.assertNotIn("luanti.data", headers)
-			for name in REQUIRED_OUTPUTS:
+			for name in web_files_of_the_build().required_outputs:
 				self.assertEqual(
 					(source / name).read_bytes(),
 					(destination / "releases" / "abc123" / name).read_bytes())
@@ -356,28 +383,82 @@ class DemoToolsTest(unittest.TestCase):
 	def test_every_script_the_shell_loads_ships_in_the_documented_order(self) -> None:
 		# The launcher is several classic scripts whose order matters
 		# (launcher.js creates window.luantiShell; launcher-start.js needs the
-		# three before it). A script that shell.html loads but a deploy list
-		# omits is a 404 and a dead launcher, so every list is checked here.
+		# three before it). A script that shell.html loads but the build does
+		# not ship is a 404 and a dead launcher. The lists live in one place,
+		# cmake/Modules/WasmWebFiles.cmake; this checks what shell.html and the
+		# docs say against what the build generates from it.
+		web = web_files_of_the_build()
 		shell = (REPO / "client/web/shell.html").read_text()
 		scripts = re.findall(r'<script src="([^"]+)"', shell)
 		launcher = [name for name in scripts if name.startswith("launcher") and name != "launcher-config.js"]
-		self.assertEqual(launcher, list(LAUNCHER_SCRIPTS), "shell.html order vs package_demo.LAUNCHER_SCRIPTS")
-		config = load_config(REPO / "util/wasm/packages.json")
-		deploy = (REPO / "util/wasm/deploy_1ink.py").read_text()
-		cmake = (REPO / "src/CMakeLists.txt").read_text()
+		self.assertEqual(launcher, list(web.launcher_scripts), "shell.html order vs WasmWebFiles.cmake")
 		for name in scripts:
-			self.assertIn(name, config["shell"], f"{name} missing from packages.json shell")
-			self.assertIn(name, REQUIRED_OUTPUTS, f"{name} missing from package_demo.REQUIRED_OUTPUTS")
-			self.assertIn(f'"{name}"', deploy, f"{name} missing from deploy_1ink.py")
-		for name in LAUNCHER_SCRIPTS:
-			self.assertIn(f"client/web/{name}", cmake, f"{name} missing from src/CMakeLists.txt")
+			self.assertIn(name, web.shell, f"{name} is loaded by shell.html but not shipped")
+		for name in web.launcher_scripts:
+			self.assertTrue((REPO / "client/web" / name).is_file(), name)
+		self.assertEqual(web.service_worker, "service-worker.js")
+		self.assertTrue((REPO / "client/web/service-worker.js").is_file())
+		# The build links and copies from those lists and writes the file.
+		cmake = (REPO / "src/CMakeLists.txt").read_text()
+		self.assertIn("include(WasmWebFiles)", cmake)
+		self.assertRegex(cmake, r"file\(GENERATE OUTPUT \"\$<TARGET_FILE_DIR:\$\{PROJECT_NAME\}>/web-files\.json\"")
+		# Nothing else keeps a list of them.
+		packages = load_config(REPO / "util/wasm/packages.json")
+		self.assertNotIn("shell", packages)
+		self.assertNotIn("shellOptional", packages)
+		for script in ("package_demo.py", "deploy_1ink.py", "build_packages.py"):
+			text = (REPO / "util/wasm" / script).read_text()
+			self.assertNotIn("launcher-connect.js", text, f"{script} keeps its own file list")
+			self.assertNotIn("videotexture.js", text, f"{script} keeps its own file list")
 		# The embedding guide states the order.
 		guide = (REPO / "doc/compiling/wasm-embedding.md").read_text()
 		section = guide.split("## Launcher scripts", 1)[1].split("\n## ", 1)[0]
-		positions = [section.index(name) for name in LAUNCHER_SCRIPTS]
+		positions = [section.index(name) for name in web.launcher_scripts]
 		self.assertEqual(positions, sorted(positions), "doc/compiling/wasm-embedding.md lists a different order")
 		# And the page-side contract (the only thing C++ may reach) is checked
 		# by util/wasm/check_module_contract.mjs, run by `npm run typecheck`.
+
+	def test_pre_js_list_is_written_once_and_documented_in_order(self) -> None:
+		cmake = (REPO / "src/CMakeLists.txt").read_text()
+		# One definition, turned into the link options and the relink dependencies.
+		self.assertEqual(cmake.count("SHELL:--pre-js"), 1, "the pre-js order is written once, as WASM_PRE_JS")
+		block = cmake.split("set(WASM_PRE_JS\n", 1)[1].split("\t\t)", 1)[0]
+		names = re.findall(r"client/web/([A-Za-z0-9_.-]+)\n", block)
+		self.assertEqual(len(names), len(set(names)), "a pre-js file is listed twice")
+		self.assertTrue(block.lstrip().startswith("${WASM_BUILD_INFO}"), "the build info comes first")
+		self.assertEqual(names[0], "startup.js", "startup.js is the first hand-written pre-js")
+		for name in names:
+			self.assertTrue((REPO / "client/web" / name).is_file(), name)
+		self.assertIn("${WASM_PRE_JS_OPTIONS}", cmake)
+		self.assertRegex(cmake, r"LINK_DEPENDS\s+\$\{WASM_PRE_JS\}")
+		# The flag matrix names them in the same order.
+		porting = (REPO / "wasm_porting.md").read_text()
+		row = next(line for line in porting.splitlines() if line.startswith("| `--pre-js <file>`"))
+		positions = [row.index(f"`{name}`") for name in names]
+		self.assertEqual(positions, sorted(positions), "wasm_porting.md lists another pre-js order")
+
+	def test_web_files_json_is_read_and_checked(self) -> None:
+		web = web_files_of_the_build()
+		self.assertEqual(web.shell[:3], ("luanti.html", "luanti.js", "luanti.wasm"))
+		self.assertEqual(web.required_outputs[-1], "service-worker.js")
+		self.assertNotIn("luanti.worker.js", web.shell)
+		self.assertEqual(web.shell_optional, ("luanti.worker.js",))
+		with tempfile.TemporaryDirectory() as temporary:
+			directory = Path(temporary)
+			with self.assertRaisesRegex(web_files.WebFilesError, "web-files.json is missing"):
+				web_files.load(directory)
+			(directory / "web-files.json").write_text("{", encoding="utf-8")
+			with self.assertRaisesRegex(web_files.WebFilesError, "not valid JSON"):
+				web_files.load(directory)
+			(directory / "web-files.json").write_text('{"schema": 99}', encoding="utf-8")
+			with self.assertRaisesRegex(web_files.WebFilesError, "schema"):
+				web_files.load(directory)
+			# The packaging steps refuse a build that did not write it.
+			with self.assertRaises(PackageError):
+				build_all(REPO, load_config(REPO / "util/wasm/packages.json"),
+					directory / "out", shell_dir=directory)
+			with self.assertRaises(web_files.WebFilesError):
+				package_demo(directory, directory / "site", "abc123")
 
 	def test_repository_launcher_config_names_no_proxy(self) -> None:
 		# No proxy address belongs in the client source: a deployment supplies its own.

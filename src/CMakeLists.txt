@@ -865,6 +865,33 @@ if(BUILD_CLIENT)
 		configure_file("${CMAKE_SOURCE_DIR}/client/web/build-info.js.in" "${WASM_BUILD_INFO}" @ONLY)
 		set(WASM_HEAP_CEILING "${CMAKE_CURRENT_BINARY_DIR}/luanti-heap-ceiling.js")
 		configure_file("${CMAKE_SOURCE_DIR}/client/web/heap_ceiling.js.in" "${WASM_HEAP_CEILING}" @ONLY)
+		# The page-side scripts linked into luanti.js with --pre-js, in the order
+		# they run (classic scripts, not ES modules; doc/compiling/wasm.md).
+		# The one list: it is turned into the link options below and into the
+		# relink dependencies further down. The generated build info is first,
+		# then startup.js, so a browser that cannot run this build stops
+		# luanti.js before packages.js starts downloading or anything is reserved.
+		set(WASM_PRE_JS
+			${WASM_BUILD_INFO}
+			${CMAKE_SOURCE_DIR}/client/web/startup.js
+			${CMAKE_SOURCE_DIR}/client/web/network.js
+			${CMAKE_SOURCE_DIR}/client/web/persistence.js
+			${CMAKE_SOURCE_DIR}/client/web/storage.js
+			${CMAKE_SOURCE_DIR}/client/web/worlds.js
+			${CMAKE_SOURCE_DIR}/client/web/packages.js
+			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js
+			${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js
+			${CMAKE_SOURCE_DIR}/client/web/webgl_info.js
+			${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js
+			${CMAKE_SOURCE_DIR}/client/web/perf.js
+			${CMAKE_SOURCE_DIR}/client/web/present.js
+		)
+		set(WASM_PRE_JS_OPTIONS "")
+		foreach(pre_js IN LISTS WASM_PRE_JS)
+			list(APPEND WASM_PRE_JS_OPTIONS "SHELL:--pre-js ${pre_js}")
+		endforeach()
+		# The page's own files (launcher scripts, copied assets, web-files.json).
+		include(WasmWebFiles)
 		# Emscripten ports and WebAssembly-specific linker flags
 		target_compile_options(${PROJECT_NAME} PRIVATE
 			-pthread
@@ -922,21 +949,7 @@ if(BUILD_CLIENT)
 			"SHELL:--js-library ${WASM_HEAP_CEILING}"
 			# The OPFS SQLite VFS's I/O loop (src/database/sqlite_vfs_opfs.cpp).
 			"SHELL:--js-library ${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js"
-			# First, so a browser that cannot run this build stops luanti.js
-			# before packages.js starts downloading or anything is reserved.
-			"SHELL:--pre-js ${WASM_BUILD_INFO}"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/startup.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/network.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/persistence.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/storage.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/worlds.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/packages.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/runtime_media.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/webgl_info.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/perf.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/present.js"
+			${WASM_PRE_JS_OPTIONS}
 			"SHELL:--shell-file ${CMAKE_SOURCE_DIR}/client/web/shell.html"
 			# Assets are NOT preloaded. util/wasm/packages.json lists the
 			# packages (core engine data, one per game, optional songs);
@@ -987,54 +1000,38 @@ if(BUILD_CLIENT)
 		if(NOT EXISTS "${LUANTI_WEB_LAUNCHER_CONFIG}")
 			message(FATAL_ERROR "LUANTI_WEB_LAUNCHER_CONFIG does not exist: ${LUANTI_WEB_LAUNCHER_CONFIG}")
 		endif()
-		# The launcher is one script per concern; shell.html loads them in this
-		# order (doc/compiling/wasm-embedding.md). The list also lives in
-		# util/wasm/{packages.json,package_demo.py,deploy_1ink.py}; the
-		# test_demo_tools.py check fails when they disagree with shell.html.
-		set(WASM_LAUNCHER_SCRIPTS
-			${CMAKE_SOURCE_DIR}/client/web/launcher.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-connect.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-library.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-input.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-glloss.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-update.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-start.js
-		)
+		# The page's files, from cmake/Modules/WasmWebFiles.cmake (the one list
+		# the build, web-files.json and the packaging scripts all use).
+		set(WASM_LAUNCHER_SCRIPTS "")
+		foreach(name IN LISTS WASM_LAUNCHER_SCRIPT_NAMES)
+			list(APPEND WASM_LAUNCHER_SCRIPTS ${CMAKE_SOURCE_DIR}/client/web/${name})
+		endforeach()
+		set(WASM_STATIC_SHELL_FILES "")
+		foreach(name IN LISTS WASM_STATIC_SHELL_NAMES)
+			list(APPEND WASM_STATIC_SHELL_FILES ${CMAKE_SOURCE_DIR}/client/web/${name})
+		endforeach()
+		# Relinking is what re-runs the copy below, so every input is a link dependency.
 		set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
-			${WASM_BUILD_INFO}
-			${CMAKE_SOURCE_DIR}/client/web/startup.js
+			${WASM_PRE_JS}
 			${WASM_HEAP_CEILING}
 			${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js
-			${CMAKE_SOURCE_DIR}/client/web/network.js
-			${CMAKE_SOURCE_DIR}/client/web/persistence.js
-			${CMAKE_SOURCE_DIR}/client/web/storage.js
-			${CMAKE_SOURCE_DIR}/client/web/worlds.js
-			${CMAKE_SOURCE_DIR}/client/web/packages.js
-			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js
-			${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js
-			${CMAKE_SOURCE_DIR}/client/web/webgl_info.js
-			${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js
-			${CMAKE_SOURCE_DIR}/client/web/perf.js
-			${CMAKE_SOURCE_DIR}/client/web/present.js
 			${CMAKE_SOURCE_DIR}/client/web/shell.html
 			${WASM_LAUNCHER_SCRIPTS}
-			${CMAKE_SOURCE_DIR}/client/web/launcher.css
+			${WASM_STATIC_SHELL_FILES}
 			${LUANTI_WEB_LAUNCHER_CONFIG}
-			${CMAKE_SOURCE_DIR}/client/web/theater.js
-			${CMAKE_SOURCE_DIR}/client/web/videotexture.js
-			${CMAKE_SOURCE_DIR}/client/web/manifest.webmanifest
-			${CMAKE_SOURCE_DIR}/client/web/service-worker.js
-			${CMAKE_SOURCE_DIR}/client/web/luanti-web.svg
+			${CMAKE_SOURCE_DIR}/client/web/${WASM_SERVICE_WORKER_NAME}
 			${CMAKE_SOURCE_DIR}/client/web/.htaccess
 		)
+		# web-files.json: which files make up this build's page. Read by
+		# util/wasm/build_packages.py (the manifest and service worker),
+		# package_demo.py and deploy_1ink.py instead of lists of their own.
+		wasm_web_files_json(WASM_WEB_FILES_JSON)
+		file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${PROJECT_NAME}>/web-files.json"
+			CONTENT "${WASM_WEB_FILES_JSON}")
 		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different
 				${WASM_LAUNCHER_SCRIPTS}
-				${CMAKE_SOURCE_DIR}/client/web/launcher.css
-				${CMAKE_SOURCE_DIR}/client/web/theater.js
-				${CMAKE_SOURCE_DIR}/client/web/videotexture.js
-				${CMAKE_SOURCE_DIR}/client/web/manifest.webmanifest
-				${CMAKE_SOURCE_DIR}/client/web/luanti-web.svg
+				${WASM_STATIC_SHELL_FILES}
 				${CMAKE_SOURCE_DIR}/client/web/.htaccess
 				$<TARGET_FILE_DIR:${PROJECT_NAME}>
 			# The deployment's proxy regions (see LUANTI_WEB_LAUNCHER_CONFIG).
