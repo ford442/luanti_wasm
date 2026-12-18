@@ -38,8 +38,10 @@ the authority on flags.
   synchronous launcher, menu and game run on an application worker. No
   Asyncify and no `emscripten_set_main_loop`.
 - **Rendering:** WebGL2 then WebGL1 through a context ladder, in two render
-  modes (`proxy`, `offscreen`), with context-loss handling and an in-place
-  restore in proxy mode ("Render thread", "Context restore").
+  modes (`offscreen` by default through `auto`, `proxy` as the fallback),
+  with context-loss handling and an in-place restore in both modes ("Render
+  thread", "Context restore"). Post-processing and mipmaps are on by default
+  on WebGL2 ("Post-processing").
 - **Memory:** 256 MiB initial and 2 GiB + 64 KiB maximum. A browser that
   refuses that ceiling gets 1 GiB or 512 MiB from the same binary
   ("Heap ceiling probe").
@@ -1511,14 +1513,16 @@ logged and exposed as `Module.luantiWebGLInfo`. `desynchronized` is not set
 On `webglcontextlost` the engine pauses presenting and the launcher shows an
 overlay, flushes IndexedDB, and offers a reload. In proxy mode
 `webglcontextrestored` then rebuilds the GL resources in place (next
-section) and the game resumes without a reload.
+section) and the game resumes without a reload. In offscreen mode the engine
+does the same on a new context of its own.
 
 ### Context restore
 
-Proxy mode only. Offscreen, nothing ever restores the context (see the end of
-"Render thread"). While the context is lost, `CIrrDeviceSDL::run()` checks
-at the start of each frame whether the context is alive again
-(`emscripten_is_webgl_context_lost()`, or the restored event). As soon as it
+Both render modes. In proxy mode the browser restores the lost context;
+offscreen, the engine replaces it (end of this section). In proxy mode, while
+the context is lost, `CIrrDeviceSDL::run()` checks at the start of each frame
+whether the context is alive again (`emscripten_is_webgl_context_lost()`, or
+the restored event). As soon as it
 is, it runs `restoreAfterContextLoss()` on the engine thread, before anything
 is drawn. Waiting only for the event is not enough: the event reaches the
 engine thread while `SwapWindow()` idles, after one frame has already been
@@ -1571,6 +1575,22 @@ Copies this relies on, none of them new: `SourceImageCache::m_images`,
 `CVertexBuffer`/`CIndexBuffer::Data`, `CGUITTGlyphPage` images, and
 `g_imgCache`. Spike notes: issue #95.
 
+Offscreen mode cannot get its context back: the `webglcontextlost` event of
+the worker's `OffscreenCanvas` is dispatched only by the worker's event
+loop, which never runs, so nothing can call `preventDefault()` on it, which
+is what allows a restore. Listening for it would change nothing. Instead,
+from 500 ms after the loss and then every 500 ms, `run()` calls
+`restoreAfterContextLoss()`, which first asks
+`luanti_offscreen_replace_context()` for a new context of the same WebGL
+version on a new `OffscreenCanvas`. That context takes the lost one's place
+under the same Emscripten handle: `GLctx`, extensions, the `FULL_ES2` temporary
+buffers and the client-array state are set up as `GL.registerContext()` does.
+Step 1 is not needed (there is no `OFFSCREEN_FRAMEBUFFER`), and steps 2 and 3
+are the same as in proxy mode. If the browser refuses a new context, for
+example while its GPU process restarts, the overlay stays and the next
+attempt follows 500 ms later. The overlay is hidden after the next frame
+posted to the page.
+
 `?glrestore=off` (`Module.luantiWebGL.restore = "off"`) keeps the reload-only
 behaviour. `?glrestore=fail` makes every rebuild fail, which is how
 `test_webgl_context.py --scenario lose` tests that path. `--scenario restore`
@@ -1579,11 +1599,15 @@ stale-object WebGL warnings, a dig the server logs, and the saved world. On
 SwiftShader (2026-11-19) it passed: 170 → 195 colours, 2 digs. The dig was the
 flaky part in proxy mode, because the internal server starved until the world
 databases moved to OPFS (see "Frame-time baseline"); a control run with no
-context loss also once saw no dig.
+context loss also once saw no dig. In offscreen mode (2026-12-18, SwiftShader,
+4 cores) the scenario passed: 144 → 170 colours, no stale-object warnings, 1
+dig. In proxy mode the restore part passed but no dig reached the server
+afterwards, at this branch and at `a137e9c` before it, so that dig failure is
+not caused by the restore changes.
 
 ### Render thread
 
-`WASM_RENDER_THREAD` (CMake, default `proxy`) picks which thread owns the
+`WASM_RENDER_THREAD` (CMake, default `auto`) picks which thread owns the
 WebGL context; `?render=proxy|offscreen|auto` overrides it per page load, and
 `Module.luantiWebGLInfo.render` reports what was actually created.
 
@@ -1629,14 +1653,8 @@ worker too (`luanti_offscreen_destroy_context()`): without
 `OFFSCREENCANVAS_SUPPORT`, `emscripten_webgl_destroy_context()` always runs
 on the main thread, which has no such context.
 
-Post-processing stays off by default in both modes. Forced on, it crashes
-the proxied mode (`RuntimeError: null function` on the engine worker); in
-offscreen mode the first frames look right, but within seconds of flying the
-`bench_frame_time.py` path the terrain fades into sky colour until only the
-sky, a stray sky-coloured triangle and the HUD remain (SwiftShader,
-2026-11-11). `test_webgl_context.py`'s colour check does not catch that, as
-the sky gradient and HUD alone pass it; any change that turns post-processing
-on needs a screenshot along the benchmark path.
+Post-processing works in both modes since the fix described in
+"Post-processing".
 
 Pacing: one frame waits for the display while the worker renders the next.
 `present.js` acknowledges frames on `requestAnimationFrame` through a counter
@@ -1649,9 +1667,7 @@ acknowledges immediately; the 1 s cap on the wait is only a safety net.
 Context loss in offscreen mode: the worker never runs the `webglcontextlost`
 event, so `SwapWindow()` polls `isContextLost()` and calls
 `Module.luantiLauncher.notifyContextLost()`, which shows the same overlay as
-the DOM event. The context is never restored in this mode (nothing calls
-`preventDefault()` on the event); reloading is the recovery here, while proxy
-mode rebuilds in place (see "Context restore").
+the DOM event. The engine then replaces the context (see "Context restore").
 `Module.luantiLauncher.debugLoseContext()` triggers a loss in either mode.
 
 Per-frame main-thread queries are gone in both modes: canvas layout,
@@ -1659,6 +1675,53 @@ visibility and pointer-lock state are published into shared memory by
 main-thread listeners (`installBrowserPageState()`), instead of synchronous
 `MAIN_THREAD_EM_ASM` / `emscripten_get_*_status` calls from the frame loop.
 OpenAL calls from the sound thread are still proxied synchronously.
+
+### Post-processing
+
+On by default on WebGL2 (`enable_post_processing`, with `mip_map`), in both
+render modes; off on WebGL1, as on Android (no reliable depth textures).
+`defaultsettings.cpp` runs before there is a context, so
+`RenderingEngine::RenderingEngine()` sets the two defaults right after the
+device is created, from the version of the context actually created
+(`porting::emscripten_webgl_version()`, which reads
+`Module.luantiWebGLInfo.version`). `?webgl=1` or a browser without WebGL2
+therefore keeps them off. Every reader of the two settings runs after that
+point, and a value the player set still wins. Bloom, volumetric light, auto
+exposure, tone mapping and FXAA keep the engine's defaults (off).
+
+Why it used to fail: up to 2026-12-18, with post-processing forced on, the
+terrain faded into the sky colour while flying the `bench_frame_time.py` path
+in both modes, until only the sky, a stray triangle and the HUD were left.
+The cause was not a render-target format or the `OFFSCREEN_FRAMEBUFFER` blit
+but stale depth. `beginScene()` calls `COpenGLCoreCacheHandler::
+invalidateCachedState()` (web only) to resynchronise the GL state cache after
+`emscripten_webgl_commit_frame()`. It inverted the cached cull-face, depth-test
+and depth-mask flags. That only re-issues a call when the next wanted value
+already matches the real state, and it skips exactly the calls that change
+it. A frame ends with depth writes off (the HUD), so the cache then said
+"on", the depth clear that starts the next frame ran with depth writes off,
+and the 3D pass, which with post-processing draws into its own depth texture,
+was tested against the previous frames' depth. Geometry further away than
+anything drawn before never passed. Without post-processing the browser
+hands each frame a fresh default framebuffer in offscreen mode, which hid the
+bug. The cache now puts the real state back to what it records, so the next
+change is always issued.
+
+Checked on SwiftShader (2026-12-18) along the benchmark path, with
+screenshots every 2.5 s: terrain stays drawn in both modes with
+post-processing alone and with bloom, volumetric light, auto exposure, tone
+mapping and FXAA together (`docs/wasm-issues/images/webgl2-post-processing.jpg`).
+The `RuntimeError: null function` that forced-on post-processing used to
+raise in proxy mode (2026-11-11) did not happen at this revision. The colour
+targets are `RGB10_A2` (`post_processing_texture_bits` 10) with a
+`DEPTH_COMPONENT24` depth texture; bloom and exposure use `RGBA16F`, which
+needs `EXT_color_buffer_float` (enabled by Emscripten's `GL.initExtensions()`
+whenever the browser offers it; without it the engine skips bloom and
+exposure with a warning). Frame times are in "Frame-time baseline".
+
+Proxy mode logs a few `glDrawElements: Insufficient buffer size` WebGL
+warnings per session with post-processing on or off (offscreen: none). Its
+source is not found yet.
 
 ### AudioWorklet investigation (#138)
 
@@ -1715,8 +1778,20 @@ and runs `emscripten_webgl_commit_frame()`.
 | 2026-12-12 | world databases on OPFS, Release | proxy | same | SQLite on OPFS | 15.2-15.9 | 64-68 / 94-100 / 108-112 | 34-39 | 331 | 51.8-52.9 |
 | 2026-12-12 | world databases on OPFS, Release | proxy | same | SQLite on IDBFS (`?storage=idbfs`) | 16.1-16.3 | 63-64 / 97-98 / 113-120 | 40-45 | 328-329 | 48.9 |
 | 2026-12-12 | world databases on OPFS, Release | proxy | same | dummy | 14.4-14.7 | 69-71 / 98-99 / 111-117 | 23-30 | 331 | 56.2-56.3 |
+| 2026-12-18 | WebGL2 post-processing, Release | offscreen, PP on | SwiftShader, headless, 4 cores | SQLite on OPFS | 14.2-14.7 | 69-72 / 89-92 / 98-101 | 55 | 332-333 | 53.6 |
+| 2026-12-18 | same | offscreen, PP off | same | same | 18.1-18.5 | 51-53 / 76-78 / 83-88 | 45 | 331 | 53.4-53.9 |
+| 2026-12-18 | same | proxy, PP on | same | same | 9.8-10.1 | 102-104 / 131-139 / 144-161 | 52-62 | 333-334 | 49.9-50.8 |
+| 2026-12-18 | same | proxy, PP off | same | same | 11.1-11.6 | 90-92 / 124-130 / 139-142 | 50 | 331-334 | 49.0-50.5 |
 
-Ranges are over two to four runs, all with post-processing off.
+Ranges are over two to four runs. Rows before 2026-12-18 are all with
+post-processing off. The 2026-12-18 rows are two runs each, on another
+4-core host than the 2026-12-12 rows (its proxy rows are slower), with
+mipmaps on (the new WebGL2 default) and post-processing at its new WebGL2
+default (on) or set off (`--setting enable_post_processing=false`); no bloom
+or other effect. On this host and SwiftShader, offscreen draws 45% more
+frames per second than proxy with post-processing on (60% with it off), and
+post-processing adds about 35% to the median frame in offscreen mode and 13%
+in proxy mode.
 
 The first two proxy rows did not measure the scene the offscreen rows did.
 The server was starved: 0.13 globalsteps per second, with gaps of up to 19 s.
@@ -1740,8 +1815,10 @@ rasterises on the CPU and contends with the page for it, so neither number
 predicts a real GPU. The rows show that the proxy costs main-thread time
 that other threads need, not only frame time.
 
-No real-GPU numbers have been recorded yet. Record them before changing the
-default render mode, for example:
+No real-GPU numbers have been recorded yet. The default render mode became
+`auto` on 2026-12-18 because offscreen passed the same browser tests as
+proxy, including the context restore; the real-GPU comparison is still owed,
+for example:
 
 	python3 util/wasm/bench_frame_time.py --headed --gpu --query '&render=proxy'
 	python3 util/wasm/bench_frame_time.py --headed --gpu --query '&render=offscreen'
@@ -1804,8 +1881,8 @@ supplied to the one binary, not a second build), the `mimalloc` trial
 Still open: a SIMD second flavour (only if SIMD becomes the shipped build),
 shipping the second `wasm-opt` pass from a post-link step once its frame time
 is measured, the probe on a real phone (iOS Safari in particular), the
-mimalloc trial on the pinned 6.0.3 SDK, and re-enabling `enable_post_processing`
-(see "Render thread").
+and the mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
+on again on WebGL2 (see "Post-processing").
 
 ---
 

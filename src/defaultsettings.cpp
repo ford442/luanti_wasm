@@ -334,13 +334,15 @@ void set_default_settings()
 #ifndef __EMSCRIPTEN__
 	settings->setDefault("enable_post_processing", "true");
 #else
-	// PP render targets are not reliably presented through Emscripten's
-	// offscreen framebuffer commit path yet.
+	// On by default only on WebGL2, decided once the context exists
+	// (RenderingEngine::RenderingEngine); WebGL1 has no reliable depth
+	// textures, the same reason Android keeps it off.
 	settings->setDefault("enable_post_processing", "false");
 #endif
 	settings->setDefault("post_processing_texture_bits", "10");
 	settings->setDefault("directional_colored_fog", "true");
 	settings->setDefault("inventory_items_animations", "false");
+	// The web build turns this on for WebGL2 (RenderingEngine::RenderingEngine).
 	settings->setDefault("mip_map", "false");
 	settings->setDefault("bilinear_filter", "false");
 	settings->setDefault("trilinear_filter", "false");

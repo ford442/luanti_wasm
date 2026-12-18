@@ -136,8 +136,8 @@ if(TRUE)
 		if(EMSCRIPTEN)
 			# Which thread owns the WebGL context by default; the page can
 			# override it with ?render= (see "Render thread" in wasm_porting.md).
-			set(WASM_RENDER_THREAD "proxy" CACHE STRING
-				"Default WebGL owner: proxy (browser main thread), offscreen (engine worker, no fallback) or auto (offscreen, else proxy)")
+			set(WASM_RENDER_THREAD "auto" CACHE STRING
+				"Default WebGL owner: auto (offscreen, else proxy), offscreen (engine worker, no fallback) or proxy (browser main thread)")
 			set_property(CACHE WASM_RENDER_THREAD PROPERTY STRINGS proxy offscreen auto)
 			if(WASM_RENDER_THREAD STREQUAL "proxy")
 				set(WASM_RENDER_THREAD_ID 0)

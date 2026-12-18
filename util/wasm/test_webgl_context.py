@@ -12,10 +12,14 @@ Scenarios (each loads the game into a world):
   the launcher back. In proxy mode the context is then restored with
   ``?glrestore=fail``, so the engine's rebuild fails on purpose and the
   overlay must stay with its reload button: the fallback for a failed restore.
-* ``restore`` (proxy mode only): lose and restore the context, and the engine
-  must rebuild its GL resources in place: the overlay goes away without a
-  reload, the world is drawn again, frames keep coming, a dig reaches the
-  server, and the world saved before the loss is still there.
+  In offscreen mode the engine replaces the context by itself and the same
+  forced failure applies.
+* ``restore``: lose and restore the context, and the engine must rebuild its
+  GL resources in place: the overlay goes away without a reload, the world is
+  drawn again, frames keep coming, a dig reaches the server, and the world
+  saved before the loss is still there. Proxy mode: the page restores the
+  context (``restoreContext()``). Offscreen mode: nothing can restore the
+  worker's context, so the engine creates a new one in its place.
 * ``webgl1``: ``?webgl=1`` forces the WebGL1 fallback; the engine must still
   reach the world and report a version-1 context.
 * ``render``: the render mode actually chosen matches ``--render``, the canvas
@@ -25,9 +29,8 @@ Scenarios (each loads the game into a world):
 
 ``--render proxy|offscreen|auto`` runs every scenario in that render mode
 (``?render=``); without it the build default is used. In offscreen mode the
-context is lost through the engine (the page cannot reach it) and is never
-restored, because the worker never runs the event that would allow it; the
-``restore`` scenario is skipped there.
+context is lost through the engine (the page cannot reach it), and the engine
+recovers with a new context instead of a restored one.
 
 Run after a WASM build::
 
@@ -110,15 +113,14 @@ def scenario_lose(browser: Browser, base: str, extra: str) -> None:
 		assert ticks >= 20, ticks
 
 		# Restore with a rebuild that fails (?glrestore=fail): the overlay
-		# must stay and keep its reload button. Only the proxied context can
-		# be restored: offscreen, the worker never runs the context-lost
-		# event whose preventDefault() would allow it.
+		# must stay and keep its reload button. Proxy mode: the page restores
+		# the context. Offscreen: the engine replaces it on its own.
 		if not offscreen:
 			page.evaluate("window.luantiLoseContextExt.restoreContext()")
-			page.wait_for_function(
-				"Module.luantiLauncher.getGLState().restoreFailed >= 1", timeout=30_000)
-			assert any("WebGL context restore failed" in line for line in console), console[-30:]
-			assert not page.is_disabled("#luanti-gl-lost-reload")
+		page.wait_for_function(
+			"Module.luantiLauncher.getGLState().restoreFailed >= 1", timeout=30_000)
+		assert any("WebGL context restore failed" in line for line in console), console[-30:]
+		assert not page.is_disabled("#luanti-gl-lost-reload")
 		assert page.is_visible("#luanti-gl-lost")
 		assert page.evaluate("Module.luantiLauncher.getGLState().recovered") == 0
 		assert not errors, {"pageErrors": errors, "console": console[-30:]}
@@ -167,9 +169,7 @@ def scenario_restore(browser: Browser, base: str, extra: str,
 	page = open_game(browser, base, extra, console, errors, seed_config=True)
 	try:
 		info = page.evaluate("Module.luantiWebGLInfo")
-		if info.get("render") != "proxy":
-			print(f"context restore: skipped in {info.get('render')} mode")
-			return
+		offscreen = info.get("render") == "offscreen"
 		page.wait_for_timeout(4000)
 		before_colours = canvas_colours(page)
 		assert before_colours >= 8, f"canvas blank before the loss ({before_colours})"
@@ -183,7 +183,8 @@ def scenario_restore(browser: Browser, base: str, extra: str,
 		assert page.evaluate("Module.luantiLauncher.debugLoseContext()")
 		page.wait_for_selector("#luanti-gl-lost", state="visible", timeout=10_000)
 		page.wait_for_timeout(1000)
-		page.evaluate("window.luantiLoseContextExt.restoreContext()")
+		if not offscreen:
+			page.evaluate("window.luantiLoseContextExt.restoreContext()")
 		page.wait_for_function(
 			"Module.luantiLauncher.getGLState().recovered >= 1", timeout=60_000)
 		page.wait_for_selector("#luanti-gl-lost", state="hidden", timeout=10_000)

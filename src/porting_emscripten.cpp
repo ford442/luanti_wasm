@@ -670,6 +670,15 @@ const EmscriptenInputProbe &emscripten_input_probe()
 	return probe;
 }
 
+int emscripten_webgl_version()
+{
+	return MAIN_THREAD_EM_ASM_INT({
+		var info = Module["luantiWebGLInfo"];
+		var v = info ? info["version"] | 0 : 0;
+		return v === 1 || v === 2 ? v : 0;
+	});
+}
+
 } // namespace porting
 
 #endif // __EMSCRIPTEN__

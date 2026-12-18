@@ -442,12 +442,17 @@ introduced, close old tabs, clear site data, and hard-refresh once.
   Asyncify or `emscripten_set_main_loop()`.
 - Which thread owns the WebGL context is chosen per page load with
   `?render=proxy|offscreen|auto`; the default comes from the CMake option
-  `WASM_RENDER_THREAD` (default `proxy`). `proxy` keeps the context on the
-  browser main thread and proxies every GL call to it. `offscreen` creates it
-  on the engine worker and posts each finished frame to the page. `auto`
-  tries `offscreen` and falls back to `proxy`. `Module.luantiWebGLInfo.render`
+  `WASM_RENDER_THREAD` (default `auto`). `auto` tries `offscreen` and falls
+  back to `proxy`. `offscreen` creates the context on the engine worker and
+  posts each finished frame to the page. `proxy` keeps it on the browser main
+  thread and proxies every GL call to it. `Module.luantiWebGLInfo.render`
   reports what was created. Details and measurements: `wasm_porting.md`,
   "Render thread".
+- On a WebGL2 context, post-processing (`enable_post_processing`) and
+  mipmaps (`mip_map`) default to on; on WebGL1 (`?webgl=1`, or a browser
+  without WebGL2) they stay off, as on Android. Bloom, volumetric light, auto
+  exposure, tone mapping and FXAA keep the engine's defaults (off) and work
+  when turned on. `wasm_porting.md`, "Post-processing".
 - Initial memory is 256 MiB and may grow to 2 GiB + 64 KiB. A browser that
   refuses to reserve that ceiling (phones, 32-bit browsers) is not turned
   away: `client/web/startup.js` retries with 1 GiB and then 512 MiB and gives
