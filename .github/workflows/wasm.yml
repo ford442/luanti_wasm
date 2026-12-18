@@ -296,6 +296,7 @@ jobs:
         run: |
           python3 util/wasm/bench_frame_time.py \
             --browser "$(command -v google-chrome)" \
+            --query "&render=proxy" \
             --label "ci-swiftshader" \
             --output wasm-bench/frame-time.json \
             --screenshot wasm-bench/path-end.png

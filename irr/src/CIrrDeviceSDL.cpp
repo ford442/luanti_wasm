@@ -937,7 +937,7 @@ static int browserWebGLForcedMajor()
 //   "auto"      - offscreen if the browser can, otherwise proxy.
 // Absent: the build default, WASM_RENDER_THREAD in CMake.
 #ifndef LUANTI_WASM_RENDER_THREAD_DEFAULT
-#define LUANTI_WASM_RENDER_THREAD_DEFAULT 0
+#define LUANTI_WASM_RENDER_THREAD_DEFAULT 2
 #endif
 enum BrowserRenderMode
 {
