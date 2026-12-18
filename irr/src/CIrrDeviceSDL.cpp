@@ -981,6 +981,11 @@ static constexpr s32 OFFSCREEN_MAX_FRAMES_IN_FLIGHT = 1;
 static constexpr double OFFSCREEN_MAX_PRESENT_WAIT_MS = 1000.0;
 // Set by luanti_debug_lose_webgl_context() from the page (tests).
 static std::atomic<bool> g_debugLoseContext{false};
+// After a loss, how often a new context is tried (offscreen mode). The first
+// try waits a little too: a page that is itself being torn down (or a GPU
+// process that is restarting) would only refuse it.
+static constexpr double OFFSCREEN_REPLACE_INTERVAL_MS = 500.0;
+static double g_offscreenNextReplaceAttempt = 0.0;
 
 // Creates a WebGL context on a new OffscreenCanvas owned by the calling thread
 // and registers it with Emscripten's GL library, which then dispatches GL
@@ -1082,10 +1087,78 @@ static void destroyBrowserWebGLContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle)
 		emscripten_webgl_destroy_context(handle);
 }
 
+EM_JS(int, luanti_offscreen_context_lost, (), {
+	return !GLctx || GLctx.isContextLost() ? 1 : 0;
+});
+
 EM_JS(void, luanti_offscreen_lose_context, (), {
 	var ext = GLctx && GLctx.getExtension('WEBGL_lose_context');
 	if (ext)
 		ext.loseContext();
+});
+
+// Offscreen mode, after a context loss: the lost context can never come back
+// (its webglcontextlost event would only be dispatched by this worker's event
+// loop, which never runs, so nothing can call preventDefault() on it). Create
+// a new context of the same WebGL version on a new OffscreenCanvas and put it
+// in the place of the lost one, under the same handle, with the per-context
+// state registerContext() sets up. Every GL name the engine holds is then
+// dead, exactly as after a restored context in proxy mode, and
+// restoreAfterContextLoss() rebuilds them. 1: replaced, 0: not possible now
+// (the browser may refuse new contexts for a while after a GPU reset).
+EM_JS(int, luanti_offscreen_replace_context, (int handle, int width, int height), {
+	var context = GL.contexts[handle];
+	var old = context && context.GLctx;
+	if (!old || !old.canvas)
+		return 0;
+	var a = context.attributes || {};
+	var ctx = null;
+	try {
+		var canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
+		ctx = canvas.getContext(context.version == 2 ? 'webgl2' : 'webgl', {
+			'alpha': !!a['alpha'],
+			'depth': !!a['depth'],
+			'stencil': !!a['stencil'],
+			'antialias': false,
+			'premultipliedAlpha': true,
+			'preserveDrawingBuffer': false,
+			'powerPreference': 'high-performance',
+			'failIfMajorPerformanceCaveat': false
+		});
+	} catch (e) {
+		ctx = null;
+	}
+	if (!ctx || ctx.isContextLost())
+		return 0;
+	try {
+		old.canvas.GLctxObject = undefined;
+		ctx.canvas.GLctxObject = context;
+		context.GLctx = ctx;
+		context.initExtensionsDone = false;
+		GL.initExtensions(context);
+		if (context.clientBuffers) {
+			for (var i = 0; i < context.clientBuffers.length; i++) {
+				context.clientBuffers[i].enabled = false;
+				context.clientBuffers[i].clientside = false;
+			}
+		}
+		if (typeof GL.generateTempBuffers === 'function')
+			GL.generateTempBuffers(false, context);
+		GL.currArrayBuffer = 0;
+		GL.currElementArrayBuffer = 0;
+		ctx.currentArrayBufferBinding = 0;
+		ctx.currentElementArrayBufferBinding = 0;
+		ctx.currentPixelPackBufferBinding = 0;
+		ctx.currentPixelUnpackBufferBinding = 0;
+		if (GL.unpackAlignment)
+			ctx.pixelStorei(0x0CF5, GL.unpackAlignment);
+		// Points this thread's GLctx at the new context.
+		GL.makeContextCurrent(handle);
+	} catch (e) {
+		console.error('Luanti: could not replace the lost WebGL context', e);
+		return 0;
+	}
+	return 1;
 });
 
 // Module.luantiWebGL.swapSleepMs: milliseconds to sleep after presenting a
@@ -1600,6 +1673,14 @@ bool CIrrDeviceSDL::run()
 		if (g_webglContextRestored.exchange(false) ||
 				(webgl && !emscripten_is_webgl_context_lost(webgl)))
 			restoreAfterContextLoss();
+	}
+	// Offscreen mode: nothing restores the lost context, so try a new one
+	// (luanti_offscreen_replace_context()) every so often until the browser
+	// grants it. SwapWindow() idles 50 ms per frame meanwhile.
+	if (g_webglContextLost && g_offscreenRender && !g_restoreGivenUp &&
+			emscripten_get_now() >= g_offscreenNextReplaceAttempt) {
+		g_offscreenNextReplaceAttempt = emscripten_get_now() + OFFSCREEN_REPLACE_INTERVAL_MS;
+		restoreAfterContextLoss();
 	}
 
 	// Align CSS size with the engine. updateSizeAndScale must not assign
@@ -2164,8 +2245,14 @@ void CIrrDeviceSDL::SwapWindow()
 		const int presented = luanti_offscreen_present(&g_offscreenFramesAcked);
 		if (presented > 0) {
 			g_offscreenFramesSent++;
+			if (g_notifyRestoredOnCommit) {
+				g_notifyRestoredOnCommit = false;
+				notifyPageContextRestore(1);
+			}
 		} else if (presented < 0) {
 			g_webglContextLost = true;
+			g_restoreGivenUp = false;
+			g_offscreenNextReplaceAttempt = emscripten_get_now() + OFFSCREEN_REPLACE_INTERVAL_MS;
 			os::Printer::log("WebGL context lost; rendering paused", ELL_ERROR);
 			notifyPageContextLost();
 		}
@@ -2225,29 +2312,35 @@ void CIrrDeviceSDL::SwapWindow()
 #ifdef _IRR_EMSCRIPTEN_PLATFORM_
 void CIrrDeviceSDL::restoreAfterContextLoss()
 {
-	// Only the proxied context is ever restored: offscreen, the worker never
-	// runs the context-lost event whose preventDefault() would allow it.
 	const ContextRestoreMode mode = browserContextRestoreMode();
-	if (g_offscreenRender || mode == ContextRestoreMode::Off) {
-		os::Printer::log("WebGL context restored but GL resources are not "
-			"rebuilt in this mode; reload required", ELL_WARNING);
+	if (mode == ContextRestoreMode::Off) {
+		os::Printer::log("WebGL context restore is off (?glrestore=off); "
+			"reload required", ELL_WARNING);
 		g_restoreGivenUp = true;
 		notifyPageContextRestore(2);
 		return;
 	}
+	const auto webgl = reinterpret_cast<EMSCRIPTEN_WEBGL_CONTEXT_HANDLE>(Context);
+	// Offscreen: a new context in place of the lost one, else try again later.
+	// Proxy: the restored context, whose Emscripten state is rebuilt below.
+	if (g_offscreenRender && !(webgl &&
+			luanti_offscreen_replace_context(static_cast<int>(webgl), Width, Height)))
+		return;
 
 	notifyPageContextRestore(0);
 	const double start = emscripten_get_now();
-	const auto webgl = reinterpret_cast<EMSCRIPTEN_WEBGL_CONTEXT_HANDLE>(Context);
-	bool ok = webgl && VideoDriver && restoreEmscriptenContextState(webgl) &&
+	bool ok = webgl && VideoDriver &&
+		(g_offscreenRender || restoreEmscriptenContextState(webgl)) &&
 		emscripten_webgl_make_context_current(webgl) == EMSCRIPTEN_RESULT_SUCCESS &&
 		VideoDriver->recreateAfterContextLoss();
 	if (mode == ContextRestoreMode::Fail) {
 		os::Printer::log("WebGL restore failure forced by ?glrestore=fail", ELL_WARNING);
 		ok = false;
 	}
-	// Lost again while rebuilding: wait for the next restored event.
-	if (ok && emscripten_is_webgl_context_lost(webgl)) {
+	// Lost again while rebuilding: wait for the next restored event (proxy)
+	// or the next replacement (offscreen).
+	if (ok && (g_offscreenRender ? luanti_offscreen_context_lost() :
+			emscripten_is_webgl_context_lost(webgl))) {
 		os::Printer::log("WebGL context lost again during restore", ELL_WARNING);
 		return;
 	}
