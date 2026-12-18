@@ -111,6 +111,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 |------|---------|
 | `CMakePresets.json` | "Emscripten" preset (toolchain + flags) |
 | `src/CMakeLists.txt` | `EMSCRIPTEN` branches (~lines 335, 548, 811); link flags and the `luanti_packages` target |
+| `cmake/Modules/WasmWebFiles.cmake` | The one list of the page's files (launcher scripts, copied assets); the build writes `web-files.json` from it and `build_packages.py`/`package_demo.py`/`deploy_1ink.py` read that |
 | `util/wasm/packages.json`, `build_packages.py` | Source of truth for the streamed asset packages (core, one per game, songs) → `assets/<name>.<hash>.data` + `asset-manifest.json` |
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
 | `src/porting_emscripten.cpp/h` | IDBFS mount, `emscripten_sync_filesystem()` |

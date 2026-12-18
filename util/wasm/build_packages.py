@@ -34,6 +34,8 @@ import re
 import struct
 import sys
 
+import web_files
+
 MAGIC = b"LWP1"
 HASH_LENGTH = 12
 SKIP_NAMES = ("__pycache__",)
@@ -239,14 +241,20 @@ def build_all(root: Path, config: dict, output: Path, *, shell_dir: Path | None 
 
 	shell: dict[str, dict] = {}
 	if shell_dir is not None:
+		# Which files make up the page is the CMake build's to say
+		# (cmake/Modules/WasmWebFiles.cmake -> web-files.json).
+		try:
+			web = web_files.load(shell_dir)
+		except web_files.WebFilesError as error:
+			raise PackageError(str(error)) from None
 		verified = set(config.get("verified", []))
-		for name in config.get("shell", []):
+		for name in web.shell:
 			path = shell_dir / name
 			if not path.is_file():
 				raise PackageError(f"missing shell file {path}")
 			shell[name] = {"bytes": path.stat().st_size, "sha256": sha256_file(path),
 				"verify": name in verified}
-		for name in config.get("shellOptional", []):
+		for name in web.shell_optional:
 			path = shell_dir / name
 			if path.is_file():
 				shell[name] = {"bytes": path.stat().st_size, "sha256": sha256_file(path),

@@ -810,8 +810,15 @@ if(BUILD_CLIENT)
 	endif()
 
 	if(EMSCRIPTEN)
-		set(WASM_PTHREAD_POOL_SIZE "10" CACHE STRING
-			"Pre-spawned pthread pool size (integer or JS expression, e.g. navigator.hardwareConcurrency)")
+		# Eight threads are there whatever the machine (app, server, 2+2
+		# connection, sound, OPFS I/O), and the emerge pool and the async Lua
+		# pool grow with the core count; see wasm_porting.md, "Thread pool
+		# sizing". So: 8 + the cores, at least 2 and at most 6 of them, giving
+		# 10 on a small machine (what it always was) and 14 on a big one.
+		# Evaluated by the glue on the main thread. No spaces, so it survives
+		# the link command line unquoted.
+		set(WASM_PTHREAD_POOL_SIZE "8+Math.max(2,Math.min(navigator.hardwareConcurrency||4,6))" CACHE STRING
+			"Pre-spawned pthread pool size (integer or JS expression, e.g. 10 or navigator.hardwareConcurrency; no spaces)")
 		# WASM_ENABLE_LTO / WASM_ENABLE_SIMD are applied to every target in
 		# the top-level CMakeLists.txt.
 		set(WASM_MALLOC "" CACHE STRING "Emscripten allocator override: dlmalloc, emmalloc or mimalloc (empty = default)")
@@ -844,6 +851,19 @@ if(BUILD_CLIENT)
 		else()
 			set(WASM_BUILD_LTO false)
 		endif()
+		# -sFULL_ES2 emulates client-memory vertex and index arrays: every draw
+		# loops over all 16 attribute slots before and after, and every attribute
+		# call is mirrored in JS. The GLES2 driver on the web never draws from
+		# client memory (it uploads to its own VBOs first: wasm_porting.md, "FULL_ES2
+		# audit"), so the emulation should be dead weight. Still ON by default
+		# until a build without it has passed the browser gates in both WebGL
+		# versions and both render modes; OFF is -DWASM_FULL_ES2=OFF.
+		option(WASM_FULL_ES2 "Link with -sFULL_ES2=1 (client-side array emulation)" ON)
+		if(WASM_FULL_ES2)
+			set(WASM_BUILD_FULL_ES2 true)
+		else()
+			set(WASM_BUILD_FULL_ES2 false)
+		endif()
 		set(WASM_BUILD_MALLOC "default")
 		if(WASM_MALLOC)
 			set(WASM_BUILD_MALLOC "${WASM_MALLOC}")
@@ -852,6 +872,33 @@ if(BUILD_CLIENT)
 		configure_file("${CMAKE_SOURCE_DIR}/client/web/build-info.js.in" "${WASM_BUILD_INFO}" @ONLY)
 		set(WASM_HEAP_CEILING "${CMAKE_CURRENT_BINARY_DIR}/luanti-heap-ceiling.js")
 		configure_file("${CMAKE_SOURCE_DIR}/client/web/heap_ceiling.js.in" "${WASM_HEAP_CEILING}" @ONLY)
+		# The page-side scripts linked into luanti.js with --pre-js, in the order
+		# they run (classic scripts, not ES modules; doc/compiling/wasm.md).
+		# The one list: it is turned into the link options below and into the
+		# relink dependencies further down. The generated build info is first,
+		# then startup.js, so a browser that cannot run this build stops
+		# luanti.js before packages.js starts downloading or anything is reserved.
+		set(WASM_PRE_JS
+			${WASM_BUILD_INFO}
+			${CMAKE_SOURCE_DIR}/client/web/startup.js
+			${CMAKE_SOURCE_DIR}/client/web/network.js
+			${CMAKE_SOURCE_DIR}/client/web/persistence.js
+			${CMAKE_SOURCE_DIR}/client/web/storage.js
+			${CMAKE_SOURCE_DIR}/client/web/worlds.js
+			${CMAKE_SOURCE_DIR}/client/web/packages.js
+			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js
+			${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js
+			${CMAKE_SOURCE_DIR}/client/web/webgl_info.js
+			${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js
+			${CMAKE_SOURCE_DIR}/client/web/perf.js
+			${CMAKE_SOURCE_DIR}/client/web/present.js
+		)
+		set(WASM_PRE_JS_OPTIONS "")
+		foreach(pre_js IN LISTS WASM_PRE_JS)
+			list(APPEND WASM_PRE_JS_OPTIONS "SHELL:--pre-js ${pre_js}")
+		endforeach()
+		# The page's own files (launcher scripts, copied assets, web-files.json).
+		include(WasmWebFiles)
 		# Emscripten ports and WebAssembly-specific linker flags
 		target_compile_options(${PROJECT_NAME} PRIVATE
 			-pthread
@@ -869,7 +916,7 @@ if(BUILD_CLIENT)
 			-sUSE_FREETYPE=1
 			$<$<BOOL:${USE_SOUND}>:-sUSE_OGG=1>
 			$<$<BOOL:${USE_SOUND}>:-sUSE_VORBIS=1>
-			-sFULL_ES2=1
+			$<$<BOOL:${WASM_FULL_ES2}>:-sFULL_ES2=1>
 			-sMAX_WEBGL_VERSION=2
 			# Keep Luanti's synchronous launcher/game stack off the browser UI
 			# thread. GL is proxied to the browser main thread; OFFSCREEN_FRAMEBUFFER
@@ -886,6 +933,15 @@ if(BUILD_CLIENT)
 			-sFETCH=1
 			-sFORCE_FILESYSTEM=1
 			-sEXIT_RUNTIME=0
+			# The glue only ever runs on a page or in one of its workers.
+			# Without this it also carries the Node.js branches (require of
+			# fs / worker_threads / util, process.argv handling), none of which
+			# can run in a browser. TEXTDECODER=2 drops the hand-written UTF-8
+			# decoder: every browser that can run the SharedArrayBuffer build
+			# has TextDecoder (the glue copies out of shared memory before it
+			# decodes, which TextDecoder requires).
+			-sENVIRONMENT=web,worker
+			-sTEXTDECODER=2
 			# Exceptions: -fexceptions already implies DISABLE_EXCEPTION_CATCHING=0,
 			# so the explicit setting that used to live here was redundant.
 			# Pre-spawned worker pool. Luanti starts a dozen+ threads (app,
@@ -909,20 +965,7 @@ if(BUILD_CLIENT)
 			"SHELL:--js-library ${WASM_HEAP_CEILING}"
 			# The OPFS SQLite VFS's I/O loop (src/database/sqlite_vfs_opfs.cpp).
 			"SHELL:--js-library ${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js"
-			# First, so a browser that cannot run this build stops luanti.js
-			# before packages.js starts downloading or anything is reserved.
-			"SHELL:--pre-js ${WASM_BUILD_INFO}"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/startup.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/network.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/persistence.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/storage.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/worlds.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/packages.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/runtime_media.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/perf.js"
-			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/present.js"
+			${WASM_PRE_JS_OPTIONS}
 			"SHELL:--shell-file ${CMAKE_SOURCE_DIR}/client/web/shell.html"
 			# Assets are NOT preloaded. util/wasm/packages.json lists the
 			# packages (core engine data, one per game, optional songs);
@@ -973,53 +1016,38 @@ if(BUILD_CLIENT)
 		if(NOT EXISTS "${LUANTI_WEB_LAUNCHER_CONFIG}")
 			message(FATAL_ERROR "LUANTI_WEB_LAUNCHER_CONFIG does not exist: ${LUANTI_WEB_LAUNCHER_CONFIG}")
 		endif()
-		# The launcher is one script per concern; shell.html loads them in this
-		# order (doc/compiling/wasm-embedding.md). The list also lives in
-		# util/wasm/{packages.json,package_demo.py,deploy_1ink.py}; the
-		# test_demo_tools.py check fails when they disagree with shell.html.
-		set(WASM_LAUNCHER_SCRIPTS
-			${CMAKE_SOURCE_DIR}/client/web/launcher.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-connect.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-library.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-input.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-glloss.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-update.js
-			${CMAKE_SOURCE_DIR}/client/web/launcher-start.js
-		)
+		# The page's files, from cmake/Modules/WasmWebFiles.cmake (the one list
+		# the build, web-files.json and the packaging scripts all use).
+		set(WASM_LAUNCHER_SCRIPTS "")
+		foreach(name IN LISTS WASM_LAUNCHER_SCRIPT_NAMES)
+			list(APPEND WASM_LAUNCHER_SCRIPTS ${CMAKE_SOURCE_DIR}/client/web/${name})
+		endforeach()
+		set(WASM_STATIC_SHELL_FILES "")
+		foreach(name IN LISTS WASM_STATIC_SHELL_NAMES)
+			list(APPEND WASM_STATIC_SHELL_FILES ${CMAKE_SOURCE_DIR}/client/web/${name})
+		endforeach()
+		# Relinking is what re-runs the copy below, so every input is a link dependency.
 		set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
-			${WASM_BUILD_INFO}
-			${CMAKE_SOURCE_DIR}/client/web/startup.js
+			${WASM_PRE_JS}
 			${WASM_HEAP_CEILING}
 			${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js
-			${CMAKE_SOURCE_DIR}/client/web/network.js
-			${CMAKE_SOURCE_DIR}/client/web/persistence.js
-			${CMAKE_SOURCE_DIR}/client/web/storage.js
-			${CMAKE_SOURCE_DIR}/client/web/worlds.js
-			${CMAKE_SOURCE_DIR}/client/web/packages.js
-			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js
-			${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js
-			${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js
-			${CMAKE_SOURCE_DIR}/client/web/perf.js
-			${CMAKE_SOURCE_DIR}/client/web/present.js
 			${CMAKE_SOURCE_DIR}/client/web/shell.html
 			${WASM_LAUNCHER_SCRIPTS}
-			${CMAKE_SOURCE_DIR}/client/web/launcher.css
+			${WASM_STATIC_SHELL_FILES}
 			${LUANTI_WEB_LAUNCHER_CONFIG}
-			${CMAKE_SOURCE_DIR}/client/web/theater.js
-			${CMAKE_SOURCE_DIR}/client/web/videotexture.js
-			${CMAKE_SOURCE_DIR}/client/web/manifest.webmanifest
-			${CMAKE_SOURCE_DIR}/client/web/service-worker.js
-			${CMAKE_SOURCE_DIR}/client/web/luanti-web.svg
+			${CMAKE_SOURCE_DIR}/client/web/${WASM_SERVICE_WORKER_NAME}
 			${CMAKE_SOURCE_DIR}/client/web/.htaccess
 		)
+		# web-files.json: which files make up this build's page. Read by
+		# util/wasm/build_packages.py (the manifest and service worker),
+		# package_demo.py and deploy_1ink.py instead of lists of their own.
+		wasm_web_files_json(WASM_WEB_FILES_JSON)
+		file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${PROJECT_NAME}>/web-files.json"
+			CONTENT "${WASM_WEB_FILES_JSON}")
 		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different
 				${WASM_LAUNCHER_SCRIPTS}
-				${CMAKE_SOURCE_DIR}/client/web/launcher.css
-				${CMAKE_SOURCE_DIR}/client/web/theater.js
-				${CMAKE_SOURCE_DIR}/client/web/videotexture.js
-				${CMAKE_SOURCE_DIR}/client/web/manifest.webmanifest
-				${CMAKE_SOURCE_DIR}/client/web/luanti-web.svg
+				${WASM_STATIC_SHELL_FILES}
 				${CMAKE_SOURCE_DIR}/client/web/.htaccess
 				$<TARGET_FILE_DIR:${PROJECT_NAME}>
 			# The deployment's proxy regions (see LUANTI_WEB_LAUNCHER_CONFIG).

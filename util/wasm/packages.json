@@ -63,14 +63,6 @@
 			"maxSetBytes": 65536
 		}
 	},
-	"shell": [
-		"luanti.html", "luanti.js", "luanti.wasm",
-		"launcher.js", "launcher-connect.js", "launcher-library.js", "launcher-input.js",
-		"launcher-glloss.js", "launcher-update.js", "launcher-start.js",
-		"launcher.css", "launcher-config.js", "theater.js", "videotexture.js",
-		"manifest.webmanifest", "luanti-web.svg"
-	],
-	"shellOptional": ["luanti.worker.js"],
 	"verified": ["luanti.js", "luanti.wasm"],
 	"serviceWorker": "client/web/service-worker.js"
 }

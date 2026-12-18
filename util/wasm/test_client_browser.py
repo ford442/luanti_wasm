@@ -21,6 +21,34 @@ def format_page_error(error: object) -> str:
 	return str(stack or error)
 
 
+# Everything Module.luantiWebGLInfo reports about the context itself (the rest,
+# render/attempt/explicitSwap, is the engine's own bookkeeping).
+WEBGL_ATTRIBUTES = (
+	"alpha", "depth", "stencil", "antialias", "premultipliedAlpha",
+	"preserveDrawingBuffer", "failIfMajorPerformanceCaveat", "desynchronized",
+	"powerPreference",
+)
+
+
+def check_webgl_info(webgl: dict) -> None:
+	"""Module.luantiWebGLInfo matches gl.getContextAttributes(), in either render mode."""
+	created, now, page = webgl["created"], webgl["now"], webgl["page"]
+	assert created["render"] in ("proxy", "offscreen"), created
+	assert created["version"] in (1, 2), created
+	for key in (*WEBGL_ATTRIBUTES, "version", "renderer", "vendor", "softwareRenderer"):
+		assert key in created, (key, created)
+		# The creation-time report equals the context's attributes read again now.
+		assert created[key] == now[key], (key, created, now)
+	assert isinstance(created["powerPreference"], str), created
+	assert isinstance(created["softwareRenderer"], bool), created
+	if created["render"] == "proxy":
+		# The page can reach a proxied context, so the browser itself can be asked.
+		assert page, webgl
+		for key in (*WEBGL_ATTRIBUTES, "version"):
+			assert created[key] == page[key], (key, created, page)
+	print("WebGL context as the browser reports it:", created)
+
+
 def main() -> int:
 	parser = argparse.ArgumentParser()
 	parser.add_argument("--browser", default=shutil.which("google-chrome"))
@@ -97,6 +125,29 @@ def main() -> int:
 						clientHeight: Module.canvas.clientHeight
 					}
 				})""")
+				# Module.luantiWebGLInfo is read back from the context when the
+				# engine creates it. Ask the engine to read the same context
+				# again, on the thread that owns it (the worker in offscreen
+				# mode, where the page cannot reach it), and compare: what the
+				# launcher is told is what the browser reports.
+				page.wait_for_function("Module.luantiWebGLInfo", timeout=120_000)
+				page.evaluate("Module._luanti_debug_query_webgl_attributes()")
+				page.wait_for_function("Module.luantiWebGLInfoNow", timeout=60_000)
+				webgl = page.evaluate("""() => {
+					const info = Module.luantiWebGLInfo;
+					const gl = info.render === "proxy" ?
+						(Module.canvas.getContext("webgl2") || Module.canvas.getContext("webgl")) : null;
+					return {
+						created: info,
+						now: Module.luantiWebGLInfoNow,
+						page: gl && Module.luantiDescribeWebGL(gl)
+					};
+				}""")
+				# The pool occupancy a thread-pool sizing run reads (see
+				# wasm_porting.md, "Thread pool sizing"). Not an assertion on
+				# the size: only that the engine reports one.
+				page.evaluate("Module._luanti_debug_thread_pool()")
+				pool = page.evaluate("Module.luantiThreadPool")
 				if args.screenshot:
 					page.screenshot(path=args.screenshot)
 				browser.close()
@@ -124,6 +175,10 @@ def main() -> int:
 	assert state["canvas"]["width"] == state["canvas"]["clientWidth"], state
 	assert state["canvas"]["height"] == state["canvas"]["clientHeight"], state
 	assert abs(state["canvas"]["width"] / state["canvas"]["height"] - 1280 / 720) < 0.05, state
+	check_webgl_info(webgl)
+	assert pool and pool["total"] == pool["idle"] + pool["running"], pool
+	assert pool["atStart"] >= 1 and pool["running"] >= 1, pool
+	print("thread pool:", pool)
 	assert any("application worker" in message for message in messages), {
 		"state": state, "console": messages[-30:]}
 	print("generated Luanti browser startup passed:", state)

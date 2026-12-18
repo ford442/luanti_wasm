@@ -34,6 +34,8 @@ from typing import Optional
 
 import requests
 
+import web_files
+
 # ============================================================
 # PER-PROJECT CONFIGURATION
 # ============================================================
@@ -54,32 +56,9 @@ DEPLOY_TARGET: str = os.getenv("DEPLOY_TARGET", "test")
 DEPLOY_MAX_RETRIES: int = int(os.getenv("DEPLOY_MAX_RETRIES", "3"))
 DEPLOY_TIMEOUT: int = int(os.getenv("DEPLOY_TIMEOUT", "900"))
 
-# Required engine + launcher files produced by the Emscripten preset.
-REQUIRED_FILES = (
-	"luanti.html",
-	"luanti.js",
-	"luanti.wasm",
-	"asset-manifest.json",
-	"launcher.js",
-	"launcher-connect.js",
-	"launcher-library.js",
-	"launcher-input.js",
-	"launcher-glloss.js",
-	"launcher-update.js",
-	"launcher-start.js",
-	"launcher.css",
-	"launcher-config.js",
-	"theater.js",
-	"videotexture.js",
-	"manifest.webmanifest",
-	"service-worker.js",
-	"luanti-web.svg",
-)
-
-# Optional companions (present on pthread builds).
-OPTIONAL_FILES = (
-	"luanti.worker.js",
-)
+# The engine and page files come from web-files.json, which the CMake build
+# writes next to luanti.html (cmake/Modules/WasmWebFiles.cmake); the packages
+# and runtime media are named by asset-manifest.json.
 
 # Host .htaccess lives in-repo. Deploy must not invent a second COOP header
 # (test.1ink.us already sends one; duplicates break SharedArrayBuffer).
@@ -100,7 +79,9 @@ def resolve_build_dir() -> Path:
 
 def stage_deploy_tree(source: Path) -> Path:
 	"""Copy build outputs into a clean staging dir with index.html + .htaccess."""
-	missing = [name for name in REQUIRED_FILES if not (source / name).is_file()]
+	web = web_files.load(source)
+	required = (*web.required_outputs, "asset-manifest.json")
+	missing = [name for name in required if not (source / name).is_file()]
 	if missing:
 		raise FileNotFoundError(
 			"missing generated WASM outputs: " + ", ".join(missing)
@@ -109,9 +90,9 @@ def stage_deploy_tree(source: Path) -> Path:
 
 	staging = Path(tempfile.mkdtemp(prefix="luanti-deploy-"))
 	try:
-		for name in REQUIRED_FILES:
+		for name in required:
 			shutil.copy2(source / name, staging / name)
-		for name in OPTIONAL_FILES:
+		for name in web.shell_optional:
 			src = source / name
 			if src.is_file():
 				shutil.copy2(src, staging / name)

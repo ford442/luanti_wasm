@@ -15,21 +15,12 @@ import re
 import shutil
 
 import size_report
+import web_files
 
 
-# The launcher is one script per concern, loaded by client/web/shell.html in
-# this order (see doc/compiling/wasm-embedding.md).
-LAUNCHER_SCRIPTS = (
-	"launcher.js", "launcher-connect.js", "launcher-library.js", "launcher-input.js",
-	"launcher-glloss.js", "launcher-update.js", "launcher-start.js",
-)
-# Per-release files. The asset packages are not here: they are
-# content-addressed, shared by every release and published under /assets/.
-REQUIRED_OUTPUTS = (
-	"luanti.html", "luanti.js", "luanti.wasm",
-	*LAUNCHER_SCRIPTS, "launcher.css", "launcher-config.js", "theater.js", "videotexture.js",
-	"manifest.webmanifest", "service-worker.js", "luanti-web.svg",
-)
+# Per-release files come from web-files.json (web_files.py), which the CMake
+# build writes next to luanti.html. The asset packages are not among them: they
+# are content-addressed, shared by every release and published under /assets/.
 ASSET_NAME_PATTERN = re.compile(r"^assets/[A-Za-z0-9_-]+\.[0-9a-f]{12}\.data$")
 # Runtime media (songs) are fetched on demand and verified against the manifest
 # by client/web/runtime_media.js. In the build directory they sit under media/;
@@ -52,7 +43,9 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 	if destination.exists():
 		raise FileExistsError(f"destination already exists: {destination}")
 
-	missing = [name for name in (*REQUIRED_OUTPUTS, "asset-manifest.json")
+	web = web_files.load(source)
+	required = web.required_outputs
+	missing = [name for name in (*required, "asset-manifest.json")
 		if not (source / name).is_file()]
 	if missing:
 		raise FileNotFoundError(f"missing generated WASM outputs: {', '.join(missing)}")
@@ -79,7 +72,7 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 
 	# The service worker precaches exactly the manifest's shell, so a file it
 	# lists that the release does not ship would make every install fail.
-	unshipped = [name for name in source_manifest["shell"] if name not in REQUIRED_OUTPUTS]
+	unshipped = [name for name in source_manifest["shell"] if name not in required]
 	if unshipped:
 		raise ValueError("asset-manifest.json lists shell files the release does not "
 			"ship: " + ", ".join(unshipped))
@@ -87,7 +80,7 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 	release = destination / "releases" / version
 	release.mkdir(parents=True)
 	files: dict[str, dict[str, object]] = {}
-	for name in REQUIRED_OUTPUTS:
+	for name in required:
 		target = release / name
 		shutil.copy2(source / name, target)
 		files[name] = {"bytes": target.stat().st_size, "sha256": digest(target)}
@@ -150,9 +143,11 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 <p>This Luanti WebAssembly build was not found. Return to <a href="/">the current build</a>.</p>
 """, encoding="utf-8")
 
-	launcher_headers = "".join(
+	# A release lives under its own version directory, so each shell file can
+	# be cached for good; only the manifest and the service worker are revalidated.
+	shell_headers = "".join(
 		f"/releases/:version/{name}\n  Cache-Control: public, max-age=31536000, immutable\n\n"
-		for name in LAUNCHER_SCRIPTS)
+		for name in web.shell)
 	(destination / "_headers").write_text(f"""/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -166,40 +161,13 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 /version.json
   Cache-Control: no-store
 
-/releases/:version/luanti.html
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/luanti.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/luanti.wasm
-  Cache-Control: public, max-age=31536000, immutable
-
-/assets/*
+{shell_headers}/assets/*
   Cache-Control: public, max-age=31536000, immutable
 
 /releases/:version/asset-manifest.json
   Cache-Control: no-cache
 
-{launcher_headers}/releases/:version/launcher.css
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/launcher-config.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/theater.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/videotexture.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/manifest.webmanifest
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/luanti-web.svg
-  Cache-Control: public, max-age=31536000, immutable
-
-/releases/:version/service-worker.js
+/releases/:version/{web.service_worker}
   Cache-Control: no-cache
 """, encoding="utf-8")
 	return manifest

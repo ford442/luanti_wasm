@@ -171,9 +171,12 @@ The order matters: `launcher.js` creates `window.luantiShell` and every later
 script adds to it, `launcher-glloss.js` extends the `Module.luantiLauncher`
 that `launcher.js` made, and `launcher-start.js` needs the three scripts before
 it (`connect`, `library`, `input`). A script that loads out of order throws a
-one-line error naming what it needs. `shell.html` lists them like this, and
-`util/wasm/test_demo_tools.py` fails if that list, the CMake copy list,
-`packages.json`, `package_demo.py` or `deploy_1ink.py` disagree:
+one-line error naming what it needs. `shell.html` lists them like this. The
+build's own list is `cmake/Modules/WasmWebFiles.cmake`: the build copies from
+it and writes `web-files.json` next to `luanti.html` from it, and
+`build_packages.py`, `package_demo.py` and `deploy_1ink.py` read that file
+instead of keeping lists. `util/wasm/test_demo_tools.py` fails if `shell.html`
+or this page disagrees with it:
 
 ```text
 launcher.js
@@ -194,7 +197,8 @@ renders what `Module.luantiWorlds` returns.
   page through the existing `Module.luanti*` objects, not through a new
   `EM_JS` launcher in `CIrrDeviceSDL.cpp`.
 - New **browser** behaviour goes in the script that owns the object it talks
-  to, or in a new script of its own (add it to every list above).
+  to, or in a new script of its own (add it to `WasmWebFiles.cmake` and
+  `shell.html`; the packaging scripts follow `web-files.json`).
 - Every new `Module.luanti*` member is declared in
   `client/web/emscripten-module.d.ts` in the same change as the C++ call and
   the JavaScript that implements it. `LuantiModule` has no index signature, so

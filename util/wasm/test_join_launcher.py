@@ -31,6 +31,9 @@ Scenarios (all by default, --scenario picks one):
   midjoin     The proxy dies mid-session: the launcher reports the lost link, and
               the transport recovers when the proxy is back.
   memory      A reduced ceiling is shown and caps the launch view for this session.
+  software    A software WebGL renderer (webgl_info.js) lowers the view distance
+              to 60 only while nothing chose one: a GPU, a ?view= address and a
+              stored earlier choice all keep theirs, and picking one ends the note.
 
 Run: python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"
 (needs `npm ci --prefix util/wasm/proxy` and Playwright for Python).
@@ -58,7 +61,7 @@ from serve import create_server
 from test_proxy_join import (failed_in_launcher, format_page_error, metric, proxy,
 	proxy_events, unused_port)
 
-SCENARIOS = ("no-proxy", "expired", "join", "origin", "proxy-down", "target", "midjoin", "memory")
+SCENARIOS = ("no-proxy", "expired", "join", "origin", "proxy-down", "target", "midjoin", "memory", "software")
 PLAYER = "LauncherTest"
 EXAMPLE_PROXY = "wss://proxy.example.org/"
 
@@ -319,6 +322,47 @@ def scenario_memory(page: Page, base: str, site: Path, repo: Path, echo: Echo) -
 	return {"ranges": [60, 40, 20]}
 
 
+def scenario_software(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> dict:
+	"""A software WebGL renderer lowers the view distance only while the player has not chosen one."""
+	write_config(site)
+	notice = page.locator("#luanti-memory-graphics")
+
+	def open_with(query: str, probe: dict | None, stored: str | None = None) -> None:
+		page.goto(f"{base}/luanti.html", wait_until="domcontentloaded", timeout=60_000)
+		page.evaluate("stored => { localStorage.clear(); if (stored) localStorage.setItem('luanti.viewDistance', stored); }",
+			stored)
+		page.goto(f"{base}/luanti.html{query}", wait_until="domcontentloaded", timeout=60_000)
+		page.wait_for_function("Module.luantiLauncher?.getState().runtimeReady === true", timeout=30_000)
+		# What webgl_info.js does once luanti.js has run.
+		page.evaluate("""probe => {
+			Module.luantiWebGLProbe = probe;
+			window.dispatchEvent(new CustomEvent('luanti:webgl-probed'));
+		}""", probe)
+
+	def view() -> str:
+		return page.input_value("#luanti-quality")
+
+	software = {"softwareRenderer": True, "renderer": "ANGLE (Google, SwiftShader)"}
+	gpu = {"softwareRenderer": False, "renderer": "ANGLE (Apple, Apple M2)"}
+
+	open_with("", software)
+	assert view() == "60", view()
+	assert notice.is_visible() and "drawing in software" in notice.inner_text(), notice.inner_text()
+	# The player's own choice wins, and the explanation goes away with it.
+	page.select_option("#luanti-quality", "100")
+	assert view() == "100" and notice.is_hidden()
+
+	open_with("", gpu)
+	assert view() == "100" and notice.is_hidden(), view()
+	open_with("", None)                   # the browser gave no WebGL at all
+	assert view() == "100" and notice.is_hidden(), view()
+	open_with("?view=100", software)      # the page address chose
+	assert view() == "100" and notice.is_hidden(), view()
+	open_with("", software, stored="160") # an earlier visit chose
+	assert view() == "160" and notice.is_hidden(), view()
+	return {"default": "60", "chosen": ["100 (query)", "160 (stored)"]}
+
+
 def scenario_origin(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> dict:
 	proxy_port = unused_port()
 	region = hosted(proxy_port)
@@ -467,6 +511,7 @@ def main() -> int:
 								"target": lambda: scenario_target(page, base, site, repo, echo),
 								"midjoin": lambda: scenario_midjoin(page, base, site, repo, echo),
 								"memory": lambda: scenario_memory(page, base, site, repo, echo),
+								"software": lambda: scenario_software(page, base, site, repo, echo),
 							}
 							try:
 								results[name] = runners[name]()

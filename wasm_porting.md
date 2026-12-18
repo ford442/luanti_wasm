@@ -1114,19 +1114,21 @@ the CMake file wins; fix this table.
 | `-sUSE_SDL=2` | Emscripten's SDL2 port (compile and link) |
 | `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1` | Emscripten's zlib and Freetype ports (compile and link) |
 | `-sUSE_OGG=1`, `-sUSE_VORBIS=1` | Ogg and Vorbis ports, when sound is enabled (`ENABLE_SOUND=TRUE` in the preset) |
-| `-sFULL_ES2=1`, `-sMAX_WEBGL_VERSION=2` | Full OpenGL ES 2.0 emulation; allow WebGL2 contexts |
+| `-sFULL_ES2=1` (`WASM_FULL_ES2`, default ON), `-sMAX_WEBGL_VERSION=2` | Client-side array emulation (not needed by the driver, see "FULL_ES2 audit"; `-DWASM_FULL_ES2=OFF` drops it); allow WebGL2 contexts |
 | `-sPROXY_TO_PTHREAD=1` | Run the synchronous application `main` on a worker |
 | `-sOFFSCREEN_FRAMEBUFFER=1` | Intermediate FBO that `emscripten_webgl_commit_frame()` presents |
 | `-sALLOW_MEMORY_GROWTH=1` | Grow the heap dynamically |
 | `-sINITIAL_MEMORY=268435456` | 256 MiB starting heap (`WASM_INITIAL_MEMORY`) |
 | `-sMAXIMUM_MEMORY=2147549184` | 2 GiB + 64 KiB ceiling (`WASM_MAXIMUM_MEMORY`); `startup.js` hands the binary a smaller memory when the browser refuses it |
-| `-sPTHREAD_POOL_SIZE=10` | Pre-spawned worker pool (`WASM_PTHREAD_POOL_SIZE`) |
+| `-sPTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` | Pre-spawned worker pool, 10 to 14 by core count (`WASM_PTHREAD_POOL_SIZE`; "Thread pool sizing") |
 | `-sFETCH=1` | `emscripten_fetch` API |
 | `-sFORCE_FILESYSTEM=1` | Include FS support even if not auto-detected |
 | `-sEXIT_RUNTIME=0` | Keep browser callbacks and final persistence retries alive after `main()` returns |
+| `-sENVIRONMENT=web,worker` | Glue for a page and its workers only; no Node.js branches (`require`, `process`) in `luanti.js` |
+| `-sTEXTDECODER=2` | Assume `TextDecoder`; no fallback UTF-8 decoder in `luanti.js` |
 | `-sEXPORTED_RUNTIME_METHODS=callMain,HEAPU8` | The launcher calls `callMain`; `HEAPU8` stays live across heap growth |
 | `-lidbfs.js` | Explicitly retain the JavaScript IDBFS backend |
-| `--pre-js <file>` | In this order: the generated build info, then `startup.js`, `network.js`, `persistence.js`, `worlds.js`, `packages.js`, `runtime_media.js`, `webgl_compat.js`, `audio_unlock.js`, `perf.js`, `present.js`. They are classic scripts, installed before the engine starts, not ES modules |
+| `--pre-js <file>` | `WASM_PRE_JS` in `src/CMakeLists.txt` (the one list), in this order: the generated build info, then `startup.js`, `network.js`, `persistence.js`, `storage.js`, `worlds.js`, `packages.js`, `runtime_media.js`, `webgl_compat.js`, `webgl_info.js`, `audio_unlock.js`, `perf.js`, `present.js`. They are classic scripts, installed before the engine starts, not ES modules |
 | `--shell-file client/web/shell.html` | The page; it loads the launcher scripts (`doc/compiling/wasm-embedding.md`) |
 | `-sMALLOC=<name>` | Only with `-DWASM_MALLOC=`; the default is dlmalloc |
 
@@ -1155,7 +1157,7 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY` | 256 MiB / 2 GiB + 64 KiB, from `WASM_INITIAL_MEMORY` / `WASM_MAXIMUM_MEMORY` in `src/CMakeLists.txt`, also written into `Module.luantiBuild` | same | same |
 | Memory ceiling actually granted | 2 GiB + 64 KiB, else 1 GiB, else 512 MiB: `client/web/startup.js`. **Measured:** reserved in 0.7-3.1 ms; with 2 GiB refused the same `luanti.wasm` reached the launcher and a world on 1 GiB and on 512 MiB (committed heap 256 MiB); with everything refused the launcher says why and the engine does not start ("Heap ceiling probe") | same | same |
 | Packed size, Brotli 11 (raw) | **Measured (Emscripten 3.1.61, not the CI-pinned 6.0.3):** `luanti.wasm` 2,690,745 B (10,641,925), `luanti.js` 88,105 B (467,558), `core` 3,140,060 B (9,334,893); a second `wasm-opt -O3` pass would save 5.0% of the Brotli size and is not shipped ("Download sizes") | not measured | not measured |
-| `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=10` (integer or JS expression) | same | same |
+| `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
 `-sDISABLE_EXCEPTION_CATCHING=0` was dropped: `-fexceptions` already implies it.
 
@@ -1507,8 +1509,39 @@ slicing on top of that still freezes proxy mode. Land #117 first.
 WebGL1 (`?webgl=1|2` forces one version). Attributes: `powerPreference:
 high-performance`, `preserveDrawingBuffer: false`, `antialias: false` (the
 offscreen back buffer is what is rendered to). The context actually created is
-logged and exposed as `Module.luantiWebGLInfo`. `desynchronized` is not set
-(not available in the pinned Emscripten 6.0.3 attribute struct).
+logged and exposed as `Module.luantiWebGLInfo`. Its attributes are read back
+from the context (`gl.getContextAttributes()`, `client/web/webgl_info.js`, run
+on whichever thread owns the context), so a browser that refuses
+`high-performance` or an alpha channel is reported as such; only `render`,
+`attempt` and `explicitSwap` are the engine's own. `test_client_browser.py`
+asks the engine to read the context again
+(`Module._luanti_debug_query_webgl_attributes()` → `Module.luantiWebGLInfoNow`)
+and compares, in either render mode. Before this the offscreen path reported
+`powerPreference` as `HIGH_PERFORMANCE` whatever the browser had granted.
+
+**Software renderers.** The context is created with
+`failIfMajorPerformanceCaveat: false`, so a browser with no usable GPU still
+hands out SwiftShader or llvmpipe. `Module.luantiWebGLInfo.softwareRenderer`
+(from `WEBGL_debug_renderer_info`) says so, and so does
+`Module.luantiWebGLProbe`, read from a throwaway context at page load so the
+launcher knows before the engine starts. Then defaults, not settings, are
+lowered: view distance 60 (`launcher-start.js`, only while nothing chose one)
+and render scale 2 (`perf.js`, never over a pinned `?scale=`). CI runs on
+SwiftShader, so its tests pass an explicit `view=60`.
+
+`desynchronized` (a low-latency canvas that skips compositor synchronisation)
+**is** available: the pinned Emscripten 6.0.3 has
+`EmscriptenWebGLContextAttributes.desynchronized` and passes it to
+`getContext()`, and the offscreen path creates its context in our own JS. An
+earlier note here said otherwise. It is off by default and opt-in with
+`?desync=1` (`Module.luantiWebGL.desynchronized`), applied in both render
+modes; `Module.luantiWebGLInfo.desynchronized` says whether the browser granted
+it. **Not measured yet**: input-to-photon latency with and without it needs a
+real display and a high-speed or photodiode rig, which CI (headless
+SwiftShader) does not have. In offscreen mode the frame reaches the page as an
+`ImageBitmap` on a `bitmaprenderer` canvas, so a hint on the worker's
+`OffscreenCanvas` may change nothing the player sees; check that before making
+it a default.
 
 On `webglcontextlost` the engine pauses presenting and the launcher shows an
 overlay, flushes IndexedDB, and offers a reload. In proxy mode
@@ -1604,6 +1637,104 @@ context loss also once saw no dig. In offscreen mode (2026-12-18, SwiftShader,
 dig. In proxy mode the restore part passed but no dig reached the server
 afterwards, at this branch and at `a137e9c` before it, so that dig failure is
 not caused by the restore changes.
+
+### FULL_ES2 audit
+
+`-sFULL_ES2=1` makes Emscripten's GL layer accept OpenGL ES 2.0's client-memory
+arrays, which WebGL does not: `glVertexAttribPointer` with no buffer bound and
+`glDrawElements` with an index pointer. It does so by tracking every attribute
+call in JS, looping over all `MAX_VERTEX_ATTRIBS` slots before and after every
+draw (`GL.preDrawHandleClientVertexAttribBindings` and its post twin), and, for
+a client array, uploading it to a temporary VBO. In proxy render mode this is
+why draw calls are proxied synchronously (see "Render thread").
+
+**Does anything draw from client memory?** Not in the web build of the GLES2
+driver. Every call site, in `irr/src/OpenGL/Driver.cpp` (the only GLES2 draw
+code; `COpenGLDriver.cpp` is the desktop fixed-function driver and is not built
+here, and `src/` makes no GL calls of its own):
+
+| Call site | Vertex data | Index data |
+|-----------|-------------|------------|
+| `drawBuffers()` (every mesh; `setMinHardwareBufferVertexCount(1)` puts every buffer on a VBO) | the mesh's VBO, `verticesBase` 0 | its element VBO; if both share one buffer object it falls through to the next row |
+| `drawGeneric()` (`drawVertexPrimitiveList`, 2D lists) | `bindClientVertexBuffer()` uploads to `ClientVertexVBO`, then `vertices = nullptr` | `bindClientIndexBuffer()` uploads to `ClientIndexVBO`, then `indexList = nullptr` |
+| `drawArrays()` (2D lines, quads, 3D lines) | `bindClientVertexBuffer()` | none |
+| `drawElements()` (`draw2DImageBatch`) | `bindClientVertexBuffer()` | `bindClientIndexBuffer()` |
+| weights and joint IDs in `drawBuffers()` | the weights VBO bound for the call | n/a |
+
+`beginDraw()` is entered with `verticesBase == 0` in every row, so each
+`glVertexAttribPointer` carries an offset into a bound `ARRAY_BUFFER`, and
+`glDrawElements` an offset into a bound `ELEMENT_ARRAY_BUFFER`. The
+`verticesBase != 0` branches in `beginDraw()` are leftovers of the
+client-memory days. The context-restore code (`luanti_offscreen_replace_context`,
+`restoreEmscriptenContextState`) already tolerates a build without the
+emulation: it touches `clientBuffers` and `generateTempBuffers` only when they
+exist.
+
+**Status: the flag is still on.** `-DWASM_FULL_ES2=OFF` links without it, and
+`Module.luantiBuild.fullEs2` says which kind of build a page is running. The
+default has not been flipped because a missed path does not fail loudly: WebGL
+raises `INVALID_OPERATION` and the draw is silently skipped, and this port's
+history is full of exactly that kind of rendering bug (black wedges, stale
+buffers). Reading the code is not the verification the change needs, and the
+measurement (frame time with and without) has not been taken. To finish it:
+configure two builds, `-DWASM_FULL_ES2=OFF` and the default, then for each of
+`?webgl=1`, `?webgl=2`, `?render=proxy` and `?render=offscreen` run
+`test_first_playable.py` (it compares screen colours before and after a dig, so
+a black or half-drawn scene fails) and `bench_frame_time.py`. If every cell
+passes and the frame time does not regress, change the default to OFF. The
+flag is a link-time property of the one `luanti.wasm`, so it cannot be kept for
+WebGL1 only: either every cell passes or it stays on.
+
+### Thread pool sizing
+
+`-sPTHREAD_POOL_SIZE` pre-spawns workers so a `std::thread` does not have to
+round-trip through the browser main thread (which is also servicing proxied
+GL) before it can start. A pool that is too small does not fail: the glue makes
+a worker on demand, which is the slow path the pool exists to avoid, and an
+`ASSERTIONS` build (RelWithDebInfo / Profile) prints "Tried to spawn a new
+thread, but the thread pool is exhausted". Too large wastes a worker (stack,
+JS realm, a copy of the module) each.
+
+What the engine starts, counted from the sources (not yet measured in a
+running build):
+
+| Thread | Count |
+|---|---|
+| Application (`main`, the `PROXY_TO_PTHREAD` thread) | 1 |
+| `ServerThread` | 1 |
+| Connection send + receive, server and client | 4 |
+| `OpenALSoundManager` | 1 |
+| OPFS SQLite I/O thread (`sqlite_vfs_opfs.cpp`) | 1 |
+| Emerge threads | `min(4, max(1, cores - 2))`, further capped by memory / 1 GiB (musl reports little on the web, so probably 1) |
+| Mesh update threads | `wasm_mesh_threads`, default 1 |
+| Async Lua environment | starts at 1, grows with load up to `cores - 2` (not bounded by the pool) |
+
+So 8 are always there and 2 to 8 more depend on the machine. The default is
+now `8+Math.max(2,Math.min(navigator.hardwareConcurrency||4,6))`: 10 on a
+small machine (the old fixed number, so nothing gets smaller), 14 at six cores
+and above. The cap is the same 14 the issue proposed; `hardwareConcurrency + 4`
+alone was rejected because it would give 6 on a 2-core phone, below the 8
+threads that exist whatever the core count. This is a derived number, not a
+measured one: whether 14 is too many idle workers on a big machine, or too few
+once async Lua scales, is what the procedure below is for.
+
+To measure it, in a Profile build (`ASSERTIONS` on):
+
+1. Load the page, start a world, play for a minute (dig, walk to load new
+   map blocks, open the inventory).
+2. The console prints `Luanti: thread pool N workers (R running, I idle), S at
+   start` when the engine starts. Call `Module._luanti_debug_thread_pool()`
+   from the console and read `Module.luantiThreadPool`: `total` above `atStart`
+   means threads outran the pool and the pool should be that much bigger;
+   `idle` still well above zero after the world is running is what the pool
+   could give back.
+3. Search the console for "thread pool is exhausted".
+4. Repeat on a 4-core and an 8-core-or-more machine, since the variable part
+   follows the core count. Change the pool
+   with `-DWASM_PTHREAD_POOL_SIZE=<n or expression>`.
+
+`test_client_browser.py` prints the pool of the run it starts (and checks only
+that the engine reports one), so the number is in every CI log.
 
 ### Render thread
 

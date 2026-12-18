@@ -231,6 +231,11 @@
 	var cheapSince = 0;
 	var lastChange = 0;
 	var requested = pinned || 1;
+	// A CPU rasterizer cannot keep up at full resolution, and the controller below
+	// needs seconds of slow frames to notice. Once the engine's context exists and
+	// says so (webgl_info.js), start at half resolution; the controller still moves
+	// either way from there. A pinned ?scale= is never overridden.
+	var softwareChecked = false;
 
 	// Estimate the display interval independently of the engine, which may be
 	// capped below the display refresh rate or be waiting on the GPU.
@@ -261,6 +266,12 @@
 		var getScale = Module["_luanti_get_render_scale"];
 		if (!runtimeReady || typeof setScale !== "function" || typeof getScale !== "function")
 			return;
+		var info = Module["luantiWebGLInfo"];
+		if (!softwareChecked && info) {
+			softwareChecked = true;
+			if (info["softwareRenderer"] && !pinned && requested < 2)
+				requested = 2;
+		}
 		setScale(requested);
 		var scale = getScale();
 		var element = overlay();
