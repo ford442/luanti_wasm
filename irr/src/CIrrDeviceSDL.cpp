@@ -981,6 +981,8 @@ static constexpr s32 OFFSCREEN_MAX_FRAMES_IN_FLIGHT = 1;
 static constexpr double OFFSCREEN_MAX_PRESENT_WAIT_MS = 1000.0;
 // Set by luanti_debug_lose_webgl_context() from the page (tests).
 static std::atomic<bool> g_debugLoseContext{false};
+// Set by luanti_debug_query_webgl_attributes() from the page (tests).
+static std::atomic<bool> g_debugQueryContext{false};
 // After a loss, how often a new context is tried (offscreen mode). The first
 // try waits a little too: a page that is itself being torn down (or a GPU
 // process that is restarting) would only refuse it.
@@ -1041,17 +1043,25 @@ EM_JS(int, luanti_offscreen_present, (void *ack_counter), {
 	return 1;
 });
 
-EM_JS(void, luanti_offscreen_context_attributes, (int handle, int *major,
-		EM_BOOL *alpha, EM_BOOL *depth, EM_BOOL *stencil, EM_BOOL *antialias), {
+// What the browser really granted for this thread's context, as ASCII JSON
+// (Module.luantiDescribeWebGL, client/web/webgl_info.js: getContextAttributes()
+// and the unmasked renderer). Written to buf; returns its length, or 0 when it
+// is unavailable or does not fit.
+EM_JS(int, luanti_offscreen_describe_context, (int handle, char *buf, int cap), {
 	var context = GL.contexts[handle];
-	var ctx = context ? context.GLctx : null;
-	var a = ctx ? ctx.getContextAttributes() : null;
-	HEAP32[major >> 2] = (typeof WebGL2RenderingContext !== 'undefined' &&
-		ctx instanceof WebGL2RenderingContext) ? 2 : 1;
-	HEAP32[alpha >> 2] = a && a.alpha ? 1 : 0;
-	HEAP32[depth >> 2] = a && a.depth ? 1 : 0;
-	HEAP32[stencil >> 2] = a && a.stencil ? 1 : 0;
-	HEAP32[antialias >> 2] = a && a.antialias ? 1 : 0;
+	var describe = Module['luantiDescribeWebGL'];
+	if (!context || !context.GLctx || typeof describe !== 'function')
+		return 0;
+	var json = JSON.stringify(describe(context.GLctx));
+	if (json.length >= cap)
+		return 0;
+	for (var i = 0; i < json.length; i++) {
+		var c = json.charCodeAt(i);
+		// The renderer string may be anything; keep the JSON plain ASCII.
+		HEAPU8[buf + i] = c >= 0x20 && c < 0x7f ? c : 0x3f;
+	}
+	HEAPU8[buf + json.length] = 0;
+	return json.length;
 });
 
 // Resizing resets the drawing buffer, so only between frames.
@@ -1172,44 +1182,51 @@ static int browserSwapSleepMs()
 	});
 }
 
+// Stores the context's description on the page as Module[name]. Every
+// attribute in it is read back from the context now (gl.getContextAttributes(),
+// see client/web/webgl_info.js), so it says what the browser granted, not what
+// was asked for; only render, attempt and explicitSwap are the engine's own.
+static void publishBrowserWebGLInfo(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx,
+		const char *name, int attempt, bool explicit_swap, bool log)
+{
+	const char *render = g_offscreenRender ? "offscreen" : "proxy";
+	// An offscreen context belongs to this thread, so ask it here and hand the
+	// answer over. A proxied one belongs to the main thread, which asks itself.
+	char described[1024];
+	described[0] = '\0';
+	if (g_offscreenRender)
+		luanti_offscreen_describe_context(static_cast<int>(ctx), described,
+			sizeof(described));
+	const char *described_json = described[0] ? described : nullptr;
+	MAIN_THREAD_EM_ASM({
+		var info = null;
+		var context = GL.contexts[$0];
+		if ($1) {
+			info = JSON.parse(UTF8ToString($1));
+		} else if (context && context.GLctx && Module['luantiDescribeWebGL']) {
+			info = Module['luantiDescribeWebGL'](context.GLctx);
+		}
+		info = info || {'version': context ? context.version : 0};
+		info['render'] = UTF8ToString($2);
+		info['attempt'] = $3;
+		info['explicitSwap'] = !!$4;
+		Module[UTF8ToString($5)] = info;
+		if ($6)
+			console.info('Luanti: WebGL context', JSON.stringify(info));
+	}, static_cast<int>(ctx), described_json, render, attempt,
+		explicit_swap ? 1 : 0, name, log ? 1 : 0);
+}
+
+// The context just created: Module.luantiWebGLInfo.
 static void reportBrowserWebGLContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx,
 		int attempt, bool explicit_swap)
 {
-	const char *render = g_offscreenRender ? "offscreen" : "proxy";
-	EmscriptenWebGLContextAttributes got;
-	if (g_offscreenRender) {
-		// Our own context on this thread: ask WebGL directly.
-		emscripten_webgl_init_context_attributes(&got);
-		luanti_offscreen_context_attributes(static_cast<int>(ctx),
-			&got.majorVersion, &got.alpha,
-			&got.depth, &got.stencil, &got.antialias);
-		got.powerPreference = EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
-	} else if (emscripten_webgl_get_context_attributes(ctx, &got) != EMSCRIPTEN_RESULT_SUCCESS) {
-		os::Printer::log("Could not query the WebGL context attributes", ELL_WARNING);
-		return;
-	}
-	char msg[200];
-	snprintf(msg, sizeof(msg),
-		"WebGL%d context (%s, attempt %d, explicitSwap=%d, alpha=%d depth=%d "
-		"stencil=%d antialias=%d powerPreference=%d)", got.majorVersion, render,
-		attempt, explicit_swap ? 1 : 0, got.alpha, got.depth, got.stencil,
-		got.antialias, got.powerPreference);
+	char msg[100];
+	snprintf(msg, sizeof(msg), "WebGL context created (%s, attempt %d, "
+		"explicitSwap=%d); see Module.luantiWebGLInfo",
+		g_offscreenRender ? "offscreen" : "proxy", attempt, explicit_swap ? 1 : 0);
 	os::Printer::log(msg, ELL_INFORMATION);
-	// Visible to the launcher console and to tests without a GL query. Built as
-	// a string because commas in a JS object literal would split the macro args.
-	char json[256];
-	snprintf(json, sizeof(json),
-		"{\"version\":%d,\"render\":\"%s\",\"attempt\":%d,\"explicitSwap\":%s,"
-		"\"alpha\":%s,\"depth\":%s,\"stencil\":%s,\"antialias\":%s,"
-		"\"powerPreference\":%d}",
-		got.majorVersion, render, attempt, explicit_swap ? "true" : "false",
-		got.alpha ? "true" : "false", got.depth ? "true" : "false",
-		got.stencil ? "true" : "false", got.antialias ? "true" : "false",
-		static_cast<int>(got.powerPreference));
-	MAIN_THREAD_EM_ASM({
-		Module['luantiWebGLInfo'] = JSON.parse(UTF8ToString($0));
-		console.info('Luanti: WebGL context', UTF8ToString($0));
-	}, json);
+	publishBrowserWebGLInfo(ctx, "luantiWebGLInfo", attempt, explicit_swap, true);
 }
 
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
@@ -1417,6 +1434,16 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void luanti_debug_lose_webgl_context()
 {
 	g_debugLoseContext = true;
+}
+
+// For tests: read the context's attributes again, on the thread that owns it,
+// into Module.luantiWebGLInfoNow (the same description as luantiWebGLInfo).
+// Takes effect at the next presented frame. Lets a test compare what the
+// engine published at creation with what the browser reports now, in both
+// render modes (in offscreen mode the page cannot reach the context itself).
+EMSCRIPTEN_KEEPALIVE void luanti_debug_query_webgl_attributes()
+{
+	g_debugQueryContext = true;
 }
 }
 #endif
@@ -2222,6 +2249,8 @@ void CIrrDeviceSDL::SwapWindow()
 	if (VideoDriver)
 		VideoDriver->setRenderTargetEx(nullptr, video::ECBF_NONE);
 
+	if (g_debugQueryContext.exchange(false))
+		publishBrowserWebGLInfo(webgl, "luantiWebGLInfoNow", 0, false, false);
 	if (g_offscreenRender) {
 		if (g_debugLoseContext.exchange(false))
 			luanti_offscreen_lose_context();

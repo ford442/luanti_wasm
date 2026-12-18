@@ -1507,8 +1507,15 @@ slicing on top of that still freezes proxy mode. Land #117 first.
 WebGL1 (`?webgl=1|2` forces one version). Attributes: `powerPreference:
 high-performance`, `preserveDrawingBuffer: false`, `antialias: false` (the
 offscreen back buffer is what is rendered to). The context actually created is
-logged and exposed as `Module.luantiWebGLInfo`. `desynchronized` is not set
-(not available in the pinned Emscripten 6.0.3 attribute struct).
+logged and exposed as `Module.luantiWebGLInfo`. Its attributes are read back
+from the context (`gl.getContextAttributes()`, `client/web/webgl_info.js`, run
+on whichever thread owns the context), so a browser that refuses
+`high-performance` or an alpha channel is reported as such; only `render`,
+`attempt` and `explicitSwap` are the engine's own. `test_client_browser.py`
+asks the engine to read the context again
+(`Module._luanti_debug_query_webgl_attributes()` → `Module.luantiWebGLInfoNow`)
+and compares, in either render mode. Before this the offscreen path reported
+`powerPreference` as `HIGH_PERFORMANCE` whatever the browser had granted.
 
 On `webglcontextlost` the engine pauses presenting and the launcher shows an
 overlay, flushes IndexedDB, and offers a reload. In proxy mode

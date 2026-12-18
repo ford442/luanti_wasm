@@ -920,6 +920,7 @@ if(BUILD_CLIENT)
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/packages.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/runtime_media.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js"
+			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/webgl_info.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/perf.js"
 			"SHELL:--pre-js ${CMAKE_SOURCE_DIR}/client/web/present.js"
@@ -998,6 +999,7 @@ if(BUILD_CLIENT)
 			${CMAKE_SOURCE_DIR}/client/web/packages.js
 			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js
 			${CMAKE_SOURCE_DIR}/client/web/webgl_compat.js
+			${CMAKE_SOURCE_DIR}/client/web/webgl_info.js
 			${CMAKE_SOURCE_DIR}/client/web/audio_unlock.js
 			${CMAKE_SOURCE_DIR}/client/web/perf.js
 			${CMAKE_SOURCE_DIR}/client/web/present.js

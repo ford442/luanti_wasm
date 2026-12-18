@@ -105,6 +105,9 @@ jobs:
       - name: Test the startup checks (SIMD, shared-memory ceiling)
         run: node --test util/wasm/test_startup.mjs
 
+      - name: Test the WebGL context report (read-back attributes, software renderer)
+        run: node --test util/wasm/test_webgl_info.mjs
+
       - name: Build libzip for Emscripten
         shell: bash
         run: |
