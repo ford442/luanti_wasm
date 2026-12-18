@@ -116,6 +116,11 @@ struct EmscriptenInputProbe {
 };
 const EmscriptenInputProbe &emscripten_input_probe();
 
+// WebGL version of the engine's context (Module.luantiWebGLInfo.version, set
+// by CIrrDeviceSDL.cpp when it creates the context): 2, 1, or 0 before that
+// or without one.
+int emscripten_webgl_version();
+
 // Save paths on any engine thread only record committed work. The application
 // worker calls emscripten_service_persistence() while pumping frames and the
 // service forwards eligible generations to the browser main thread.

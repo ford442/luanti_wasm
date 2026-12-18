@@ -248,6 +248,19 @@ RenderingEngine::RenderingEngine(MyEventReceiver *receiver)
 	driver = m_device->getVideoDriver();
 	verbosestream << "Using the " << getVideoDriverName(driver->getDriverType()) << " video driver" << std::endl;
 
+#ifdef __EMSCRIPTEN__
+	// Graphics defaults that depend on the WebGL context actually created
+	// (defaultsettings.cpp runs before there is one). WebGL2 has depth
+	// textures and renderable 10-bit and float targets, so post-processing
+	// works there; WebGL1 keeps it off, like Android's GLES2. Everything that
+	// reads these settings runs after this point, and a value the player set
+	// still wins over a default.
+	if (porting::emscripten_webgl_version() >= 2) {
+		g_settings->setDefault("enable_post_processing", "true");
+		g_settings->setDefault("mip_map", "true");
+	}
+#endif
+
 	// This changes the minimum allowed number of vertices in a VBO. Default is 500.
 	// WebGL forbids client-memory vertex arrays; keep every mesh on a VBO.
 #ifdef __EMSCRIPTEN__
