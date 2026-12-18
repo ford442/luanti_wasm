@@ -272,11 +272,23 @@ public:
 		BlendFuncInvalid = true;
 		BlendInvalid = true;
 		ColorMaskInvalid = true;
-		CullFace = !CullFace;
+		// The booleans have no spare value that means "unknown", so put the
+		// context back in the state they record. (Inverting them instead
+		// skipped exactly the next real change: a frame that ended with
+		// depth writes off, i.e. after the HUD, then cleared no depth, and
+		// with post-processing the 3D pass drew against the last frame's
+		// depth texture until only the sky was left.)
+		if (CullFace)
+			GL.Enable(GL_CULL_FACE);
+		else
+			GL.Disable(GL_CULL_FACE);
 		CullFaceMode = 0;
 		DepthFunc = 0;
-		DepthMask = !DepthMask;
-		DepthTest = !DepthTest;
+		GL.DepthMask(DepthMask ? GL_TRUE : GL_FALSE);
+		if (DepthTest)
+			GL.Enable(GL_DEPTH_TEST);
+		else
+			GL.Disable(GL_DEPTH_TEST);
 		FrameBufferID = 0xFFFFFFFFu;
 		ProgramID = 0xFFFFFFFFu;
 		ActiveTexture = 0;
