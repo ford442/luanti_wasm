@@ -533,6 +533,8 @@ interface LuantiModule {
 		lto: boolean;
 		/** "default" unless configured with -DWASM_MALLOC=. */
 		malloc: string;
+		/** Linked with `-sFULL_ES2` (client-side array emulation); `-DWASM_FULL_ES2=OFF` turns it off. */
+		fullEs2?: boolean;
 		/** Bytes: the -sINITIAL_MEMORY / -sMAXIMUM_MEMORY the binary was linked with. */
 		initialMemory: number;
 		maximumMemory: number;

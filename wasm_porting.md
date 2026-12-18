@@ -1114,7 +1114,7 @@ the CMake file wins; fix this table.
 | `-sUSE_SDL=2` | Emscripten's SDL2 port (compile and link) |
 | `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1` | Emscripten's zlib and Freetype ports (compile and link) |
 | `-sUSE_OGG=1`, `-sUSE_VORBIS=1` | Ogg and Vorbis ports, when sound is enabled (`ENABLE_SOUND=TRUE` in the preset) |
-| `-sFULL_ES2=1`, `-sMAX_WEBGL_VERSION=2` | Full OpenGL ES 2.0 emulation; allow WebGL2 contexts |
+| `-sFULL_ES2=1` (`WASM_FULL_ES2`, default ON), `-sMAX_WEBGL_VERSION=2` | Client-side array emulation (not needed by the driver, see "FULL_ES2 audit"; `-DWASM_FULL_ES2=OFF` drops it); allow WebGL2 contexts |
 | `-sPROXY_TO_PTHREAD=1` | Run the synchronous application `main` on a worker |
 | `-sOFFSCREEN_FRAMEBUFFER=1` | Intermediate FBO that `emscripten_webgl_commit_frame()` presents |
 | `-sALLOW_MEMORY_GROWTH=1` | Grow the heap dynamically |
@@ -1635,6 +1635,53 @@ context loss also once saw no dig. In offscreen mode (2026-12-18, SwiftShader,
 dig. In proxy mode the restore part passed but no dig reached the server
 afterwards, at this branch and at `a137e9c` before it, so that dig failure is
 not caused by the restore changes.
+
+### FULL_ES2 audit
+
+`-sFULL_ES2=1` makes Emscripten's GL layer accept OpenGL ES 2.0's client-memory
+arrays, which WebGL does not: `glVertexAttribPointer` with no buffer bound and
+`glDrawElements` with an index pointer. It does so by tracking every attribute
+call in JS, looping over all `MAX_VERTEX_ATTRIBS` slots before and after every
+draw (`GL.preDrawHandleClientVertexAttribBindings` and its post twin), and, for
+a client array, uploading it to a temporary VBO. In proxy render mode this is
+why draw calls are proxied synchronously (see "Render thread").
+
+**Does anything draw from client memory?** Not in the web build of the GLES2
+driver. Every call site, in `irr/src/OpenGL/Driver.cpp` (the only GLES2 draw
+code; `COpenGLDriver.cpp` is the desktop fixed-function driver and is not built
+here, and `src/` makes no GL calls of its own):
+
+| Call site | Vertex data | Index data |
+|-----------|-------------|------------|
+| `drawBuffers()` (every mesh; `setMinHardwareBufferVertexCount(1)` puts every buffer on a VBO) | the mesh's VBO, `verticesBase` 0 | its element VBO; if both share one buffer object it falls through to the next row |
+| `drawGeneric()` (`drawVertexPrimitiveList`, 2D lists) | `bindClientVertexBuffer()` uploads to `ClientVertexVBO`, then `vertices = nullptr` | `bindClientIndexBuffer()` uploads to `ClientIndexVBO`, then `indexList = nullptr` |
+| `drawArrays()` (2D lines, quads, 3D lines) | `bindClientVertexBuffer()` | none |
+| `drawElements()` (`draw2DImageBatch`) | `bindClientVertexBuffer()` | `bindClientIndexBuffer()` |
+| weights and joint IDs in `drawBuffers()` | the weights VBO bound for the call | n/a |
+
+`beginDraw()` is entered with `verticesBase == 0` in every row, so each
+`glVertexAttribPointer` carries an offset into a bound `ARRAY_BUFFER`, and
+`glDrawElements` an offset into a bound `ELEMENT_ARRAY_BUFFER`. The
+`verticesBase != 0` branches in `beginDraw()` are leftovers of the
+client-memory days. The context-restore code (`luanti_offscreen_replace_context`,
+`restoreEmscriptenContextState`) already tolerates a build without the
+emulation: it touches `clientBuffers` and `generateTempBuffers` only when they
+exist.
+
+**Status: the flag is still on.** `-DWASM_FULL_ES2=OFF` links without it, and
+`Module.luantiBuild.fullEs2` says which kind of build a page is running. The
+default has not been flipped because a missed path does not fail loudly: WebGL
+raises `INVALID_OPERATION` and the draw is silently skipped, and this port's
+history is full of exactly that kind of rendering bug (black wedges, stale
+buffers). Reading the code is not the verification the change needs, and the
+measurement (frame time with and without) has not been taken. To finish it:
+configure two builds, `-DWASM_FULL_ES2=OFF` and the default, then for each of
+`?webgl=1`, `?webgl=2`, `?render=proxy` and `?render=offscreen` run
+`test_first_playable.py` (it compares screen colours before and after a dig, so
+a black or half-drawn scene fails) and `bench_frame_time.py`. If every cell
+passes and the frame time does not regress, change the default to OFF. The
+flag is a link-time property of the one `luanti.wasm`, so it cannot be kept for
+WebGL1 only: either every cell passes or it stays on.
 
 ### Render thread
 
