@@ -1448,22 +1448,12 @@ bool CIrrDeviceSDL::createWindowWithContext()
 	updateSizeAndScale();
 	ensureBrowserCanvasSize(&Width, &Height);
 
-	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, CreationParams.WithAlphaChannel ? 8 : 0);
-
-	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, CreationParams.ZBufferBits);
-	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, CreationParams.Stencilbuffer ? 8 : 0);
-	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, CreationParams.Doublebuffer ? 1 : 0);
-
-	if (CreationParams.AntiAlias > 1) {
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, CreationParams.AntiAlias);
-	} else {
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
-	}
+	// No SDL_GL_SetAttribute() here: the window is created without
+	// SDL_WINDOW_OPENGL, so SDL never creates a context and would ignore
+	// them. The context is made by createBrowserWebGLContext() below, which
+	// requests alpha/depth/stencil from CreationParams itself. Anti-aliasing
+	// is deliberately off on the canvas (the engine renders to an offscreen
+	// target), so CreationParams.AntiAlias has no effect on the web.
 
 	Window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED,
 		SDL_WINDOWPOS_UNDEFINED, Width, Height, SDL_Flags);
