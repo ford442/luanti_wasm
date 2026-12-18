@@ -928,6 +928,19 @@ static int browserWebGLForcedMajor()
 	});
 }
 
+// Module.luantiWebGL.desynchronized (?desync=1): ask the browser for a
+// low-latency, desynchronized canvas. Off by default: it is a hint the
+// compositor may ignore, and whether it pays off here is measured per browser
+// and render mode (doc/compiling/wasm.md); Module.luantiWebGLInfo.desynchronized
+// reports whether it was granted.
+static bool browserDesynchronized()
+{
+	return MAIN_THREAD_EM_ASM_INT({
+		var o = Module['luantiWebGL'];
+		return o && o['desynchronized'] ? 1 : 0;
+	}) != 0;
+}
+
 // Which thread owns the WebGL context. Module.luantiWebGL.render (?render=):
 //   "proxy"     - the browser main thread; every GL call is proxied to it and
 //                 frames are presented with emscripten_webgl_commit_frame().
@@ -994,7 +1007,7 @@ static double g_offscreenNextReplaceAttempt = 0.0;
 // calls from this thread directly instead of proxying them. Returns the
 // context handle or 0.
 EM_JS(int, luanti_offscreen_create_context, (int major, int width, int height,
-		int alpha, int depth, int stencil), {
+		int alpha, int depth, int stencil, int desynchronized), {
 	if (typeof OffscreenCanvas === 'undefined' ||
 			typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function' ||
 			typeof self.postMessage !== 'function')
@@ -1007,7 +1020,8 @@ EM_JS(int, luanti_offscreen_create_context, (int major, int width, int height,
 		'premultipliedAlpha': true,
 		'preserveDrawingBuffer': false,
 		'powerPreference': 'high-performance',
-		'failIfMajorPerformanceCaveat': false
+		'failIfMajorPerformanceCaveat': false,
+		'desynchronized': !!desynchronized
 	};
 	var ctx = null;
 	try {
@@ -1133,7 +1147,8 @@ EM_JS(int, luanti_offscreen_replace_context, (int handle, int width, int height)
 			'premultipliedAlpha': true,
 			'preserveDrawingBuffer': false,
 			'powerPreference': 'high-performance',
-			'failIfMajorPerformanceCaveat': false
+			'failIfMajorPerformanceCaveat': false,
+			'desynchronized': !!a['desynchronized']
 		});
 	} catch (e) {
 		ctx = null;
@@ -1232,6 +1247,7 @@ static void reportBrowserWebGLContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx,
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
 		const SIrrlichtCreationParameters &params, u32 width, u32 height)
 {
+	const bool desynchronized = browserDesynchronized();
 	auto try_create = [&](int major_version, bool explicit_swap) {
 		EmscriptenWebGLContextAttributes attributes;
 		emscripten_webgl_init_context_attributes(&attributes);
@@ -1251,6 +1267,7 @@ static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
 		// Dual-GPU laptops otherwise default to the integrated GPU.
 		attributes.powerPreference = EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
 		attributes.preserveDrawingBuffer = false;
+		attributes.desynchronized = desynchronized;
 		return emscripten_webgl_create_context("#canvas", &attributes);
 	};
 
@@ -1268,7 +1285,8 @@ static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
 				continue;
 			const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = luanti_offscreen_create_context(
 				major, width, height,
-				params.WithAlphaChannel, params.ZBufferBits > 0, params.Stencilbuffer);
+				params.WithAlphaChannel, params.ZBufferBits > 0, params.Stencilbuffer,
+				desynchronized);
 			if (ctx) {
 				g_offscreenRender = true;
 				g_offscreenFramesSent = 0;

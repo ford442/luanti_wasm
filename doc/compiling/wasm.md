@@ -448,6 +448,10 @@ introduced, close old tabs, clear site data, and hard-refresh once.
   thread and proxies every GL call to it. `Module.luantiWebGLInfo.render`
   reports what was created. Details and measurements: `wasm_porting.md`,
   "Render thread".
+- `?desync=1` asks the browser for a desynchronized (low-latency) context in
+  either render mode. It is off by default until input-to-photon latency has
+  been measured with and without it on real hardware;
+  `Module.luantiWebGLInfo.desynchronized` says whether it was granted.
 - On a WebGL2 context, post-processing (`enable_post_processing`) and
   mipmaps (`mip_map`) default to on; on WebGL1 (`?webgl=1`, or a browser
   without WebGL2) they stay off, as on Android. Bloom, volumetric light, auto

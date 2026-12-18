@@ -493,8 +493,10 @@ interface LuantiModule {
 	luantiUnpauseAudio?: (reason?: string) => number;
 	/** runtime_media.js: fetch media sets on demand for mods (core.web_media_request). */
 	luantiRuntimeMedia?: LuantiRuntimeMedia;
-	/** Render overrides read by CIrrDeviceSDL.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`). */
+	/** Render overrides read by CIrrDeviceSDL.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
 	luantiWebGL?: {
+		/** Ask for a desynchronized (low-latency) context; `luantiWebGLInfo.desynchronized` says whether it was granted. */
+		desynchronized?: boolean;
 		major?: 1 | 2;
 		render?: "proxy" | "offscreen" | "auto";
 		swapSleepMs?: number;

@@ -1517,6 +1517,20 @@ asks the engine to read the context again
 and compares, in either render mode. Before this the offscreen path reported
 `powerPreference` as `HIGH_PERFORMANCE` whatever the browser had granted.
 
+`desynchronized` (a low-latency canvas that skips compositor synchronisation)
+**is** available: the pinned Emscripten 6.0.3 has
+`EmscriptenWebGLContextAttributes.desynchronized` and passes it to
+`getContext()`, and the offscreen path creates its context in our own JS. An
+earlier note here said otherwise. It is off by default and opt-in with
+`?desync=1` (`Module.luantiWebGL.desynchronized`), applied in both render
+modes; `Module.luantiWebGLInfo.desynchronized` says whether the browser granted
+it. **Not measured yet**: input-to-photon latency with and without it needs a
+real display and a high-speed or photodiode rig, which CI (headless
+SwiftShader) does not have. In offscreen mode the frame reaches the page as an
+`ImageBitmap` on a `bitmaprenderer` canvas, so a hint on the worker's
+`OffscreenCanvas` may change nothing the player sees; check that before making
+it a default.
+
 On `webglcontextlost` the engine pauses presenting and the launcher shows an
 overlay, flushes IndexedDB, and offers a reload. In proxy mode
 `webglcontextrestored` then rebuilds the GL resources in place (next

@@ -138,7 +138,8 @@
 	// the build's WASM_RENDER_THREAD), ?webgl=1|2 forces a single WebGL
 	// version, ?swapsleep=N sleeps N ms after each proxied frame,
 	// ?glrestore=off keeps the reload-only response to a lost WebGL context and
-	// ?glrestore=fail makes every restore fail (tests of the fallback).
+	// ?glrestore=fail makes every restore fail (tests of the fallback) and
+	// ?desync=1 asks for a desynchronized (low-latency) canvas context.
 	var webglOptions = Module["luantiWebGL"] || {};
 	var renderMode = query.get("render");
 	if (renderMode === "proxy" || renderMode === "offscreen" || renderMode === "auto")
@@ -149,6 +150,8 @@
 	var swapSleep = Number(query.get("swapsleep"));
 	if (swapSleep > 0 && swapSleep <= 100)
 		webglOptions["swapSleepMs"] = swapSleep;
+	if (query.get("desync") === "1")
+		webglOptions["desynchronized"] = true;
 	var glRestoreOption = query.get("glrestore");
 	if (glRestoreOption === "0" || glRestoreOption === "off")
 		webglOptions["restore"] = "off";
