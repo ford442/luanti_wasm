@@ -933,6 +933,15 @@ if(BUILD_CLIENT)
 			-sFETCH=1
 			-sFORCE_FILESYSTEM=1
 			-sEXIT_RUNTIME=0
+			# The glue only ever runs on a page or in one of its workers.
+			# Without this it also carries the Node.js branches (require of
+			# fs / worker_threads / util, process.argv handling), none of which
+			# can run in a browser. TEXTDECODER=2 drops the hand-written UTF-8
+			# decoder: every browser that can run the SharedArrayBuffer build
+			# has TextDecoder (the glue copies out of shared memory before it
+			# decodes, which TextDecoder requires).
+			-sENVIRONMENT=web,worker
+			-sTEXTDECODER=2
 			# Exceptions: -fexceptions already implies DISABLE_EXCEPTION_CATCHING=0,
 			# so the explicit setting that used to live here was redundant.
 			# Pre-spawned worker pool. Luanti starts a dozen+ threads (app,

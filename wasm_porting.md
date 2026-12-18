@@ -1124,6 +1124,8 @@ the CMake file wins; fix this table.
 | `-sFETCH=1` | `emscripten_fetch` API |
 | `-sFORCE_FILESYSTEM=1` | Include FS support even if not auto-detected |
 | `-sEXIT_RUNTIME=0` | Keep browser callbacks and final persistence retries alive after `main()` returns |
+| `-sENVIRONMENT=web,worker` | Glue for a page and its workers only; no Node.js branches (`require`, `process`) in `luanti.js` |
+| `-sTEXTDECODER=2` | Assume `TextDecoder`; no fallback UTF-8 decoder in `luanti.js` |
 | `-sEXPORTED_RUNTIME_METHODS=callMain,HEAPU8` | The launcher calls `callMain`; `HEAPU8` stays live across heap growth |
 | `-lidbfs.js` | Explicitly retain the JavaScript IDBFS backend |
 | `--pre-js <file>` | `WASM_PRE_JS` in `src/CMakeLists.txt` (the one list), in this order: the generated build info, then `startup.js`, `network.js`, `persistence.js`, `storage.js`, `worlds.js`, `packages.js`, `runtime_media.js`, `webgl_compat.js`, `webgl_info.js`, `audio_unlock.js`, `perf.js`, `present.js`. They are classic scripts, installed before the engine starts, not ES modules |
