@@ -9,7 +9,7 @@ import test from "node:test";
 
 const source = await readFile(new URL("../../client/web/perf.js", import.meta.url), "utf8");
 
-function harness(search = "") {
+function harness(search = "", extra = {}) {
 	const heap = new SharedArrayBuffer(4 * (5 + 8192 * 11));
 	const u32 = new Uint32Array(heap);
 	const f32 = new Float32Array(heap);
@@ -29,11 +29,15 @@ function harness(search = "") {
 		_luanti_set_render_scale: value => { scale = value; },
 		_luanti_get_render_scale: () => scale,
 		_luanti_get_fps_limit: () => 60,
+		...extra,
 	};
 	new Function("Module", "window", "document", "performance", "URLSearchParams",
 		"requestAnimationFrame", "setInterval", source)(
 		module, {location: {search}}, document, {now: () => now}, URLSearchParams,
 		fn => { raf = fn; }, fn => { timer = fn; });
+	// perf.js acts only once the runtime is up (it waits for postRun).
+	for (const callback of module.postRun)
+		callback();
 
 	function stallNext(ms, kind, serverStepMs) {
 		stall = {ms, kind, serverStepMs};
@@ -147,4 +151,26 @@ test("a ring of another version is ignored", () => {
 	const heap = h.module.HEAPU8;
 	new Uint32Array(heap.buffer)[1] = 2;
 	assert.equal(h.module.luantiPerf.available(), false);
+});
+
+test("a software renderer starts at half resolution unless the scale is pinned", () => {
+	// No context yet: the normal start.
+	const before = harness("");
+	before.advance(16, 1);
+	assert.equal(before.getScale(), 1);
+
+	const software = harness("", {luantiWebGLInfo: {softwareRenderer: true}});
+	software.advance(16, 1);
+	assert.equal(software.getScale(), 2);
+	// Fast frames let the controller take it back to full resolution.
+	software.advance(8, 6, 2);
+	assert.equal(software.getScale(), 1);
+
+	const gpu = harness("", {luantiWebGLInfo: {softwareRenderer: false}});
+	gpu.advance(16, 1);
+	assert.equal(gpu.getScale(), 1);
+
+	const pinned = harness("?scale=1", {luantiWebGLInfo: {softwareRenderer: true}});
+	pinned.advance(16, 1);
+	assert.equal(pinned.getScale(), 1);
 });

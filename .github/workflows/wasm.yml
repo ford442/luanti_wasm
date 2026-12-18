@@ -108,6 +108,9 @@ jobs:
       - name: Test the WebGL context report (read-back attributes, software renderer)
         run: node --test util/wasm/test_webgl_info.mjs
 
+      - name: Test the performance sampler and adaptive render scale
+        run: node --test util/wasm/test_perf.mjs
+
       - name: Build libzip for Emscripten
         shell: bash
         run: |

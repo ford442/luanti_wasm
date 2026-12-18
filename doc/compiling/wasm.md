@@ -448,6 +448,14 @@ introduced, close old tabs, clear site data, and hard-refresh once.
   thread and proxies every GL call to it. `Module.luantiWebGLInfo.render`
   reports what was created. Details and measurements: `wasm_porting.md`,
   "Render thread".
+- A browser that hands out a CPU rasterizer (SwiftShader, llvmpipe, WARP; the
+  unmasked `WEBGL_debug_renderer_info` renderer, reported as
+  `Module.luantiWebGLInfo.softwareRenderer`) gets lighter defaults instead of a
+  slideshow: the launcher starts the view distance at 60 and the adaptive
+  render scale (`perf.js`) starts at 2. Only defaults move: a `?view=`, a
+  distance the player picked (or saved on an earlier visit) and a pinned
+  `?scale=` all win. The context is still created with
+  `failIfMajorPerformanceCaveat: false`, so the game runs, just lighter.
 - `?desync=1` asks the browser for a desynchronized (low-latency) context in
   either render mode. It is off by default until input-to-photon latency has
   been measured with and without it on real hardware;

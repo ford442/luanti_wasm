@@ -1517,6 +1517,16 @@ asks the engine to read the context again
 and compares, in either render mode. Before this the offscreen path reported
 `powerPreference` as `HIGH_PERFORMANCE` whatever the browser had granted.
 
+**Software renderers.** The context is created with
+`failIfMajorPerformanceCaveat: false`, so a browser with no usable GPU still
+hands out SwiftShader or llvmpipe. `Module.luantiWebGLInfo.softwareRenderer`
+(from `WEBGL_debug_renderer_info`) says so, and so does
+`Module.luantiWebGLProbe`, read from a throwaway context at page load so the
+launcher knows before the engine starts. Then defaults, not settings, are
+lowered: view distance 60 (`launcher-start.js`, only while nothing chose one)
+and render scale 2 (`perf.js`, never over a pinned `?scale=`). CI runs on
+SwiftShader, so its tests pass an explicit `view=60`.
+
 `desynchronized` (a low-latency canvas that skips compositor synchronisation)
 **is** available: the pinned Emscripten 6.0.3 has
 `EmscriptenWebGLContextAttributes.desynchronized` and passes it to

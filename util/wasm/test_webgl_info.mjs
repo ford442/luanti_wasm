@@ -96,3 +96,51 @@ test("a lost context still describes its attributes", () => {
 	assert.equal(info.renderer, "");
 	assert.equal(info.softwareRenderer, false);
 });
+
+/** webgl_info.js on a page whose canvas hands out `gl` (or nothing). */
+function loadOnPage(canvasContext) {
+	class FakeWebGL2 {}
+	/** @type {Record<string, any>} */
+	const module = {};
+	const events = [];
+	const asked = [];
+	const window = {dispatchEvent: (event) => events.push(event.type)};
+	const document = {createElement: () => ({getContext: (kind, options) => {
+		asked.push({kind, options});
+		return canvasContext(FakeWebGL2, kind);
+	}})};
+	class CustomEvent { constructor(type) { this.type = type; } }
+	vm.runInNewContext(source, {Module: module, window, document, CustomEvent,
+		WebGL2RenderingContext: FakeWebGL2});
+	return {module, events, asked};
+}
+
+test("the page probe asks like the engine, reports, and releases the context", () => {
+	let lost = 0;
+	const {module, events, asked} = loadOnPage((Kind, kind) => {
+		if (kind !== "webgl2")
+			return null;
+		const gl = fakeContext(Kind, {attributes: {powerPreference: "default"},
+			renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)"});
+		const getExtension = gl.getExtension;
+		gl.getExtension = (name) => name === "WEBGL_lose_context" ?
+			{loseContext: () => { lost++; }} : getExtension(name);
+		return gl;
+	});
+	assert.equal(module.luantiWebGLProbe.softwareRenderer, true);
+	assert.equal(module.luantiWebGLProbe.version, 2);
+	assert.deepEqual(events, ["luanti:webgl-probed"]);
+	assert.equal(asked[0].options.failIfMajorPerformanceCaveat, false);
+	assert.equal(lost, 1, "the throwaway context is released at once");
+});
+
+test("the page probe falls back to WebGL1 and survives a browser without WebGL", () => {
+	const webgl1 = loadOnPage((Kind, kind) => kind === "webgl" ?
+		fakeContext(class {}, {attributes: {}}) : null);
+	assert.equal(webgl1.module.luantiWebGLProbe.version, 1);
+	const none = loadOnPage(() => null);
+	assert.equal(none.module.luantiWebGLProbe, null);
+	assert.deepEqual(none.events, ["luanti:webgl-probed"]);
+	const throws = loadOnPage(() => { throw new Error("blocked"); });
+	assert.equal(throws.module.luantiWebGLProbe, null);
+});

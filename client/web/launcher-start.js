@@ -44,6 +44,14 @@
 		ui.quality.value = query.get("view");
 	else if (["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1)
 		ui.quality.value = shell.safeStorageGet("luanti.viewDistance");
+	// Whether the player (or the page address, or an earlier visit) picked the
+	// view distance; only an unchosen one is lowered for a software renderer.
+	var viewChosen = ["60", "100", "160"].indexOf(query.get("view")) !== -1 ||
+		["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1;
+	ui.quality.addEventListener("change", function() {
+		viewChosen = true;
+		showMemoryGraphics();
+	});
 
 	// "Play with a friend" (util/wasm/proxy/README.md, "Rooms"). The host runs
 	// its library world with the engine's own server and opens a room on the
@@ -170,14 +178,33 @@
 		return memory["maximum"] <= 512 * 1048576 ? 20 : 40;
 	}
 
+	// The browser handed out a CPU rasterizer (SwiftShader, llvmpipe, WARP: see
+	// webgl_info.js), which is far slower than any GPU at the same settings. Until
+	// the player picks a view distance, start at the lowest one; the engine also
+	// starts the render scale at 2 (perf.js). Choosing a distance wins.
+	var softwareDefaultApplied = false;
+	function applySoftwareDefault() {
+		var probe = Module["luantiWebGLProbe"];
+		if (softwareDefaultApplied || viewChosen || !probe || !probe["softwareRenderer"])
+			return;
+		softwareDefaultApplied = true;
+		ui.quality.value = "60";
+		showMemoryGraphics();
+	}
+
 	function showMemoryGraphics() {
 		var range = reducedRange();
 		var notice = document.getElementById("luanti-memory-graphics");
-		notice.hidden = !range;
-		notice.textContent = range ? "Graphics reduced to fit this device (view distance " + range + ")." : "";
+		var software = softwareDefaultApplied && !viewChosen && ui.quality.value === "60";
+		notice.hidden = !range && !software;
+		notice.textContent = range ? "Graphics reduced to fit this device (view distance " + range + ")." :
+			software ? "This browser is drawing in software, which is slow, so the view distance starts at 60. " +
+				"Choose a larger one if the game runs well." : "";
 	}
 	window.addEventListener("luanti:memory-ready", showMemoryGraphics);
+	window.addEventListener("luanti:webgl-probed", applySoftwareDefault);
 	showMemoryGraphics();
+	applySoftwareDefault();
 
 	/** @returns {LuantiSession} */
 	function validatedSession() {
