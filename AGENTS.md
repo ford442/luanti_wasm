@@ -254,7 +254,7 @@ npm ci && npm run proxy:install             # once: lint/typecheck tooling + pro
 npm run lint && npm run typecheck           # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++ Module-contract check
 npm test                                    # WebSocket proxy (node --test)
 ```
-Other probes live in `util/wasm/test_*.py` / `test_persistence.mjs`. Browser automation is Playwright only. The `Module` surface shared between the C++ `EM_ASM` calls and `client/web/*.js` is documented in `client/web/emscripten-module.d.ts`.
+Other probes live in `util/wasm/test_*.py` / `test_persistence.mjs`. Browser automation is Playwright only. C++ calls into the page through `client/web/library_luanti.js` (C side: `irr/include/LuantiWebJs.h`); the `Module` surface it shares with `client/web/*.js` is documented in `client/web/emscripten-module.d.ts`.
 
 ### C++ Linting
 Uses **clang-tidy** (CI uses version 15).

@@ -21,6 +21,8 @@
 #include "irrString.h"
 #include "os.h"
 
+#include <LuantiWebJs.h>
+
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
@@ -57,11 +59,7 @@ void showWebTextField(bool show, const core::rect<s32> &area)
 	if (show == g_webTextFieldShown)
 		return;
 	g_webTextFieldShown = show;
-	MAIN_THREAD_ASYNC_EM_ASM({
-		var field = Module["luantiTextInput"];
-		if (typeof field === "function")
-			field($0 !== 0, {x: $1, y: $2, width: $3, height: $4});
-	}, show ? 1 : 0, area.UpperLeftCorner.X, area.UpperLeftCorner.Y,
+	luanti_js_text_field(show ? 1 : 0, area.UpperLeftCorner.X, area.UpperLeftCorner.Y,
 		area.getWidth(), area.getHeight());
 }
 
@@ -132,7 +130,7 @@ void CIrrDeviceSDL::drainWebTextInput()
 // for these with synchronous main-thread calls (canvas layout every frame,
 // visibility every frame, pointer lock on every mouse move), each of which
 // blocks the application worker until the main thread gets to it. Field order
-// is read by the JS in installBrowserPageState.
+// is read by luanti_js_install_page_state() (client/web/library_luanti.js).
 struct BrowserPageState
 {
 	std::atomic<s32> published; // publish count; 0 = not installed yet
@@ -163,37 +161,7 @@ static void installBrowserPageState()
 {
 	if (browserPageStateReady())
 		return;
-	MAIN_THREAD_EM_ASM({
-		var base = $0 >> 2;
-		var c = Module['canvas'] || document.getElementById('canvas');
-		var publish = function() {
-			Atomics.store(HEAP32, base + 1, c ? (c.clientWidth | 0) : 0);
-			Atomics.store(HEAP32, base + 2, c ? (c.clientHeight | 0) : 0);
-			Atomics.store(HEAP32, base + 3, c ? (c.width | 0) : 0);
-			Atomics.store(HEAP32, base + 4, c ? (c.height | 0) : 0);
-			Atomics.store(HEAP32, base + 5, document.hidden ? 1 : 0);
-			Atomics.store(HEAP32, base + 6,
-				c && document.pointerLockElement === c ? 1 : 0);
-			Atomics.add(HEAP32, base, 1);
-		};
-		window.addEventListener('resize', publish);
-		document.addEventListener('visibilitychange', publish);
-		document.addEventListener('pointerlockchange', publish);
-		document.addEventListener('fullscreenchange', publish);
-		if (c && typeof ResizeObserver !== 'undefined')
-			new ResizeObserver(publish).observe(c);
-		// canvas.width/height assignments reflect to the attributes.
-		if (c && typeof MutationObserver !== 'undefined')
-			new MutationObserver(publish).observe(c,
-				{attributes: true, attributeFilter: ['width', 'height']});
-		Module['luantiPublishPageState'] = publish;
-		Module['luantiPublishAudioState'] = function(state) {
-			Atomics.store(HEAP32, base + 7, state);
-		};
-		if (Module['luantiAudioState'])
-			Module['luantiAudioState']();
-		publish();
-	}, &g_pageState);
+	luanti_js_install_page_state(&g_pageState);
 }
 
 // After the worker changed the canvas size itself: the observer that would
@@ -203,11 +171,7 @@ static void republishBrowserPageState()
 {
 	if (!browserPageStateReady())
 		return;
-	MAIN_THREAD_EM_ASM({
-		var publish = Module['luantiPublishPageState'];
-		if (publish)
-			publish();
-	});
+	luanti_js_republish_page_state();
 }
 
 // CSS box and backing store of #canvas, so we never assign canvas.width unless
@@ -222,13 +186,7 @@ static bool queryCanvasLayoutSize(int *css_w, int *css_h, int *canvas_w, int *ca
 		bh = g_pageState.canvas_h.load(std::memory_order_relaxed);
 	} else {
 		// One main-thread hop so width/height cannot tear.
-		MAIN_THREAD_EM_ASM({
-			var c = Module['canvas'] || document.getElementById('canvas');
-			HEAP32[$0 >> 2] = c ? (c.clientWidth | 0) : 0;
-			HEAP32[$1 >> 2] = c ? (c.clientHeight | 0) : 0;
-			HEAP32[$2 >> 2] = c ? (c.width | 0) : 0;
-			HEAP32[$3 >> 2] = c ? (c.height | 0) : 0;
-		}, &cw, &ch, &bw, &bh);
+		luanti_js_canvas_size(&cw, &ch, &bw, &bh);
 	}
 	if (cw < 2 || ch < 2)
 		return false;
@@ -263,24 +221,7 @@ static void logBrowserWebGLFailure()
 	if (logged)
 		return;
 	logged = true;
-	MAIN_THREAD_EM_ASM({
-		var c = Module['canvas'] || document.getElementById('canvas');
-		var parent = c && c.parentElement;
-		var info = ({
-			found: !!c,
-			connected: !!(c && c.isConnected),
-			hidden: !!(c && c.hidden),
-			parentHidden: !!(parent && parent.hidden),
-			closestHidden: !!(c && c.closest('[hidden]')),
-			width: c ? c.width : 0,
-			height: c ? c.height : 0,
-			clientWidth: c ? c.clientWidth : 0,
-			clientHeight: c ? c.clientHeight : 0,
-			innerWidth: window.innerWidth | 0,
-			innerHeight: window.innerHeight | 0
-		});
-		console.error('Luanti: WebGL context creation failed', info);
-	});
+	luanti_js_log_webgl_failure();
 }
 
 // Canvas was display:none in the launcher until Play. CSS size can still be
@@ -298,10 +239,7 @@ static void ensureBrowserCanvasSize(u32 *width, u32 *height)
 		return;
 	}
 	int fallback_w = 0, fallback_h = 0;
-	MAIN_THREAD_EM_ASM({
-		HEAP32[$0 >> 2] = (window.innerWidth | 0) || 1280;
-		HEAP32[$1 >> 2] = (window.innerHeight | 0) || 720;
-	}, &fallback_w, &fallback_h);
+	luanti_js_window_size(&fallback_w, &fallback_h);
 	if (fallback_w < 2)
 		fallback_w = 1280;
 	if (fallback_h < 2)
@@ -310,31 +248,6 @@ static void ensureBrowserCanvasSize(u32 *width, u32 *height)
 	*height = static_cast<u32>(fallback_h);
 	emscripten_set_canvas_element_size("#canvas", fallback_w, fallback_h);
 	republishBrowserPageState();
-}
-
-// Optional overrides from the page: Module.luantiWebGL = { major: 1|2 }.
-// "major" forces a single WebGL version (used by tests and for bisecting
-// driver problems); 0 or absent tries WebGL2 and then WebGL1.
-static int browserWebGLForcedMajor()
-{
-	return MAIN_THREAD_EM_ASM_INT({
-		var o = Module['luantiWebGL'];
-		var m = o && o['major'] | 0;
-		return (m === 1 || m === 2) ? m : 0;
-	});
-}
-
-// Module.luantiWebGL.desynchronized (?desync=1): ask the browser for a
-// low-latency, desynchronized canvas. Off by default: it is a hint the
-// compositor may ignore, and whether it pays off here is measured per browser
-// and render mode (doc/compiling/wasm.md); Module.luantiWebGLInfo.desynchronized
-// reports whether it was granted.
-static bool browserDesynchronized()
-{
-	return MAIN_THREAD_EM_ASM_INT({
-		var o = Module['luantiWebGL'];
-		return o && o['desynchronized'] ? 1 : 0;
-	}) != 0;
 }
 
 // Which thread owns the WebGL context. Module.luantiWebGL.render (?render=):
@@ -354,21 +267,6 @@ enum BrowserRenderMode
 	BROWSER_RENDER_OFFSCREEN = 1,
 	BROWSER_RENDER_AUTO = 2,
 };
-
-static int browserRenderMode()
-{
-	return MAIN_THREAD_EM_ASM_INT({
-		var o = Module['luantiWebGL'];
-		var r = o && o['render'];
-		if (r === 'proxy')
-			return 0;
-		if (r === 'offscreen')
-			return 1;
-		if (r === 'auto')
-			return 2;
-		return $0;
-	}, LUANTI_WASM_RENDER_THREAD_DEFAULT);
-}
 
 // Offscreen render mode. Why not transferControlToOffscreen() on #canvas: a
 // transferred canvas only presents when its owning thread returns to the event
@@ -398,199 +296,16 @@ static std::atomic<bool> g_debugQueryContext{false};
 static constexpr double OFFSCREEN_REPLACE_INTERVAL_MS = 500.0;
 static double g_offscreenNextReplaceAttempt = 0.0;
 
-// Creates a WebGL context on a new OffscreenCanvas owned by the calling thread
-// and registers it with Emscripten's GL library, which then dispatches GL
-// calls from this thread directly instead of proxying them. Returns the
-// context handle or 0.
-EM_JS(int, luanti_offscreen_create_context, (int major, int width, int height,
-		int alpha, int depth, int stencil, int desynchronized), {
-	if (typeof OffscreenCanvas === 'undefined' ||
-			typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function' ||
-			typeof self.postMessage !== 'function')
-		return 0;
-	var attrs = {
-		'alpha': !!alpha,
-		'depth': !!depth,
-		'stencil': !!stencil,
-		'antialias': false,
-		'premultipliedAlpha': true,
-		'preserveDrawingBuffer': false,
-		'powerPreference': 'high-performance',
-		'failIfMajorPerformanceCaveat': false,
-		'desynchronized': !!desynchronized
-	};
-	var ctx = null;
-	try {
-		var canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
-		ctx = canvas.getContext(major == 2 ? 'webgl2' : 'webgl', attrs);
-	} catch (e) {
-		console.warn('Luanti: OffscreenCanvas WebGL' + major + ' failed', e);
-	}
-	if (!ctx)
-		return 0;
-	// The attributes Emscripten's GL library reads back from a context.
-	attrs['majorVersion'] = major;
-	attrs['minorVersion'] = 0;
-	attrs['enableExtensionsByDefault'] = 1;
-	attrs['explicitSwapControl'] = 0;
-	attrs['renderViaOffscreenBackBuffer'] = 0;
-	attrs['proxyContextToMainThread'] = 0;
-	return GL.registerContext(ctx, attrs);
-});
-
-// Hands the finished frame to the page. 1: posted, 0: no context, -1: lost.
-EM_JS(int, luanti_offscreen_present, (void *ack_counter), {
-	var ctx = GLctx;
-	if (!ctx || !ctx.canvas)
-		return 0;
-	if (ctx.isContextLost())
-		return -1;
-	var bitmap = ctx.canvas.transferToImageBitmap();
-	// No 'cmd' field: Emscripten's own handler for this worker ignores the
-	// message, and the listener present.js adds to every worker takes it.
-	// (Emscripten's "callHandler" command changed shape between releases.)
-	self.postMessage({'luantiFrame': bitmap, 'luantiAck': ack_counter}, [bitmap]);
-	return 1;
-});
-
-// What the browser really granted for this thread's context, as ASCII JSON
-// (Module.luantiDescribeWebGL, client/web/webgl_info.js: getContextAttributes()
-// and the unmasked renderer). Written to buf; returns its length, or 0 when it
-// is unavailable or does not fit.
-EM_JS(int, luanti_offscreen_describe_context, (int handle, char *buf, int cap), {
-	var context = GL.contexts[handle];
-	var describe = Module['luantiDescribeWebGL'];
-	if (!context || !context.GLctx || typeof describe !== 'function')
-		return 0;
-	var json = JSON.stringify(describe(context.GLctx));
-	if (json.length >= cap)
-		return 0;
-	for (var i = 0; i < json.length; i++) {
-		var c = json.charCodeAt(i);
-		// The renderer string may be anything; keep the JSON plain ASCII.
-		HEAPU8[buf + i] = c >= 0x20 && c < 0x7f ? c : 0x3f;
-	}
-	HEAPU8[buf + json.length] = 0;
-	return json.length;
-});
-
-// Resizing resets the drawing buffer, so only between frames.
-EM_JS(void, luanti_offscreen_resize, (int width, int height), {
-	var canvas = GLctx && GLctx.canvas;
-	if (!canvas)
-		return;
-	width = Math.max(1, width);
-	height = Math.max(1, height);
-	if (canvas.width !== width || canvas.height !== height) {
-		canvas.width = width;
-		canvas.height = height;
-	}
-});
-
-// Emscripten proxies emscripten_webgl_destroy_context() to the main thread
-// unless it is built with OFFSCREENCANVAS_SUPPORT, and the main thread has no
-// such context; delete the worker-owned one here, on its own thread.
-EM_JS(void, luanti_offscreen_destroy_context, (int handle), {
-	if (!GL.contexts[handle])
-		return;
-	if (GL.currentContext === GL.contexts[handle])
-		GL.makeContextCurrent(0);
-	GL.deleteContext(handle);
-});
-
 static void destroyBrowserWebGLContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle)
 {
 	emscripten_webgl_make_context_current(0);
+	// Emscripten proxies emscripten_webgl_destroy_context() to the main thread
+	// unless it is built with OFFSCREENCANVAS_SUPPORT, and the main thread has
+	// no such context; a worker-owned one is deleted on its own thread.
 	if (g_offscreenRender)
-		luanti_offscreen_destroy_context(static_cast<int>(handle));
+		luanti_js_offscreen_destroy_context(static_cast<int>(handle));
 	else
 		emscripten_webgl_destroy_context(handle);
-}
-
-EM_JS(int, luanti_offscreen_context_lost, (), {
-	return !GLctx || GLctx.isContextLost() ? 1 : 0;
-});
-
-EM_JS(void, luanti_offscreen_lose_context, (), {
-	var ext = GLctx && GLctx.getExtension('WEBGL_lose_context');
-	if (ext)
-		ext.loseContext();
-});
-
-// Offscreen mode, after a context loss: the lost context can never come back
-// (its webglcontextlost event would only be dispatched by this worker's event
-// loop, which never runs, so nothing can call preventDefault() on it). Create
-// a new context of the same WebGL version on a new OffscreenCanvas and put it
-// in the place of the lost one, under the same handle, with the per-context
-// state registerContext() sets up. Every GL name the engine holds is then
-// dead, exactly as after a restored context in proxy mode, and
-// restoreAfterContextLoss() rebuilds them. 1: replaced, 0: not possible now
-// (the browser may refuse new contexts for a while after a GPU reset).
-EM_JS(int, luanti_offscreen_replace_context, (int handle, int width, int height), {
-	var context = GL.contexts[handle];
-	var old = context && context.GLctx;
-	if (!old || !old.canvas)
-		return 0;
-	var a = context.attributes || {};
-	var ctx = null;
-	try {
-		var canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
-		ctx = canvas.getContext(context.version == 2 ? 'webgl2' : 'webgl', {
-			'alpha': !!a['alpha'],
-			'depth': !!a['depth'],
-			'stencil': !!a['stencil'],
-			'antialias': false,
-			'premultipliedAlpha': true,
-			'preserveDrawingBuffer': false,
-			'powerPreference': 'high-performance',
-			'failIfMajorPerformanceCaveat': false,
-			'desynchronized': !!a['desynchronized']
-		});
-	} catch (e) {
-		ctx = null;
-	}
-	if (!ctx || ctx.isContextLost())
-		return 0;
-	try {
-		old.canvas.GLctxObject = undefined;
-		ctx.canvas.GLctxObject = context;
-		context.GLctx = ctx;
-		context.initExtensionsDone = false;
-		GL.initExtensions(context);
-		if (context.clientBuffers) {
-			for (var i = 0; i < context.clientBuffers.length; i++) {
-				context.clientBuffers[i].enabled = false;
-				context.clientBuffers[i].clientside = false;
-			}
-		}
-		if (typeof GL.generateTempBuffers === 'function')
-			GL.generateTempBuffers(false, context);
-		GL.currArrayBuffer = 0;
-		GL.currElementArrayBuffer = 0;
-		ctx.currentArrayBufferBinding = 0;
-		ctx.currentElementArrayBufferBinding = 0;
-		ctx.currentPixelPackBufferBinding = 0;
-		ctx.currentPixelUnpackBufferBinding = 0;
-		if (GL.unpackAlignment)
-			ctx.pixelStorei(0x0CF5, GL.unpackAlignment);
-		// Points this thread's GLctx at the new context.
-		GL.makeContextCurrent(handle);
-	} catch (e) {
-		console.error('Luanti: could not replace the lost WebGL context', e);
-		return 0;
-	}
-	return 1;
-});
-
-// Module.luantiWebGL.swapSleepMs: milliseconds to sleep after presenting a
-// frame (0 or absent: none, only drain this thread's proxied calls).
-static int browserSwapSleepMs()
-{
-	return MAIN_THREAD_EM_ASM_INT({
-		var o = Module['luantiWebGL'];
-		var ms = o && o['swapSleepMs'] | 0;
-		return ms > 0 && ms <= 100 ? ms : 0;
-	});
 }
 
 // Stores the context's description on the page as Module[name]. Every
@@ -606,26 +321,11 @@ static void publishBrowserWebGLInfo(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx,
 	char described[1024];
 	described[0] = '\0';
 	if (g_offscreenRender)
-		luanti_offscreen_describe_context(static_cast<int>(ctx), described,
+		luanti_js_offscreen_describe_context(static_cast<int>(ctx), described,
 			sizeof(described));
 	const char *described_json = described[0] ? described : nullptr;
-	MAIN_THREAD_EM_ASM({
-		var info = null;
-		var context = GL.contexts[$0];
-		if ($1) {
-			info = JSON.parse(UTF8ToString($1));
-		} else if (context && context.GLctx && Module['luantiDescribeWebGL']) {
-			info = Module['luantiDescribeWebGL'](context.GLctx);
-		}
-		info = info || {'version': context ? context.version : 0};
-		info['render'] = UTF8ToString($2);
-		info['attempt'] = $3;
-		info['explicitSwap'] = !!$4;
-		Module[UTF8ToString($5)] = info;
-		if ($6)
-			console.info('Luanti: WebGL context', JSON.stringify(info));
-	}, static_cast<int>(ctx), described_json, render, attempt,
-		explicit_swap ? 1 : 0, name, log ? 1 : 0);
+	luanti_js_webgl_publish_info(static_cast<int>(ctx), described_json, render,
+		attempt, explicit_swap ? 1 : 0, name, log ? 1 : 0);
 }
 
 // The context just created: Module.luantiWebGLInfo.
@@ -643,7 +343,7 @@ static void reportBrowserWebGLContext(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx,
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
 		const SIrrlichtCreationParameters &params, u32 width, u32 height)
 {
-	const bool desynchronized = browserDesynchronized();
+	const bool desynchronized = luanti_js_webgl_desynchronized() != 0;
 	auto try_create = [&](int major_version, bool explicit_swap) {
 		EmscriptenWebGLContextAttributes attributes;
 		emscripten_webgl_init_context_attributes(&attributes);
@@ -671,15 +371,15 @@ static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE createBrowserWebGLContext(
 	// render mode is "proxy"), then the proxied ladder. Some drivers or
 	// blocklists reject WebGL2 or refuse explicit swap control; WebGL1 (with
 	// the ES2 shaders) is the last resort.
-	const int forced = browserWebGLForcedMajor();
-	const int mode = browserRenderMode();
+	const int forced = luanti_js_webgl_forced_major();
+	const int mode = luanti_js_webgl_render_mode(LUANTI_WASM_RENDER_THREAD_DEFAULT);
 	int n = 0;
 	if (mode != BROWSER_RENDER_PROXY) {
 		for (int major : {2, 1}) {
 			n++;
 			if (forced && major != forced)
 				continue;
-			const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = luanti_offscreen_create_context(
+			const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = luanti_js_offscreen_create_context(
 				major, width, height,
 				params.WithAlphaChannel, params.ZBufferBits > 0, params.Stencilbuffer,
 				desynchronized);
@@ -740,13 +440,7 @@ static bool g_restoreGivenUp = false;
 enum class ContextRestoreMode { Off, On, Fail };
 static ContextRestoreMode browserContextRestoreMode()
 {
-	const int mode = MAIN_THREAD_EM_ASM_INT({
-		var o = Module['luantiWebGL'];
-		var r = o && o['restore'];
-		if (r === 'off' || r === false)
-			return 0;
-		return r === 'fail' ? 2 : 1;
-	});
+	const int mode = luanti_js_webgl_restore_mode();
 	return mode == 0 ? ContextRestoreMode::Off :
 		mode == 2 ? ContextRestoreMode::Fail : ContextRestoreMode::On;
 }
@@ -771,74 +465,6 @@ static EM_BOOL webglContextEventCallback(int eventType, const void *, void *)
 		return EM_TRUE;
 	}
 	return EM_FALSE;
-}
-
-// Proxy mode, after webglcontextrestored: Emscripten's own state for the
-// context (on the main thread, which owns it) was created on the lost one.
-// Re-enable the extensions, recreate the FULL_ES2 temporary buffers and the
-// OFFSCREEN_FRAMEBUFFER target that emscripten_webgl_commit_frame() blits.
-static bool restoreEmscriptenContextState(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle)
-{
-	return MAIN_THREAD_EM_ASM_INT({
-		var context = GL.contexts[$0];
-		var gl = context && context.GLctx;
-		if (!gl || gl.isContextLost())
-			return 0;
-		try {
-			// Bindings and pixel-store state Emscripten mirrors; a restored
-			// context starts from WebGL's defaults.
-			GL.currArrayBuffer = 0;
-			GL.currElementArrayBuffer = 0;
-			gl.currentArrayBufferBinding = 0;
-			gl.currentElementArrayBufferBinding = 0;
-			gl.currentPixelPackBufferBinding = 0;
-			gl.currentPixelUnpackBufferBinding = 0;
-			if (context.clientBuffers) {
-				for (var i = 0; i < context.clientBuffers.length; i++) {
-					context.clientBuffers[i].enabled = false;
-					context.clientBuffers[i].clientside = false;
-				}
-			}
-			if (GL.unpackAlignment)
-				gl.pixelStorei(0x0CF5, GL.unpackAlignment);
-			context.initExtensionsDone = false;
-			GL.initExtensions(context);
-			if (typeof GL.generateTempBuffers === 'function')
-				GL.generateTempBuffers(false, context);
-			if (context.attributes && context.attributes.renderViaOffscreenBackBuffer &&
-					typeof GL.createOffscreenFramebuffer === 'function')
-				GL.createOffscreenFramebuffer(context);
-		} catch (e) {
-			console.error('Luanti: could not rebuild Emscripten WebGL state', e);
-			return 0;
-		}
-		return 1;
-	}, handle) != 0;
-}
-
-// The launcher's overlay follows the restore: "Restoring graphics…" while it
-// runs, hidden after the next presented frame, or a reload button if it fails.
-static void notifyPageContextRestore(int state)
-{
-	MAIN_THREAD_ASYNC_EM_ASM({
-		var launcher = Module['luantiLauncher'];
-		var name = $0 == 0 ? 'notifyContextRestoring' :
-			$0 == 1 ? 'notifyContextRestored' : 'notifyContextRestoreFailed';
-		if (launcher && typeof launcher[name] === 'function')
-			launcher[name]();
-	}, state);
-}
-
-// Offscreen mode: the worker never runs its event loop, so the context-lost
-// event is never delivered; SwapWindow polls isContextLost() and tells the page
-// with this instead (the launcher shows the same overlay as for the DOM event).
-static void notifyPageContextLost()
-{
-	MAIN_THREAD_ASYNC_EM_ASM({
-		var launcher = Module['luantiLauncher'];
-		if (launcher && typeof launcher['notifyContextLost'] === 'function')
-			launcher['notifyContextLost']();
-	});
 }
 
 extern "C" {
@@ -978,7 +604,7 @@ void CIrrDeviceSDL::beginBrowserFrame()
 			restoreAfterContextLoss();
 	}
 	// Offscreen mode: nothing restores the lost context, so try a new one
-	// (luanti_offscreen_replace_context()) every so often until the browser
+	// (luanti_js_offscreen_replace_context()) every so often until the browser
 	// grants it. SwapWindow() idles 50 ms per frame meanwhile.
 	if (g_webglContextLost && g_offscreenRender && !g_restoreGivenUp &&
 			emscripten_get_now() >= g_offscreenNextReplaceAttempt) {
@@ -1001,7 +627,7 @@ void CIrrDeviceSDL::beginBrowserFrame()
 void CIrrDeviceSDL::resizeBrowserSurface()
 {
 	if (g_offscreenRender)
-		luanti_offscreen_resize(Width, Height);
+		luanti_js_offscreen_resize(Width, Height);
 }
 
 void CIrrDeviceSDL::moveBrowserMouse(const SDL_MouseMotionEvent &motion)
@@ -1105,7 +731,7 @@ void CIrrDeviceSDL::swapBrowserWindow()
 		publishBrowserWebGLInfo(webgl, "luantiWebGLInfoNow", 0, false, false);
 	if (g_offscreenRender) {
 		if (g_debugLoseContext.exchange(false))
-			luanti_offscreen_lose_context();
+			luanti_js_offscreen_lose_context();
 		// Paced by the display; bounded so that a page that stops
 		// acknowledging cannot stall the engine.
 		const double wait_start = emscripten_get_now();
@@ -1113,19 +739,19 @@ void CIrrDeviceSDL::swapBrowserWindow()
 					OFFSCREEN_MAX_FRAMES_IN_FLIGHT &&
 				emscripten_get_now() - wait_start < OFFSCREEN_MAX_PRESENT_WAIT_MS)
 			emscripten_thread_sleep(0.25);
-		const int presented = luanti_offscreen_present(&g_offscreenFramesAcked);
+		const int presented = luanti_js_offscreen_present(&g_offscreenFramesAcked);
 		if (presented > 0) {
 			g_offscreenFramesSent++;
 			if (g_notifyRestoredOnCommit) {
 				g_notifyRestoredOnCommit = false;
-				notifyPageContextRestore(1);
+				luanti_js_context_restore_state(1);
 			}
 		} else if (presented < 0) {
 			g_webglContextLost = true;
 			g_restoreGivenUp = false;
 			g_offscreenNextReplaceAttempt = emscripten_get_now() + OFFSCREEN_REPLACE_INTERVAL_MS;
 			os::Printer::log("WebGL context lost; rendering paused", ELL_ERROR);
-			notifyPageContextLost();
+			luanti_js_context_lost();
 		}
 		// Deliver DOM input and resize callbacks queued for this thread.
 		// present.js dismisses the loading shell, so no hop for that either.
@@ -1142,7 +768,7 @@ void CIrrDeviceSDL::swapBrowserWindow()
 		}
 	} else if (g_notifyRestoredOnCommit) {
 		g_notifyRestoredOnCommit = false;
-		notifyPageContextRestore(1);
+		luanti_js_context_restore_state(1);
 	}
 
 	// commit_frame is synchronous, so the frame has already been composited
@@ -1151,7 +777,7 @@ void CIrrDeviceSDL::swapBrowserWindow()
 	// delivered through it. Drain it without the fixed 1 ms sleep this used to
 	// be (Module.luantiWebGL.swapSleepMs / ?swapsleep=N restores a sleep for
 	// comparison).
-	static const int swap_sleep_ms = browserSwapSleepMs();
+	static const int swap_sleep_ms = luanti_js_webgl_swap_sleep_ms();
 	if (swap_sleep_ms > 0)
 		emscripten_thread_sleep(swap_sleep_ms);
 	else
@@ -1165,16 +791,8 @@ void CIrrDeviceSDL::swapBrowserWindow()
 	// has captured the world thumbnail); it never comes back for the life of
 	// the page.
 	static bool loading_shell_dismissed = false;
-	if (!loading_shell_dismissed) {
-		loading_shell_dismissed = MAIN_THREAD_EM_ASM_INT({
-			var launcher = Module["luantiLauncher"];
-			if (!launcher || typeof launcher["notifyFramePresented"] !== "function")
-				return 0;
-			launcher["notifyFramePresented"]();
-			var state = launcher["getState"]();
-			return state["loadingDismissed"] && !state["frameHookWanted"] ? 1 : 0;
-		});
-	}
+	if (!loading_shell_dismissed)
+		loading_shell_dismissed = luanti_js_frame_presented() != 0;
 }
 
 void CIrrDeviceSDL::restoreAfterContextLoss()
@@ -1184,20 +802,21 @@ void CIrrDeviceSDL::restoreAfterContextLoss()
 		os::Printer::log("WebGL context restore is off (?glrestore=off); "
 			"reload required", ELL_WARNING);
 		g_restoreGivenUp = true;
-		notifyPageContextRestore(2);
+		luanti_js_context_restore_state(2);
 		return;
 	}
 	const auto webgl = reinterpret_cast<EMSCRIPTEN_WEBGL_CONTEXT_HANDLE>(Context);
 	// Offscreen: a new context in place of the lost one, else try again later.
 	// Proxy: the restored context, whose Emscripten state is rebuilt below.
 	if (g_offscreenRender && !(webgl &&
-			luanti_offscreen_replace_context(static_cast<int>(webgl), Width, Height)))
+			luanti_js_offscreen_replace_context(static_cast<int>(webgl), Width, Height)))
 		return;
 
-	notifyPageContextRestore(0);
+	luanti_js_context_restore_state(0);
 	const double start = emscripten_get_now();
 	bool ok = webgl && VideoDriver &&
-		(g_offscreenRender || restoreEmscriptenContextState(webgl)) &&
+		(g_offscreenRender ||
+			luanti_js_webgl_restore_state(static_cast<int>(webgl)) != 0) &&
 		emscripten_webgl_make_context_current(webgl) == EMSCRIPTEN_RESULT_SUCCESS &&
 		VideoDriver->recreateAfterContextLoss();
 	if (mode == ContextRestoreMode::Fail) {
@@ -1206,7 +825,7 @@ void CIrrDeviceSDL::restoreAfterContextLoss()
 	}
 	// Lost again while rebuilding: wait for the next restored event (proxy)
 	// or the next replacement (offscreen).
-	if (ok && (g_offscreenRender ? luanti_offscreen_context_lost() :
+	if (ok && (g_offscreenRender ? luanti_js_offscreen_context_lost() :
 			emscripten_is_webgl_context_lost(webgl))) {
 		os::Printer::log("WebGL context lost again during restore", ELL_WARNING);
 		return;
@@ -1218,7 +837,7 @@ void CIrrDeviceSDL::restoreAfterContextLoss()
 	os::Printer::log(msg, ok ? ELL_INFORMATION : ELL_ERROR);
 	if (!ok) {
 		g_restoreGivenUp = true;
-		notifyPageContextRestore(2);
+		luanti_js_context_restore_state(2);
 		return;
 	}
 	g_webglContextLost = false;
@@ -1230,14 +849,7 @@ void showBrowserErrorMessageBox(const char *title, const char *message)
 	// PROXY_TO_PTHREAD runs the engine off the browser UI thread. SDL's
 	// Emscripten message box ends up calling alert(), which is missing in
 	// workers and aborts the process after the real error is logged.
-	MAIN_THREAD_EM_ASM({
-		const title = UTF8ToString($0);
-		const message = UTF8ToString($1);
-		const text = title + "\n\n" + message;
-		console.error(text);
-		if (typeof alert === "function")
-			alert(text);
-	}, title, message);
+	luanti_js_show_error(title, message);
 }
 
 #endif

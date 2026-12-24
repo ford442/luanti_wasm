@@ -193,9 +193,12 @@ renders what `Module.luantiWorlds` returns.
 
 ### Where new code goes
 
-- New **engine** behaviour is C++ under `#ifdef __EMSCRIPTEN__`. It reaches the
-  page through the existing `Module.luanti*` objects, not through a new
-  `EM_JS` launcher in `CIrrDeviceSDL.cpp`.
+- New **engine** behaviour is C++ under `#ifdef __EMSCRIPTEN__`. It calls into
+  JavaScript through functions declared in `irr/include/LuantiWebJs.h` and
+  implemented in `client/web/library_luanti.js` (a `--js-library`), not through
+  inline `EM_ASM`/`EM_JS`. The library says which thread runs each function
+  (`__proxy`); it reaches the page through the existing `Module.luanti*`
+  objects.
 - New **browser** behaviour goes in the script that owns the object it talks
   to, or in a new script of its own (add it to `WasmWebFiles.cmake` and
   `shell.html`; the packaging scripts follow `web-files.json`).

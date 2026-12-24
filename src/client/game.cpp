@@ -54,6 +54,7 @@
 #include "item_visuals_manager.h"
 #ifdef __EMSCRIPTEN__
 #include "guiscalingfilter.h"
+#include <LuantiWebJs.h>
 #endif
 
 #if USE_SOUND
@@ -1895,9 +1896,7 @@ void Game::toggleFog()
 void Game::toggleDebug()
 {
 #ifdef __EMSCRIPTEN__
-	MAIN_THREAD_ASYNC_EM_ASM({
-		if (Module['luantiPerfToggle']) Module['luantiPerfToggle']();
-	});
+	luanti_js_perf_toggle();
 #endif
 	LocalPlayer *player = client->getEnv().getLocalPlayer();
 	bool has_debug = client->checkPrivilege("debug");

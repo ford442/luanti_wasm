@@ -12,6 +12,7 @@
 
 #ifdef __EMSCRIPTEN__
 	#include <emscripten.h>
+	#include <LuantiWebJs.h>
 #endif
 
 #if defined(__FreeBSD__)  || defined(__NetBSD__) || defined(__DragonFly__) || defined(__OpenBSD__)
@@ -994,12 +995,7 @@ bool open_url(const std::string &url)
 	}
 
 #ifdef __EMSCRIPTEN__
-	return MAIN_THREAD_EM_ASM_INT({
-		var opened = window.open(UTF8ToString($0), "_blank");
-		if (opened)
-			opened.opener = null;
-		return opened ? 1 : 0;
-	}, url.c_str()) != 0;
+	return luanti_js_open_url(url.c_str()) != 0;
 #else
 	return open_uri(url);
 #endif

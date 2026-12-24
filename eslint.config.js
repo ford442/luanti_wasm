@@ -39,12 +39,18 @@ export default [
 	},
 	{
 		// Emscripten --js-library files: run inside the generated glue, on
-		// whatever thread calls them.
+		// whatever thread calls them (library_luanti.js also on the page's).
 		files: ["client/web/library_*.js"],
 		languageOptions: {
 			globals: {
+				...globals.browser,
 				...globals.worker,
 				addToLibrary: "readonly",
+				mergeInto: "readonly",
+				LibraryManager: "readonly",
+				GL: "readonly",
+				GLctx: "readonly",
+				PThread: "readonly",
 				HEAP32: "readonly",
 				HEAPU32: "readonly",
 				HEAPF64: "readonly",

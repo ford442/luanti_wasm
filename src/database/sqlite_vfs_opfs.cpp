@@ -16,6 +16,7 @@ extern "C" {
 
 #include <emscripten.h>
 #include <emscripten/threading.h>
+#include <LuantiWebJs.h>
 
 #include <algorithm>
 #include <atomic>
@@ -726,11 +727,7 @@ void ensure_registered()
 {
 	static std::once_flag once;
 	std::call_once(once, [] {
-		const int wanted = MAIN_THREAD_EM_ASM_INT({
-			var storage = Module["luantiStorage"];
-			return storage && typeof storage["backend"] === "function" &&
-				storage["backend"]() === "opfs" ? 1 : 0;
-		});
+		const int wanted = luanti_js_storage_wants_opfs();
 		if (!wanted) {
 			infostream << "OPFS: not available; world databases stay on IDBFS" << std::endl;
 			return;

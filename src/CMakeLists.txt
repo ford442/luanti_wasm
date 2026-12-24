@@ -965,6 +965,8 @@ if(BUILD_CLIENT)
 			"SHELL:--js-library ${WASM_HEAP_CEILING}"
 			# The OPFS SQLite VFS's I/O loop (src/database/sqlite_vfs_opfs.cpp).
 			"SHELL:--js-library ${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js"
+			# Every other call from C++ into the page (irr/include/LuantiWebJs.h).
+			"SHELL:--js-library ${CMAKE_SOURCE_DIR}/client/web/library_luanti.js"
 			${WASM_PRE_JS_OPTIONS}
 			"SHELL:--shell-file ${CMAKE_SOURCE_DIR}/client/web/shell.html"
 			# Assets are NOT preloaded. util/wasm/packages.json lists the
@@ -1031,6 +1033,7 @@ if(BUILD_CLIENT)
 			${WASM_PRE_JS}
 			${WASM_HEAP_CEILING}
 			${CMAKE_SOURCE_DIR}/client/web/library_opfs_vfs.js
+			${CMAKE_SOURCE_DIR}/client/web/library_luanti.js
 			${CMAKE_SOURCE_DIR}/client/web/shell.html
 			${WASM_LAUNCHER_SCRIPTS}
 			${WASM_STATIC_SHELL_FILES}
