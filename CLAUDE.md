@@ -57,6 +57,7 @@ python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)" 
 python3 util/wasm/test_proxy_join.py --scenario public --report public.json              # the DEPLOYED page + proxy + a consenting server (LUANTI_PUBLIC_*; CI: wasm-public-proxy.yml, manual)
 npm run check --prefix util/wasm/proxy -- wss://proxy.example.org/ --origin https://demo.example.org   # outside-in check of a deployed proxy
 python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size report, startup compare
+node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
 python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"  # 2 GiB refused -> still starts
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
@@ -121,6 +122,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `src/network/socket.cpp` | Emscripten `UDPSocket` (loopback + WebSocket proxy) under `#ifdef __EMSCRIPTEN__` |
 | `src/threading/thread.cpp` | No-op `setName()` / `bindToProcessor()` for Emscripten |
 | `irr/include/LuantiWebJs.h`, `client/web/library_luanti.js` | Every call from C++ into the page: `extern "C"` `luanti_js_*` declarations and their `--js-library` bodies, which choose the thread (`__proxy`) |
+| `client/web/zip.js` | The world library's zip codec (a `--pre-js` before `worlds.js`, no `Module`) |
 | `client/web/shell.html`, `launcher*.js`, `network.js`, `persistence.js` | Page shell, launcher (one script per concern, load order in `doc/compiling/wasm-embedding.md`), proxy transport (also the pre-join `probe` and `getTimings` TCP-hop statistics), IDBFS glue |
 | `client/web/launcher-config.js`, `util/wasm/write_launcher_config.py` | Hosted proxy regions. The repo file stays empty; a deployment builds with `-DLUANTI_WEB_LAUNCHER_CONFIG=<file>` (never rewrite it after the build: the service worker verifies it) |
 | `client/web/emscripten-module.d.ts`, `launcher-shell.d.ts` | The `Module` contract with C++ (declare every new `Module.luanti*` here), and the launcher-internal shared state |

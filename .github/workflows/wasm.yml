@@ -100,7 +100,7 @@ jobs:
         run: python3 util/wasm/test_demo_tools.py
 
       - name: Test the world library and archive validation
-        run: node --test util/wasm/test_worlds.mjs
+        run: node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs
 
       - name: Test the startup checks (SIMD, shared-memory ceiling)
         run: node --test util/wasm/test_startup.mjs

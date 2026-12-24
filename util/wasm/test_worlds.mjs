@@ -11,7 +11,10 @@ import {readFile} from "node:fs/promises";
 import {deflateRawSync} from "node:zlib";
 import test from "node:test";
 
-const source = await readFile(new URL("../../client/web/worlds.js", import.meta.url), "utf8");
+// The pre-js files the library needs, concatenated as the build does.
+const zipSource = await readFile(new URL("../../client/web/zip.js", import.meta.url), "utf8");
+const source = zipSource + await readFile(new URL("../../client/web/worlds.js", import.meta.url), "utf8");
+const {ZipWriter, memorySink, checkEntryPath} = new Function(zipSource + "return LuantiZip;")();
 
 const DIR = 0o040000;
 const FILE = 0o100000;
@@ -331,7 +334,6 @@ test("stored archives and empty files also round-trip", async () => {
 	const {FS, library} = harness();
 	await library.create({name: "Plain", game: "devtest"});
 	FS.writeFile(WORLDS + "/Plain/empty.txt", new Uint8Array(0));
-	const {ZipWriter, memorySink} = library._zip;
 	const sink = memorySink();
 	const writer = new ZipWriter(sink, {store: true});
 	await writer.addBytes("world/world.mt", new TextEncoder().encode(WORLD_MT));
@@ -401,8 +403,7 @@ test("hostile and malformed archives are rejected before anything is written", a
 });
 
 test("entry names are checked component by component", () => {
-	const {library} = harness();
-	const check = library._zip.checkEntryPath;
+	const check = name => checkEntryPath(name, {pathDepth: 24, nameBytes: 255});
 	assert.equal(check("world/mods/x/init.lua"), "world/mods/x/init.lua");
 	assert.equal(check("dir/"), "dir");
 	assert.equal(check("..data/ok"), "..data/ok");

@@ -884,6 +884,7 @@ if(BUILD_CLIENT)
 			${CMAKE_SOURCE_DIR}/client/web/network.js
 			${CMAKE_SOURCE_DIR}/client/web/persistence.js
 			${CMAKE_SOURCE_DIR}/client/web/storage.js
+			${CMAKE_SOURCE_DIR}/client/web/zip.js
 			${CMAKE_SOURCE_DIR}/client/web/worlds.js
 			${CMAKE_SOURCE_DIR}/client/web/packages.js
 			${CMAKE_SOURCE_DIR}/client/web/runtime_media.js

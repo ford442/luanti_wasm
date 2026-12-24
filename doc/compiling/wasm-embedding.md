@@ -188,8 +188,9 @@ launcher-update.js
 launcher-start.js
 ```
 
-`worlds.js` is a `--pre-js` that owns storage; `launcher-library.js` only
-renders what `Module.luantiWorlds` returns.
+`worlds.js` is a `--pre-js` that owns storage (its zip codec is `zip.js`, a
+`--pre-js` before it that knows nothing about `Module`); `launcher-library.js`
+only renders what `Module.luantiWorlds` returns.
 
 ### Where new code goes
 
