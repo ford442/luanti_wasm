@@ -21,7 +21,41 @@ import {
 
 export {isPublicIPv4, parseAllowedTargets};
 
+/** @typedef {import("./policy.mjs").Log} Log */
+/** @typedef {import("./protocol.mjs").RoomCommand} RoomCommand */
+
+/**
+ * defaultConfig(), plus what a test or embedder may inject.
+ * @typedef {ReturnType<typeof defaultConfig> & {log?: Log, limiter?: RateLimiter,
+ *   registry?: ServerRegistry}} ProxyOptions
+ */
+
+/**
+ * What a session shares with its server.
+ * @typedef {object} SessionContext
+ * @property {string} ip
+ * @property {RateLimiter} limiter
+ * @property {TargetPolicy} policy
+ * @property {Metrics} metrics
+ * @property {Log} log
+ * @property {(session: UDPProxySession, tag: string) => void} [onClosed]
+ * @property {Map<string, Room>} [rooms]
+ */
+
+/**
+ * The WebSocket server, listening on a TCP port (so address() is never the
+ * string a pipe would give), with its state exposed for tests and embedders.
+ * @typedef {{address(): import("node:net").AddressInfo} & WebSocketServer & {proxy: {
+ *   options: ProxyOptions, sessions: Set<UDPProxySession>, rooms: Map<string, Room>,
+ *   metrics: Metrics, tracker: ConnectionTracker, limiter: RateLimiter,
+ *   policy: TargetPolicy, registry: ServerRegistry | null}}} ProxyServer
+ */
+
 class ProxyError extends Error {
+	/**
+	 * @param {string} message
+	 * @param {string} tag
+	 */
 	constructor(message, tag) {
 		super(message);
 		this.tag = tag;
@@ -36,6 +70,7 @@ const GUEST_PORT = 30000;
 // proxy's memory: UDP may drop, and Luanti resends what is reliable.
 const ROOM_SEND_BUFFER = 4 * 1048576;
 
+/** @param {number} index */
 function guestAddress(index) {
 	return "100.64." + ((index >> 8) & 255) + "." + (index & 255);
 }
@@ -43,18 +78,27 @@ function guestAddress(index) {
 // One hosting tab and its guests. The proxy splices datagrams between them
 // without parsing Luanti's protocol.
 export class Room {
+	/**
+	 * @param {string} id
+	 * @param {string} token
+	 * @param {UDPProxySession} host
+	 * @param {number} maxGuests
+	 */
 	constructor(id, token, host, maxGuests) {
 		this.id = id;
 		this.token = token;
 		this.host = host;
 		this.maxGuests = maxGuests;
+		/** @type {Map<string, UDPProxySession>} "address:port" -> guest */
 		this.guests = new Map();
 		this.nextGuest = 0;
 	}
 
+	/** @param {UDPProxySession} session */
 	addGuest(session) {
 		if (this.guests.size >= this.maxGuests)
 			return null;
+		/** @type {string} */
 		let key;
 		do {
 			this.nextGuest = this.nextGuest % 65534 + 1;
@@ -65,6 +109,7 @@ export class Room {
 		return {address: guestAddress(this.nextGuest), port: GUEST_PORT, key};
 	}
 
+	/** @param {string} key */
 	removeGuest(key) {
 		if (this.guests.delete(key))
 			this.announce();
@@ -76,6 +121,12 @@ export class Room {
 }
 
 export function defaultConfig(env = process.env) {
+	/**
+	 * @param {string} name
+	 * @param {number} fallback
+	 * @param {number} minimum
+	 * @param {number} maximum
+	 */
 	const number = (name, fallback, minimum, maximum) => {
 		const value = Number(env[name] || fallback);
 		if (!Number.isInteger(value) || value < minimum || value > maximum)
@@ -115,16 +166,22 @@ export function defaultConfig(env = process.env) {
 	};
 }
 
+/** @param {string} host */
 function isLoopbackHost(host) {
 	return host === "localhost" || host === "::1" || /^127\./.test(host);
 }
 
+/** @type {Log} */
 function defaultLog(level, event, fields) {
 	console.log(JSON.stringify({ts: new Date().toISOString(), level, event, ...fields}));
 }
 
 // The peer address, or with LUANTI_PROXY_TRUST_PROXY=1 (a reverse proxy that
 // overwrites X-Forwarded-For, such as the bundled Caddy) its last entry.
+/**
+ * @param {http.IncomingMessage} request
+ * @param {boolean} trustProxy
+ */
 export function clientAddress(request, trustProxy) {
 	let address = request.socket.remoteAddress || "unknown";
 	if (trustProxy) {
@@ -137,6 +194,11 @@ export function clientAddress(request, trustProxy) {
 }
 
 export class UDPProxySession {
+	/**
+	 * @param {WebSocket} websocket
+	 * @param {ProxyOptions} options
+	 * @param {SessionContext} context
+	 */
 	constructor(websocket, options, context) {
 		this.websocket = websocket;
 		this.options = options;
@@ -149,25 +211,40 @@ export class UDPProxySession {
 		this.rooms = context.rooms || new Map();
 		// Set by HOST or JOIN: the room, this end's role, and for a guest its
 		// virtual address and the address its engine sends to (replies wear it).
+		/** @type {Room | null} */
 		this.room = null;
+		/** @type {"host" | "guest" | null} */
 		this.role = null;
+		/** @type {{address: string, port: number, key: string} | null} */
 		this.guest = null;
+		/** @type {{address: string, port: number} | null} */
 		this.replyAs = null;
+		/** @type {"encapsulated" | "legacy" | null} */
 		this.mode = null;
+		/** @type {{address: string, port: number} | null} */
 		this.legacyTarget = null;
+		/** @type {Map<string, string>} virtual address -> resolved address */
 		this.mappings = new Map();
 		// Insertion-ordered and capped: the oldest target is forgotten first.
+		/** @type {Map<string, boolean>} */
 		this.permittedResponses = new Map();
+		/** @type {string | null} */
+		this.endReason = null;
 		this.closed = false;
 		this.createdAt = Date.now();
 		this.lastActivity = this.createdAt;
 		this.pendingMessages = Promise.resolve();
+		/** @type {dgram.Socket | null} */
 		this.udp = dgram.createSocket("udp4");
 		this.udp.on("message", (message, remote) => this.onUDPMessage(message, remote));
 		this.udp.on("error", error => this.close(1011, "UDP socket error: " + error.message, "udp_error"));
 		this.udp.bind();
 	}
 
+	/**
+	 * @param {Buffer} data
+	 * @param {boolean} isBinary
+	 */
 	receive(data, isBinary) {
 		// WebSocket events are ordered, but DNS resolution is asynchronous. Keep
 		// RESOLVE and the following binary datagram in that same order.
@@ -176,6 +253,10 @@ export class UDPProxySession {
 		return this.pendingMessages;
 	}
 
+	/**
+	 * @param {Buffer} data
+	 * @param {boolean} isBinary
+	 */
 	async onMessage(data, isBinary) {
 		if (this.closed)
 			return;
@@ -240,6 +321,7 @@ export class UDPProxySession {
 		}
 	}
 
+	/** @param {RoomCommand} command */
 	enterRoom(command) {
 		if (this.mode !== "encapsulated")
 			throw new ProxyError("rooms need protocol version 1", "protocol");
@@ -277,6 +359,7 @@ export class UDPProxySession {
 			ip: this.ip, guests: room.guests.size});
 	}
 
+	/** @param {ReturnType<typeof decodeFrame>} frame */
 	relay(frame) {
 		this.lastActivity = Date.now();
 		if (this.role === "guest") {
@@ -294,6 +377,7 @@ export class UDPProxySession {
 		guest.deliver(encodeFrame(guest.replyAs.address, guest.replyAs.port, frame.payload));
 	}
 
+	/** @param {Buffer} frame */
 	deliver(frame) {
 		const websocket = this.websocket;
 		if (!websocket || websocket.readyState !== WebSocket.OPEN ||
@@ -330,6 +414,10 @@ export class UDPProxySession {
 		}
 	}
 
+	/**
+	 * @param {string} address
+	 * @param {number} port
+	 */
 	authorize(address, port) {
 		const denied = this.policy.check(address, port);
 		if (denied) {
@@ -339,6 +427,11 @@ export class UDPProxySession {
 		return {address, port};
 	}
 
+	/**
+	 * @param {string} address
+	 * @param {number} port
+	 * @param {Buffer} payload
+	 */
 	async forward(address, port, payload) {
 		const bytes = Buffer.from(payload);
 		this.consumeRate(bytes.length);
@@ -357,6 +450,10 @@ export class UDPProxySession {
 		this.metrics.inc("luanti_proxy_bytes_forwarded_total", null, bytes.length);
 	}
 
+	/**
+	 * @param {Buffer} message
+	 * @param {dgram.RemoteInfo} remote
+	 */
 	onUDPMessage(message, remote) {
 		if (!this.permittedResponses.has(remote.address + ":" + remote.port))
 			return;
@@ -372,6 +469,7 @@ export class UDPProxySession {
 	}
 
 	// One bucket per source address, shared by all of its connections.
+	/** @param {number} bytes */
 	consumeRate(bytes) {
 		if (!this.limiter.consume(this.ip, bytes)) {
 			this.metrics.inc("luanti_proxy_rate_limited_total");
@@ -379,6 +477,7 @@ export class UDPProxySession {
 		}
 	}
 
+	/** @param {string} text */
 	sendText(text) {
 		if (this.websocket && this.websocket.readyState === WebSocket.OPEN)
 			this.websocket.send(text, {binary: false});
@@ -398,8 +497,13 @@ export class UDPProxySession {
 	}
 }
 
+/**
+ * @param {Partial<ProxyOptions>} [userOptions]
+ * @returns {ProxyServer}
+ */
 export function createProxyServer(userOptions = {}) {
-	const options = /** @type {any} */ ({...defaultConfig(), ...userOptions});
+	/** @type {ProxyOptions} */
+	const options = {...defaultConfig(), ...userOptions};
 	if (!isLoopbackHost(options.host) && !options.allowedOrigins)
 		throw new Error("LUANTI_PROXY_ALLOWED_ORIGINS must be set (use * to allow every origin) " +
 			"when listening on a non-loopback address");
@@ -414,7 +518,9 @@ export function createProxyServer(userOptions = {}) {
 	const policy = new TargetPolicy({
 		allowedTargets: options.allowedTargets, allowPublic: options.allowPublic,
 		allowedPorts: options.allowedPorts, registry});
+	/** @type {Set<UDPProxySession>} */
 	const sessions = new Set();
+	/** @type {Map<string, Room>} */
 	const rooms = new Map();
 
 	metrics.gauge("luanti_proxy_connections_active", () => tracker.total);
@@ -424,6 +530,11 @@ export function createProxyServer(userOptions = {}) {
 
 	const httpServer = http.createServer((request, response) => {
 		const path = (request.url || "").split("?")[0];
+		/**
+		 * @param {number} status
+		 * @param {string} type
+		 * @param {string} body
+		 */
 		const reply = (status, type, body) => {
 			response.writeHead(status, {"Content-Type": type, "Cache-Control": "no-store"});
 			response.end(body);
@@ -447,10 +558,18 @@ export function createProxyServer(userOptions = {}) {
 	// browser reports only close code 1006 and hides the status and body, so the
 	// player could not be told whether the proxy is down, full or refusing them.
 	// The refused socket gets no session, no UDP socket and no message handler.
-	const server = new WebSocketServer({
+	const server = Object.assign(new WebSocketServer({
 		server: httpServer, maxPayload: 65519, perMessageDeflate: false,
-	});
+	}), {proxy: {options, sessions, rooms, metrics, tracker, limiter, policy, registry}});
 
+	/**
+	 * @param {WebSocket} websocket
+	 * @param {string} ip
+	 * @param {string | null} origin
+	 * @param {string} tag
+	 * @param {number} code
+	 * @param {string} message
+	 */
 	const refuse = (websocket, ip, origin, tag, code, message) => {
 		metrics.inc("luanti_proxy_connections_rejected_total", {reason: tag});
 		log("warn", "connection_rejected", {reason: tag, ip, origin});
@@ -483,7 +602,8 @@ export function createProxyServer(userOptions = {}) {
 		});
 		sessions.add(session);
 		log("info", "session_opened", {ip, origin});
-		websocket.on("message", (data, isBinary) => session.receive(data, isBinary));
+		// The default binaryType, "nodebuffer", delivers every message as a Buffer.
+		websocket.on("message", (/** @type {Buffer} */ data, isBinary) => session.receive(data, isBinary));
 		websocket.on("error", () => session.close(1011, "", "socket_error"));
 		websocket.on("close", () => session.close(1000, "", "client_closed"));
 	});
@@ -503,7 +623,7 @@ export function createProxyServer(userOptions = {}) {
 		registry.start();
 
 	const closeServer = server.close.bind(server);
-	server.close = callback => {
+	server.close = /** @param {(error?: Error) => void} [callback] */ callback => {
 		clearInterval(sweeper);
 		if (registry)
 			registry.stop();
@@ -514,11 +634,14 @@ export function createProxyServer(userOptions = {}) {
 		httpServer.closeAllConnections();
 		return server;
 	};
-	server.proxy = {options, sessions, rooms, metrics, tracker, limiter, policy, registry};
 	httpServer.listen(options.port, options.host);
-	return server;
+	return /** @type {ProxyServer} */ (server);
 }
 
+/**
+ * @param {http.IncomingMessage} request
+ * @param {ProxyOptions} options
+ */
 function metricsAuthorized(request, options) {
 	const header = String(request.headers.authorization || "");
 	if (options.metricsToken) {
@@ -537,7 +660,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 	server.on("listening", () => {
 		const address = server.address();
 		defaultLog("info", "listening", {
-			address: address.address, port: address.port,
+			// A string only for a server on a pipe, which this one never is.
+			...(typeof address === "string" ? {address} : {address: address.address, port: address.port}),
 			publicTargets: options.allowPublic,
 			allowedPorts: options.allowPublic && !options.serverListUrl ? options.allowedPorts : undefined,
 			serverList: options.serverListUrl || undefined,

@@ -74,7 +74,7 @@ test("only an unreliable PLAYERPOS counts as a position packet", () => {
 test("a pause that ends in a pile-up is a stall; a quiet server is not", () => {
 	const {page, socket} = connected();
 	page.ready(socket);
-	const frameAt = at => {
+	const frameAt = (/** @type {number} */ at) => {
 		page.clock.now = at;
 		page.deliver(socket);
 	};
@@ -140,14 +140,14 @@ test("choosing a proxy again starts a fresh measurement", () => {
 test("a proxy that refuses the target is redialled with a growing delay", () => {
 	const page = loadPage({proxyUrl: "ws://proxy.example.test/", scripted: true});
 	const datagram = luantiDatagram(TOSERVER_INIT);
-	const refuse = socket => socket.onclose({
+	const refuse = (/** @type {ScriptedWebSocket} */ socket) => socket.onclose({
 		code: 1008, reason: "target_denied: UDP target is not allowed"});
 
 	// Every connection completes the handshake and is closed on its first
 	// datagram. The delay between attempts must still double (1 s, 2 s, 4 s):
 	// a successful handshake says nothing about the target.
 	let attempts = 0;
-	const attempt = at => {
+	const attempt = (/** @type {number} */ at) => {
 		page.clock.now = at;
 		const before = ScriptedWebSocket.instances.length;
 		const queued = page.send(datagram);

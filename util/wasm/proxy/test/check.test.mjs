@@ -26,6 +26,7 @@ async function startProxy(options = {}) {
 	return {server, url: `ws://127.0.0.1:${server.address().port}/`};
 }
 
+/** @param {Awaited<ReturnType<typeof runChecks>>} checks */
 const byName = checks => Object.fromEntries(checks.map(check => [check.name, check]));
 
 test("a proxy configured as an allowlist passes every check", async t => {

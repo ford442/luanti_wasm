@@ -8,6 +8,10 @@ export const MAGIC = 0x778B4CF3;
 export const HEADER_SIZE = 12;
 export const MAX_DATAGRAM = 65507;
 
+/**
+ * @param {Uint8Array} data
+ * @returns {{address: string, port: number, payload: Buffer}}
+ */
 export function decodeFrame(data) {
 	const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
 	if (buffer.length < HEADER_SIZE)
@@ -24,6 +28,12 @@ export function decodeFrame(data) {
 	};
 }
 
+/**
+ * @param {string} address IPv4
+ * @param {number} port
+ * @param {Uint8Array} payload
+ * @returns {Buffer}
+ */
 export function encodeFrame(address, port, payload) {
 	if (!isIPv4(address))
 		throw new Error("IPv4 address required");
@@ -43,6 +53,10 @@ export function encodeFrame(address, port, payload) {
 	return frame;
 }
 
+/**
+ * @param {string} text
+ * @returns {{mode: "encapsulated" | "legacy", version?: number, address?: string, port?: number}}
+ */
 export function parseHandshake(text) {
 	const tokens = String(text).trim().split(/\s+/);
 	if (tokens.length === 4 && tokens[0] === "PROXY" &&
@@ -58,6 +72,7 @@ export function parseHandshake(text) {
 	throw new Error("unsupported proxy handshake");
 }
 
+/** @param {string} text */
 export function parseResolve(text) {
 	const tokens = String(text).trim().split(/\s+/);
 	if (tokens.length !== 3 || tokens[0] !== "RESOLVE" ||
@@ -69,6 +84,12 @@ export function parseResolve(text) {
 // Room control lines (README.md, "Rooms"). A room id is 128 random bits and
 // the host token at least as many, both lowercase hex. The guest link carries
 // only the id; the token never leaves the hosting tab.
+/** @typedef {{role: "host" | "guest", room: string, token?: string}} RoomCommand */
+
+/**
+ * @param {string} text
+ * @returns {RoomCommand}
+ */
 export function parseRoomCommand(text) {
 	const tokens = String(text).trim().split(/\s+/);
 	if (tokens.length === 3 && tokens[0] === "HOST" &&
@@ -79,6 +100,7 @@ export function parseRoomCommand(text) {
 	throw new Error("invalid room command");
 }
 
+/** @param {string} value */
 export function isHostname(value) {
 	return value.length > 0 && value.length <= 253 &&
 		/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(value);
@@ -88,6 +110,10 @@ export function isHostname(value) {
 // starts carries "<tag>: <message>", where the tag is the one it logs and counts
 // (README.md, "Close reasons"). A browser cannot read the HTTP status of a
 // refused upgrade, so this text is the only way a page learns why it was refused.
+/**
+ * @param {string} tag
+ * @param {string} [message]
+ */
 export function closeReason(tag, message = "") {
 	const characters = Array.from(message ? `${tag}: ${message}` : tag);
 	while (Buffer.byteLength(characters.join("")) > 123)

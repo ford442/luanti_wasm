@@ -17,6 +17,7 @@ import {createProxyServer} from "../server.mjs";
 
 const quiet = () => {};
 
+/** @param {import("../server.mjs").ProxyServer} server */
 function listening(server) {
 	if (server.address())
 		return Promise.resolve();
@@ -27,6 +28,7 @@ function listening(server) {
 }
 
 async function start(options = {}) {
+	/** @type {Array<Record<string, unknown>>} */
 	const logs = [];
 	const server = createProxyServer({
 		host: "127.0.0.1", port: 0, allowPublic: false, allowedTargets: new Set(),
@@ -37,9 +39,22 @@ async function start(options = {}) {
 	return {server, logs, port: server.address().port, url: `ws://127.0.0.1:${server.address().port}`};
 }
 
+/**
+ * @typedef {object} Connection
+ * @property {WebSocket} websocket
+ * @property {{code: number, reason: string} | null} closed
+ * @property {number | null} status of a refused upgrade
+ */
+
+/**
+ * @param {string} url
+ * @param {import("ws").ClientOptions} [options]
+ * @returns {Promise<Connection>}
+ */
 function connect(url, options = {}) {
 	return new Promise(resolve => {
 		const websocket = new WebSocket(url, options);
+		/** @type {Connection} */
 		const result = {websocket, closed: null, status: null};
 		websocket.once("open", () => resolve(result));
 		websocket.once("unexpected-response", (request, response) => {
@@ -54,6 +69,10 @@ function connect(url, options = {}) {
 	});
 }
 
+/**
+ * @param {Connection} result
+ * @param {number} [ms]
+ */
 const closedWithin = async (result, ms = 1500) => {
 	const deadline = Date.now() + ms;
 	while (!result.closed && Date.now() < deadline)
@@ -61,6 +80,7 @@ const closedWithin = async (result, ms = 1500) => {
 	return result.closed;
 };
 
+/** @param {WebSocket} websocket */
 function nextText(websocket) {
 	return new Promise(resolve => websocket.once("message", data => resolve(data.toString())));
 }
@@ -112,6 +132,7 @@ test("a refused socket is not a session: it cannot send a handshake", async t =>
 	const {server, url} = await start({allowedOrigins: parseAllowedOrigins("https://play.example.org")});
 	t.after(() => server.close());
 	const refused = await connect(url, {origin: "https://evil.example"});
+	/** @type {string[]} */
 	const messages = [];
 	refused.websocket.on("message", data => messages.push(data.toString()));
 	try {
@@ -274,7 +295,7 @@ test("the server registry gates public targets and keeps its last good list", as
 		url: "https://servers.example/list.json", log: quiet,
 		fetchImpl: /** @type {any} */ (async () =>
 			fail ? {ok: false, status: 500} : {ok: true, json: async () => payload}),
-		lookup: /** @type {any} */ (async host => {
+		lookup: /** @type {any} */ (async (/** @type {string} */ host) => {
 			if (host === "play.example.org")
 				return {address: "93.184.216.34"};
 			throw new Error("nxdomain");
@@ -345,6 +366,11 @@ test("idle and half-open sessions are reaped", async t => {
 	assert.equal(server.proxy.tracker.total, 0, "reaped connections free their slot");
 });
 
+/**
+ * @param {number} port
+ * @param {string} path
+ * @param {Record<string, string>} [headers]
+ */
 function get(port, path, headers = {}) {
 	return new Promise((resolve, reject) => {
 		http.get({host: "127.0.0.1", port, path, headers}, response => {

@@ -8,6 +8,8 @@
 // close code 1006 and no reason. Whatever message these tests see therefore
 // had to come from the proxy's close frame.
 
+/// <reference path="../../../../client/web/emscripten-module.d.ts" />
+
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import net from "node:net";
@@ -20,6 +22,7 @@ import {createProxyServer} from "../server.mjs";
 const source = await readFile(new URL("../../../../client/web/network.js", import.meta.url), "utf8");
 const quiet = () => {};
 
+/** @param {import("../server.mjs").ProxyServer} server */
 function listening(server) {
 	if (server.address())
 		return Promise.resolve();
@@ -47,11 +50,15 @@ async function unusedPort() {
 }
 
 // Loads network.js the way the page does and records what it tells the launcher.
+/** @param {{proxyUrl: string, pageOrigin: string}} options */
 function loadPage({proxyUrl, pageOrigin}) {
 	const heap = new Uint8Array(4096);
+	/** @type {LuantiNetworkState[]} */
 	const statuses = [];
+	/** @type {string[]} */
 	const constructed = [];
 	class PageWebSocket extends NodeWebSocket {
+		/** @param {string} url */
 		constructor(url) {
 			super(url, {origin: pageOrigin});
 			// A browser reports failures as events; `ws` would throw instead.
@@ -59,8 +66,18 @@ function loadPage({proxyUrl, pageOrigin}) {
 			constructed.push(url);
 		}
 	}
+	/** A page with nothing focused and no elements.
+	 * @type {{activeElement: Element | null, getElementById: (id: string) => Element | null,
+	 *   readyState: string}} */
+	const document = {activeElement: null, getElementById: () => null, readyState: "complete"};
+	/** @type {Pick<Storage, "getItem" | "removeItem" | "setItem">} nothing stored */
+	const localStorage = {getItem: () => null, removeItem: () => {}, setItem: () => {}};
 	const context = {
 		ArrayBuffer, CustomEvent: class {
+			/**
+			 * @param {string} type
+			 * @param {{detail: unknown}} options
+			 */
 			constructor(type, options) {
 				this.type = type;
 				this.detail = options.detail;
@@ -69,12 +86,15 @@ function loadPage({proxyUrl, pageOrigin}) {
 		DataView, HEAPU8: heap, Map, URL, URLSearchParams, Uint8Array, console,
 		Module: {
 			"luantiProxyUrl": proxyUrl,
-			"luantiLauncher": {"reportProxyStatus": detail => statuses.push(detail)},
+			"luantiLauncher": {
+				"reportProxyStatus": (/** @type {LuantiNetworkState} */ detail) => statuses.push(detail)},
+			/** @type {LuantiNetwork} set by network.js */
+			"luantiNetwork": undefined,
 		},
 		WebSocket: PageWebSocket,
-		document: {activeElement: null, getElementById: () => null, readyState: "complete"},
+		document,
 		location: {href: pageOrigin + "/", origin: pageOrigin, protocol: "http:", search: ""},
-		localStorage: {getItem: () => null, removeItem: () => {}, setItem: () => {}},
+		localStorage,
 		performance: {now: () => 0},
 		setInterval: () => 1,
 		window: {dispatchEvent: () => {}},

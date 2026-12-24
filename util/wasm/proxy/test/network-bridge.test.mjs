@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 The Luanti Contributors
 
+/// <reference path="../../../../client/web/emscripten-module.d.ts" />
+
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
@@ -10,14 +12,23 @@ import vm from "node:vm";
 const source = await readFile(new URL("../../../../client/web/network.js", import.meta.url), "utf8");
 
 class MockWebSocket {
+	/** @type {MockWebSocket[]} */
 	static instances = [];
 
+	/** @param {string} url */
 	constructor(url) {
 		this.url = url;
+		/** @type {Array<string | ArrayBuffer>} */
 		this.sent = [];
+		// Assigned by network.js, called by the test.
+		/** @type {() => void} */
+		this.onopen = null;
+		/** @type {(event: {data: unknown}) => void} */
+		this.onmessage = null;
 		MockWebSocket.instances.push(this);
 	}
 
+	/** @param {string | ArrayBuffer} value */
 	send(value) {
 		this.sent.push(value);
 	}
@@ -30,12 +41,23 @@ class MockWebSocket {
 test("browser bridge negotiates, queues, frames, receives, and reports state", () => {
 	MockWebSocket.instances = [];
 	const heap = new Uint8Array(4096);
+	/** @type {Array<{type: string}>} */
 	const events = [];
+	/** @type {Array<{handle: number, payload: number[], address: number, port: number}>} */
 	const received = [];
+	/** @type {Map<string, string>} */
 	const storage = new Map();
+	/** A page with nothing focused and no elements.
+	 * @type {{activeElement: Element | null, getElementById: (id: string) => Element | null,
+	 *   readyState: string}} */
+	const document = {activeElement: null, getElementById: () => null, readyState: "complete"};
 	const context = {
 		ArrayBuffer,
 		CustomEvent: class CustomEvent {
+			/**
+			 * @param {string} type
+			 * @param {{detail: unknown}} options
+			 */
 			constructor(type, options) {
 				this.type = type;
 				this.detail = options.detail;
@@ -44,30 +66,33 @@ test("browser bridge negotiates, queues, frames, receives, and reports state", (
 		DataView,
 		HEAPU8: heap,
 		Map,
-		Module: {"luantiProxyUrl": "ws://proxy.example.test/"},
+		Module: {
+			"luantiProxyUrl": "ws://proxy.example.test/",
+			/** @type {LuantiNetwork} set by network.js */
+			"luantiNetwork": undefined,
+			/** @type {(handle: number, pointer: number, length: number, address: number,
+			 *   port: number) => void} */
+			"_luanti_websocket_proxy_receive": undefined,
+		},
 		URL,
 		URLSearchParams,
 		Uint8Array,
 		WebSocket: MockWebSocket,
 		console,
-		document: {
-			activeElement: null,
-			getElementById: () => null,
-			readyState: "complete",
-		},
+		document,
 		location: {
 			href: "http://client.example.test/",
 			protocol: "http:",
 			search: "",
 		},
 		localStorage: {
-			getItem: key => storage.get(key) || null,
-			removeItem: key => storage.delete(key),
-			setItem: (key, value) => storage.set(key, value),
+			getItem: (/** @type {string} */ key) => storage.get(key) || null,
+			removeItem: (/** @type {string} */ key) => storage.delete(key),
+			setItem: (/** @type {string} */ key, /** @type {string} */ value) => storage.set(key, value),
 		},
 		performance: {now: () => 50},
 		setInterval: () => 1,
-		window: {dispatchEvent: event => events.push(event)},
+		window: {dispatchEvent: (/** @type {{type: string}} */ event) => events.push(event)},
 		_malloc: () => 1024,
 		_free: () => {},
 	};
@@ -90,7 +115,8 @@ test("browser bridge negotiates, queues, frames, receives, and reports state", (
 	assert.equal(websocket.sent.length, 0);
 
 	websocket.onopen();
-	assert.deepEqual(websocket.sent, ["PROXY IPV4 UDP 1"]);
+	// A copy: the assertion narrows its argument's type to what was expected.
+	assert.deepEqual([...websocket.sent], ["PROXY IPV4 UDP 1"]);
 	websocket.onmessage({data: "PROXY OK 1"});
 	assert.equal(websocket.sent[1], "RESOLVE 172.29.1.2 play.example.test");
 	assert.ok(websocket.sent[2] instanceof ArrayBuffer);
@@ -115,12 +141,20 @@ test("browser bridge negotiates, queues, frames, receives, and reports state", (
 });
 
 test("HTTPS pages reject an insecure proxy URL", () => {
+	/** A page with nothing focused and no elements.
+	 * @type {{activeElement: Element | null, getElementById: (id: string) => Element | null,
+	 *   readyState: string}} */
+	const document = {activeElement: null, getElementById: () => null, readyState: "complete"};
+	/** @type {{luantiNetwork?: LuantiNetwork}} network.js adds the bridge */
+	const Module = {};
+	/** @type {Pick<Storage, "getItem" | "removeItem" | "setItem">} nothing stored */
+	const localStorage = {getItem: () => null, removeItem: () => {}, setItem: () => {}};
 	const context = {
 		ArrayBuffer, CustomEvent: class {}, DataView, Map, URL, URLSearchParams,
 		Uint8Array, WebSocket: MockWebSocket, console,
-		Module: {}, localStorage: {getItem: () => null},
+		Module, localStorage,
 		location: {href: "https://client.example.test/", protocol: "https:", search: ""},
-		document: {activeElement: null, getElementById: () => null, readyState: "complete"},
+		document,
 		window: {dispatchEvent: () => {}}, setInterval: () => 1,
 	};
 	vm.runInNewContext(source, context, {filename: "network.js"});

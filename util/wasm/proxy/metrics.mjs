@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 The Luanti Contributors
 
+/** @type {Record<string, [type: "counter" | "gauge", help: string]>} */
 const HELP = {
 	luanti_proxy_connections_total: ["counter", "WebSocket connections accepted."],
 	luanti_proxy_connections_rejected_total: ["counter", "WebSocket connections refused, by reason."],
@@ -19,16 +20,24 @@ const HELP = {
 	luanti_proxy_registry_targets: ["gauge", "Endpoints currently allowed by the server-list registry."],
 };
 
+/** @param {unknown} value */
 function escapeLabel(value) {
 	return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
 
 export class Metrics {
 	constructor() {
+		/** @type {Map<string, number>} "name|labels" -> count */
 		this.values = new Map();
+		/** @type {Map<string, () => number>} */
 		this.gauges = new Map();
 	}
 
+	/**
+	 * @param {string} name
+	 * @param {Record<string, unknown> | null} [labels]
+	 * @param {number} [amount]
+	 */
 	inc(name, labels = null, amount = 1) {
 		const key = name + (labels ? "|" + Object.entries(labels).map(
 			([k, v]) => `${k}="${escapeLabel(v)}"`).join(",") : "");
@@ -36,13 +45,24 @@ export class Metrics {
 	}
 
 	// Gauges are read when rendered.
+	/**
+	 * @param {string} name
+	 * @param {() => number} read
+	 */
 	gauge(name, read) {
 		this.gauges.set(name, read);
 	}
 
 	render() {
+		/** @type {string[]} */
 		const lines = [];
+		/** @type {Set<string>} */
 		const seen = new Set();
+		/**
+		 * @param {string} name
+		 * @param {string | undefined} labelText
+		 * @param {number} value
+		 */
 		const emit = (name, labelText, value) => {
 			if (!seen.has(name)) {
 				seen.add(name);

@@ -5,15 +5,24 @@
 // Token buckets shared by every connection from one source address, so that
 // opening N WebSockets does not multiply a client's budget by N.
 export class RateLimiter {
+	/**
+	 * @param {{packetsPerSecond: number, bytesPerSecond: number, now?: () => number,
+	 *   maxKeys?: number}} options
+	 */
 	constructor({packetsPerSecond, bytesPerSecond, now = Date.now, maxKeys = 10000}) {
 		this.packetsPerSecond = packetsPerSecond;
 		this.bytesPerSecond = bytesPerSecond;
 		this.now = now;
 		this.maxKeys = maxKeys;
+		/** @type {Map<string, {packets: number, bytes: number, at: number}>} */
 		this.buckets = new Map();
 	}
 
 	// Returns true and spends the tokens, or false and spends nothing.
+	/**
+	 * @param {string} key
+	 * @param {number} bytes
+	 */
 	consume(key, bytes) {
 		const now = this.now();
 		let bucket = this.buckets.get(key);
@@ -57,14 +66,17 @@ export class RateLimiter {
 
 // Counts live connections, overall and per source address.
 export class ConnectionTracker {
+	/** @param {{maxConnections: number, maxConnectionsPerIp: number}} options */
 	constructor({maxConnections, maxConnectionsPerIp}) {
 		this.maxConnections = maxConnections;
 		this.maxConnectionsPerIp = maxConnectionsPerIp;
 		this.total = 0;
+		/** @type {Map<string, number>} */
 		this.perIp = new Map();
 	}
 
 	// Returns null when there is room, otherwise the reason it is refused.
+	/** @param {string} ip */
 	check(ip) {
 		if (this.total >= this.maxConnections)
 			return "global_limit";
@@ -73,6 +85,7 @@ export class ConnectionTracker {
 		return null;
 	}
 
+	/** @param {string} ip */
 	acquire(ip) {
 		const reason = this.check(ip);
 		if (reason)
@@ -82,6 +95,7 @@ export class ConnectionTracker {
 		return null;
 	}
 
+	/** @param {string} ip */
 	release(ip) {
 		this.total = Math.max(0, this.total - 1);
 		const left = (this.perIp.get(ip) || 1) - 1;
