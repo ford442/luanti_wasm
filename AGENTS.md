@@ -324,7 +324,7 @@ Key workflow files:
 ### WASM-Specific Architecture
 
 - **File System**: Read-only assets are built into content-addressed packages (`util/wasm/build_packages.py`) and streamed into MEMFS on demand by `client/web/packages.js`. Read-write user data (`worlds/`, `minetest.conf`) is stored in an IDBFS mount at `/home/web_user/.luanti/`.
-- **Persistence**: `porting::emscripten_sync_filesystem()` must be called after world saves, settings changes, or periodically to flush IDBFS to IndexedDB.
+- **Persistence**: after world saves or settings changes, call `porting::emscripten_mark_persistence_dirty(reason)`. It only records the write; the application worker's `porting::emscripten_service_persistence()` then flushes IDBFS to IndexedDB, batching non-urgent writes. Shutdown also calls `porting::emscripten_wait_for_persistence()`.
 - **Rendering**: Uses GLES2 → WebGL via Emscripten's SDL2 port. IrrlichtMt already contains partial Emscripten support.
 - **Threading**: pthreads are supported but require `SHARED_MEMORY` and correct COOP/COEP headers on the serving page.
 - **Networking**: Native UDP is unavailable in browsers. The Emscripten `UDPSocket` delivers singleplayer traffic in-process and sends remote traffic through a WebSocket proxy that wraps Luanti's UDP protocol (`util/wasm/proxy/server.mjs`; run with `npm install && LUANTI_PROXY_ALLOWED_TARGETS=127.0.0.1:30000 npm start`). A deployed WSS proxy is still outstanding. See `docs/wasm-issues/02-websocket-proxy-networking.md`.

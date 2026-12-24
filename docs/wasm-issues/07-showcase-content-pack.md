@@ -1,3 +1,5 @@
+> **Status:** done (#20). Its "still open" list is out of date.
+
 # [Content] Showcase pack for the web demo
 
 **Labels:** `content`, `wasm`, `browser-mvp`, `P1`

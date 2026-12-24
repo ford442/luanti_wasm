@@ -62,7 +62,7 @@ python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-ch
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
 python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"      # world SQLite on OPFS: IDBFS migration, reload, two-tab refusal, export/import
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)" # stale-binary regression
-npm ci && npm run proxy:install               # once: lint/typecheck tooling + proxy deps
+npm ci && npm run proxy:install               # once: lint/typecheck tooling + proxy deps (typecheck also reinstalls the proxy deps itself)
 npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++ Module-contract check
 npm test                                      # WebSocket proxy (node --test)
 ```
@@ -114,7 +114,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `cmake/Modules/WasmWebFiles.cmake` | The one list of the page's files (launcher scripts, copied assets); the build writes `web-files.json` from it and `build_packages.py`/`package_demo.py`/`deploy_1ink.py` read that |
 | `util/wasm/packages.json`, `build_packages.py` | Source of truth for the streamed asset packages (core, one per game, songs) → `assets/<name>.<hash>.data` + `asset-manifest.json` |
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
-| `src/porting_emscripten.cpp/h` | IDBFS mount, `emscripten_sync_filesystem()` |
+| `src/porting_emscripten.cpp/h` | IDBFS mount, persistence dirty-mark/service (`emscripten_mark_persistence_dirty()`) |
 | `src/database/sqlite_vfs_opfs.cpp`, `client/web/library_opfs_vfs.js`, `storage.js` | World SQLite on OPFS: a VFS served by one I/O pthread, plus the main-thread side (migration from IDBFS, backups, crash journal) |
 | `src/porting.cpp` | Sets `path_share="/"`, `path_user="/home/web_user/.luanti"` under WASM |
 | `src/network/socket.cpp` | Emscripten `UDPSocket` (loopback + WebSocket proxy) under `#ifdef __EMSCRIPTEN__` |
@@ -153,9 +153,10 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 ### WASM Change Discipline
 - Guard every WASM-specific change with `#ifdef __EMSCRIPTEN__` (C++) or `if(EMSCRIPTEN)` (CMake).
 - Keep native builds working — changes to shared code must not break Linux/Windows/macOS.
-- Call `emscripten_sync_filesystem()` after any write to `path_user` (world save, settings, player data).
+- After a write under `path_user` (world save, settings, player data), call `porting::emscripten_mark_persistence_dirty(reason)`; pass `urgent = true` to skip the 10 s batching interval. It only records the write. The application worker's `emscripten_service_persistence()`, run while it pumps frames, then syncs IDBFS; before exit, also call `emscripten_wait_for_persistence()` (see `main.cpp`).
 
 ### Commit Messages
+- Pull requests target `main`. Git tooling may report `master` as the main branch, but it only mirrors upstream.
 - Present tense, capital first letter, ≤70 chars on first line, no trailing period.
 - One logical change per branch (not `master`).
 

@@ -1,3 +1,5 @@
+> **Status:** done (#4).
+
 # [WASM] Responsive Browser Main Loop
 
 **Labels:** `wasm`, `core-engine`, `P0`, `browser-mvp`

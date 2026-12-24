@@ -1,3 +1,5 @@
+> **Status:** done (#7). Historical plan.
+
 # [WASM] Modern Web Launcher, Embedding & Shareability
 
 **Labels:** `wasm`, `frontend`, `ux`, `P1`

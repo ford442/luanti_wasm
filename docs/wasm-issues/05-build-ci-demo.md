@@ -1,3 +1,5 @@
+> **Status:** done (#6). Historical plan; see `doc/compiling/wasm.md`.
+
 # [WASM] Reproducible Emscripten Build, CI, and Public Demo Hosting
 
 **Labels:** `wasm`, `build-system`, `ci`, `P1`

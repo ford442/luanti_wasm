@@ -1,3 +1,5 @@
+> **Status:** done (#14). Historical run log, written before #32 and #33 were closed.
+
 # [WASM] First Playable Smoke Test — gate status
 
 **Tracks:** #14 · **Gates:** the public demo (#6)

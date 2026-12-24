@@ -1,3 +1,5 @@
+> **Status:** done (#5). Public-server acceptance is still unchecked in `wasm_porting.md`.
+
 # [WASM] WebSocket Proxy Transport for Multiplayer
 
 **Labels:** `wasm`, `networking`, `P0`, `browser-mvp`

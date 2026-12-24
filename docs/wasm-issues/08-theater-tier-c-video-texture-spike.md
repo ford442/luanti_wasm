@@ -1,3 +1,5 @@
+> **Status:** done (#29). Record of a spike.
+
 # [Engine] Theater Tier C — video-frame-to-texture spike
 
 **Tracks:** #29 · **Parent:** #20 (closed) · **Gate:** #12 (closed, shaders

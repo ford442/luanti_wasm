@@ -1,3 +1,5 @@
+> **Status:** done (#2). Historical roadmap, not a current plan.
+
 # [WASM] Browser Client MVP Roadmap & Issue Overview
 
 **Labels:** `wasm`, `meta`, `roadmap`

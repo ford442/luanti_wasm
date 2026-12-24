@@ -1,3 +1,5 @@
+> **Status:** done (#3). World SQLite has since moved to OPFS (#153).
+
 # [WASM] Reliable browser persistence
 
 **Labels:** `wasm`, `persistence`, `P0`, `browser-mvp`

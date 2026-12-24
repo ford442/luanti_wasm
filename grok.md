@@ -77,7 +77,7 @@ Then open `http://127.0.0.1:8000/luanti.html`.
 2. **WASM constraints are non-negotiable**:
    - No raw UDP sockets in browsers → remote traffic must go through the WebSocket proxy. Do not reintroduce `socket()`/`sendto()` calls under `__EMSCRIPTEN__`.
    - The browser main thread cannot block → the engine loop stays on the `PROXY_TO_PTHREAD` thread; UI/launcher code lives in `client/web/` on the main thread.
-   - File system is virtual → never assume POSIX paths or that writes survive without explicit `emscripten_sync_filesystem()` after saves/settings changes.
+   - File system is virtual → never assume POSIX paths or that writes survive unless saves/settings changes call `porting::emscripten_mark_persistence_dirty()`.
    - Rendering is GLES2/WebGL → shader changes must be validated (no desktop-only extensions).
 
 3. **Change discipline**:
@@ -108,17 +108,9 @@ Then open `http://127.0.0.1:8000/luanti.html`.
 
 ## Common Tasks & Priorities
 
-**High priority right now**
-- Make the main menu + singleplayer world fully playable and stable under Emscripten.
-- Fix any remaining link/runtime errors when building with current emsdk.
-- Ensure `emscripten_sync_filesystem()` is called at the right moments (world save, settings write, logout).
-- Improve pointer lock / mouse capture behavior in the browser (already partially in Irrlicht SDL device).
-- Validate all core shaders under WebGL/GLES2 constraints.
-
-**Next phases (see wasm_porting.md)**
-- Phase 4: deployed TLS (WSS) proxy and public-server multiplayer acceptance.
-- Cross-browser persistence acceptance (IDBFS).
-- Polish: Touch controls, fullscreen, better asset streaming (runtime fetch instead of huge preload), binary size wins, GitHub Pages + COOP/COEP hosting.
+See ["Not yet done" in wasm_porting.md](wasm_porting.md#not-yet-done) and the
+[open issues](https://github.com/ford442/luanti_wasm/issues). Do not take
+priorities from older notes.
 
 **Useful commands for debugging**
 ```bash
