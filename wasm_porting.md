@@ -48,8 +48,8 @@ the authority on flags.
 - **Assets:** streamed, content-addressed packages (`core`, one per game) from
   `util/wasm/packages.json`; no `--preload-file` and no monolithic
   `luanti.data`. Songs are runtime media ("File System Strategy").
-- **Persistence:** IDBFS mounted at `/home/web_user/.luanti`, synced by
-  `emscripten_sync_filesystem()`. World databases are in OPFS through a SQLite
+- **Persistence:** IDBFS mounted at `/home/web_user/.luanti`, synced after
+  `emscripten_mark_persistence_dirty()` records a write. World databases are in OPFS through a SQLite
   VFS ("Read-Write User Data"). A world library handles create, rename,
   duplicate, delete, `.luantiworld` export and import, and share links.
 - **Networking:** in-process loopback for the internal server; remote servers
@@ -2011,9 +2011,12 @@ supplied to the one binary, not a second build), the `mimalloc` trial
 
 Still open: a SIMD second flavour (only if SIMD becomes the shipped build),
 shipping the second `wasm-opt` pass from a post-link step once its frame time
-is measured, the probe on a real phone (iOS Safari in particular), the
+is measured, the probe on a real phone (iOS Safari in particular),
 and the mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
 on again on WebGL2 (see "Post-processing").
+
+Issues #117 (OPFS) and #118 (render mode / post-processing) were closed without
+their code landing. Their successors are #153 and #154.
 
 ---
 
