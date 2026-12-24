@@ -205,11 +205,12 @@ renders what `Module.luantiWorlds` returns.
 - Every new `Module.luanti*` member is declared in
   `client/web/emscripten-module.d.ts` in the same change as the C++ call and
   the JavaScript that implements it. `LuantiModule` has no index signature, so
-  a script that reads an undeclared member fails `npm run typecheck`, and
-  `util/wasm/check_module_contract.mjs` (also run by it) fails when C++ reads a
-  `Module` member that is not declared. What the launcher scripts share among
-  themselves is typed in `client/web/launcher-shell.d.ts`; that is not part of
-  the engine contract.
+  a script that reads an undeclared member fails `npm run typecheck`.
+  `util/wasm/check_module_contract.mjs` (also run by it) fails when the C
+  declarations and the JavaScript libraries disagree in either direction, names
+  or signatures, and when inline JavaScript in C++ reads a `Module` member that
+  is not declared. What the launcher scripts share among themselves is typed in
+  `client/web/launcher-shell.d.ts`; that is not part of the engine contract.
 - Add `// @ts-check` to new scripts. `client/web` is checked with
   `noImplicitAny`; `npm run lint` and `npm run typecheck` are the gate
   (`npm test` is the proxy suite only).
