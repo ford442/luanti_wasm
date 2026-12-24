@@ -695,10 +695,11 @@
 
 	/** @param {NetworkLink} link */
 	function sendMappings(link) {
-		if (link["inRoom"])
+		const ws = link["ws"];
+		if (link["inRoom"] || !ws)
 			return;
 		hostnames.forEach(function(hostname, address) {
-			link["ws"].send("RESOLVE " + address + " " + hostname);
+			ws.send("RESOLVE " + address + " " + hostname);
 		});
 	}
 
@@ -1014,7 +1015,7 @@
 				return;
 			hostnames.set(address, hostname);
 			links.forEach(function(link) {
-				if (link["state"] === "ready" && !link["inRoom"])
+				if (link["state"] === "ready" && !link["inRoom"] && link["ws"])
 					link["ws"].send("RESOLVE " + address + " " + hostname);
 			});
 		},
@@ -1052,7 +1053,7 @@
 				var frame = encapsulate(address, port, bytes);
 				if (!openLink(link))
 					return false;
-				if (link["state"] === "ready")
+				if (link["state"] === "ready" && link["ws"])
 					link["ws"].send(frame);
 				else if (link["queue"].length < 256)
 					link["queue"].push(frame);
@@ -1081,7 +1082,7 @@
 
 	setInterval(function() {
 		links.forEach(function(link) {
-			if (link["state"] === "ready") {
+			if (link["state"] === "ready" && link["ws"]) {
 				pingSequence++;
 				link["ws"].send("PING " + pingSequence + " " + performance.now());
 			}
@@ -1091,7 +1092,7 @@
 	if (typeof document !== "undefined") {
 		var initializeShell = function() {
 			var form = document.getElementById("luanti-proxy-form");
-			var input = /** @type {HTMLInputElement|null} */ (document.getElementById("luanti-proxy-url"));
+			const input = /** @type {HTMLInputElement|null} */ (document.getElementById("luanti-proxy-url"));
 			if (form && input) {
 				input.value = configuredUrl;
 				form.addEventListener("submit", function(event) {

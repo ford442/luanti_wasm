@@ -403,6 +403,11 @@ add_library(IRROTHEROBJ OBJECT
 	os.cpp
 )
 
+if(EMSCRIPTEN)
+	# The browser half of CIrrDeviceSDL.
+	target_sources(IRROTHEROBJ PRIVATE CIrrDeviceSDL_web.h CIrrDeviceSDL_web.cpp)
+endif()
+
 if(ENABLE_OPENGL3)
 	target_compile_definitions(IRROTHEROBJ PRIVATE ENABLE_OPENGL3)
 endif()

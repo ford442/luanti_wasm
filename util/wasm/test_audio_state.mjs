@@ -9,14 +9,12 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../../client/web/audio_unlock.js", import.meta.url), "utf8");
-const device = await readFile(new URL("../../irr/src/CIrrDeviceSDL.cpp", import.meta.url), "utf8");
+const library = await readFile(new URL("../../client/web/library_luanti.js", import.meta.url), "utf8");
 const header = await readFile(new URL("../../irr/include/BrowserPageState.h", import.meta.url), "utf8");
 const states = Object.fromEntries([...header.matchAll(/BROWSER_AUDIO_(\w+) = (\d+)/g)]
 	.map(([, name, value]) => [name, Number(value)]));
-// Exercise the actual shared-memory publisher, including its heap lookup
-// after memory growth, rather than a second implementation in the test.
-const installer = device.split("static void installBrowserPageState()")[1]
-	.match(/MAIN_THREAD_EM_ASM\(\{([\s\S]*?)\}, &g_pageState\);/)[1];
+// Address of the page state the engine would pass in.
+const STATE = 16;
 
 class AudioContext extends EventTarget {
 	constructor(state = "suspended") {
@@ -49,15 +47,19 @@ function run({worker = false, helper = true} = {}) {
 		Module: {}, AL: {contexts: {}}, document: worker ? undefined : document,
 		window: new EventTarget(), console: {info() {}, warn() {}},
 		setInterval: fn => intervals.push(fn),
-		HEAP32: new Int32Array(new SharedArrayBuffer(128)), $0: 16,
+		HEAP32: new Int32Array(new SharedArrayBuffer(128)),
+		LibraryManager: {library: {}}, mergeInto: Object.assign,
 	});
+	// Exercise the actual shared-memory publisher, including its heap lookup
+	// after memory growth, rather than a second implementation in the test.
+	vm.runInContext(library, context);
 	if (helper)
 		vm.runInContext(source, context);
 	return {
 		context, document, module: context.Module,
-		install: () => vm.runInContext(installer, context),
+		install: () => context.LibraryManager.library.luanti_js_install_page_state(STATE),
 		discover: () => intervals.forEach(fn => fn()),
-		state: () => Atomics.load(context.HEAP32, (context.$0 >> 2) + 7),
+		state: () => Atomics.load(context.HEAP32, (STATE >> 2) + 7),
 		add: (id, state) => {
 			const audio = new AudioContext(state);
 			context.AL.contexts[id] = {audioCtx: audio};
@@ -69,7 +71,7 @@ function run({worker = false, helper = true} = {}) {
 test("the page publisher initializes even when no audio helper is shipped", () => {
 	const env = run({helper: false});
 	env.install();
-	assert.equal(Atomics.load(env.context.HEAP32, env.context.$0 >> 2), 1);
+	assert.equal(Atomics.load(env.context.HEAP32, STATE >> 2), 1);
 });
 
 test("workers do not install audio listeners or a discovery timer", () => {
@@ -110,7 +112,7 @@ test("late installation takes a snapshot and heap growth does not stale the publ
 	env.context.HEAP32 = new Int32Array(new SharedArrayBuffer(256));
 	audio.change("suspended");
 	assert.equal(env.state(), states.SUSPENDED);
-	assert.equal(Atomics.load(old, (env.context.$0 >> 2) + 7), states.RUNNING);
+	assert.equal(Atomics.load(old, (STATE >> 2) + 7), states.RUNNING);
 });
 
 test("unlock retries after a rejected resume, with event-driven state updates", async () => {

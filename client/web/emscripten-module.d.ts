@@ -3,8 +3,8 @@
 // Copyright (C) 2026 The Luanti Contributors
 
 // The `Module` surface shared between the browser scripts in client/web and
-// the C++ engine (`MAIN_THREAD_EM_ASM` / `EM_JS` in src/porting_emscripten.cpp,
-// src/network/socket.cpp, irr/src/CIrrDeviceSDL.cpp and a few more). This is
+// the C++ engine (client/web/library_luanti.js, declared to C++ in
+// irr/include/LuantiWebJs.h). This is
 // the review surface for that boundary: a new `Module.luanti*` field is
 // declared here in the same change as the C++ call and the JS implementation.
 //
@@ -252,7 +252,7 @@ interface LuantiWorldLibrary {
 	importArchive(archive: Blob, options?: {
 		name?: string;
 		fileName?: string;
-		source?: string;
+		source?: string | null;
 		onProgress?: (done: number, total: number) => void;
 	}): Promise<LuantiWorld>;
 	/** Downloads (HTTPS or same-origin only) and inspects; never imports. */
@@ -476,7 +476,7 @@ interface LuantiModule {
 	luantiLauncher?: LuantiLauncher;
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
-	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL). */
+	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL_web.cpp). */
 	luantiTextInput?: (show: boolean, area: { x: number; y: number; width: number; height: number }) => void;
 	luantiPackages?: LuantiPackages;
 	/** Override for the asset manifest location (default: asset-manifest.json). */
@@ -495,22 +495,22 @@ interface LuantiModule {
 	luantiUnpauseAudio?: (reason?: string) => number;
 	/** runtime_media.js: fetch media sets on demand for mods (core.web_media_request). */
 	luantiRuntimeMedia?: LuantiRuntimeMedia;
-	/** Render overrides read by CIrrDeviceSDL.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
+	/** Render overrides read by CIrrDeviceSDL_web.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
 	luantiWebGL?: {
 		/** Ask for a desynchronized (low-latency) context; `luantiWebGLInfo.desynchronized` says whether it was granted. */
 		desynchronized?: boolean;
 		major?: 1 | 2;
 		render?: "proxy" | "offscreen" | "auto";
 		swapSleepMs?: number;
-		/** Context-loss response: rebuild GL resources (default), reload only, or force a failed rebuild. */
-		restore?: "off" | "fail";
+		/** Context-loss response: rebuild GL resources (default), reload only ("off" or false), or force a failed rebuild. */
+		restore?: "off" | "fail" | false;
 	};
 	/**
-	 * Written by CIrrDeviceSDL.cpp: the context actually created. Everything but
+	 * Written by CIrrDeviceSDL_web.cpp: the context actually created. Everything but
 	 * `render`, `attempt` and `explicitSwap` is read back from the context
 	 * (webgl_info.js), so it is what the browser granted, not what was asked for.
 	 */
-	luantiWebGLInfo?: LuantiWebGLDescription & {
+	luantiWebGLInfo?: Partial<LuantiWebGLDescription> & Pick<LuantiWebGLDescription, "version"> & {
 		/** Thread that owns the context: the browser main thread or the engine worker. */
 		render: "proxy" | "offscreen";
 		attempt: number;
@@ -590,7 +590,7 @@ interface LuantiModule {
 	luantiProxyUrl?: string;
 	/** Test hook: tweaks persistence timing (util/wasm/test_persistence_browser.py). */
 	luantiPersistenceTestOptions?: Record<string, unknown>;
-	/** Set and read by CIrrDeviceSDL.cpp alone: the page-state publisher it installs on the main thread. */
+	/** Set and read by library_luanti.js alone: the page-state publisher it installs on the main thread. */
 	luantiPublishPageState?: () => void;
 }
 
@@ -613,11 +613,53 @@ declare var FS: any;
 declare var IDBFS: any;
 declare var AL: any;
 declare var HEAPU8: Uint8Array;
-// Emscripten --js-library scope (client/web/library_opfs_vfs.js).
+// Emscripten --js-library scope (client/web/library_*.js).
 declare var HEAP32: Int32Array;
 declare var HEAPU32: Uint32Array;
 declare var HEAPF64: Float64Array;
 declare function addToLibrary(entries: Record<string, unknown>): void;
+declare var LibraryManager: { library: Record<string, unknown> };
+declare function mergeInto(target: Record<string, unknown>, entries: Record<string, unknown>): void;
+
+/** A context as Emscripten's GL library ($GL) keeps it, plus the state library_luanti.js resets. */
+interface LuantiGLContext {
+	GLctx: (WebGLRenderingContext | WebGL2RenderingContext) & {
+		canvas: OffscreenCanvas & { GLctxObject?: LuantiGLContext };
+		currentArrayBufferBinding?: number;
+		currentElementArrayBufferBinding?: number;
+		currentPixelPackBufferBinding?: number;
+		currentPixelUnpackBufferBinding?: number;
+	};
+	version: number;
+	attributes?: Record<string, unknown>;
+	clientBuffers?: Array<{ enabled: boolean; clientside: boolean }>;
+	initExtensionsDone: boolean;
+}
+
+/** Emscripten's GL library ($GL); only what library_luanti.js uses. */
+declare var GL: {
+	contexts: Array<LuantiGLContext | null | undefined>;
+	currentContext: LuantiGLContext | null | undefined;
+	currArrayBuffer: number;
+	currElementArrayBuffer: number;
+	unpackAlignment?: number;
+	registerContext(context: object, attributes: object): number;
+	makeContextCurrent(handle: number): boolean;
+	deleteContext(handle: number): void;
+	initExtensions(context: LuantiGLContext): void;
+	generateTempBuffers?: (quads: boolean, context: LuantiGLContext) => void;
+	createOffscreenFramebuffer?: (context: LuantiGLContext) => void;
+};
+/** The calling thread's current WebGL context. */
+declare var GLctx: LuantiGLContext["GLctx"] | undefined;
+
+/** Emscripten's pthread library ($PThread): the worker pool. */
+declare var PThread: { unusedWorkers: unknown[]; pthreads: Record<string, unknown> };
+
+/** `self` on the application worker, as library_luanti.js posts frames with it. */
+interface LuantiWorkerScope {
+	postMessage(message: unknown, transfer: Transferable[]): void;
+}
 declare function _malloc(size: number): number;
 declare function _free(pointer: number): void;
 declare function addRunDependency(id: string): void;

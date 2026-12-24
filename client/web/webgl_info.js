@@ -5,7 +5,7 @@
 // Reads back what the browser really granted for a WebGL context.
 // This file is included with --pre-js, so it runs on the browser main thread
 // and in the engine's worker (offscreen render mode creates the context
-// there); irr/src/CIrrDeviceSDL.cpp calls Module.luantiDescribeWebGL() from
+// there); irr/src/CIrrDeviceSDL_web.cpp calls Module.luantiDescribeWebGL() from
 // whichever thread owns the context and publishes the result as
 // Module.luantiWebGLInfo. Nothing here is a request: the values come from
 // gl.getContextAttributes() and WEBGL_debug_renderer_info, never from what the

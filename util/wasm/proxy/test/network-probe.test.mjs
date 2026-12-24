@@ -15,6 +15,7 @@ import {loadPage} from "./page-harness.mjs";
 
 const quiet = () => {};
 
+/** @param {import("../server.mjs").ProxyServer} server */
 function listening(server) {
 	if (server.address())
 		return Promise.resolve();
@@ -33,6 +34,10 @@ async function startProxy(options = {}) {
 	return {server, url: `ws://127.0.0.1:${server.address().port}/`};
 }
 
+/**
+ * @param {() => unknown} condition
+ * @param {number} [timeout]
+ */
 async function until(condition, timeout = 3000) {
 	const deadline = Date.now() + timeout;
 	while (!condition()) {

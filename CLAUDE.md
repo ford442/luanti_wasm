@@ -57,13 +57,14 @@ python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)" 
 python3 util/wasm/test_proxy_join.py --scenario public --report public.json              # the DEPLOYED page + proxy + a consenting server (LUANTI_PUBLIC_*; CI: wasm-public-proxy.yml, manual)
 npm run check --prefix util/wasm/proxy -- wss://proxy.example.org/ --origin https://demo.example.org   # outside-in check of a deployed proxy
 python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size report, startup compare
+node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
 python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"  # 2 GiB refused -> still starts
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
 python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"      # world SQLite on OPFS: IDBFS migration, reload, two-tab refusal, export/import
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)" # stale-binary regression
 npm ci && npm run proxy:install               # once: lint/typecheck tooling + proxy deps (typecheck also reinstalls the proxy deps itself)
-npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++ Module-contract check
+npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny; strictNullChecks on client/web) + C++/JavaScript boundary check
 npm test                                      # WebSocket proxy (node --test)
 ```
 
@@ -116,9 +117,12 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
 | `src/porting_emscripten.cpp/h` | IDBFS mount, persistence dirty-mark/service (`emscripten_mark_persistence_dirty()`) |
 | `src/database/sqlite_vfs_opfs.cpp`, `client/web/library_opfs_vfs.js`, `storage.js` | World SQLite on OPFS: a VFS served by one I/O pthread, plus the main-thread side (migration from IDBFS, backups, crash journal) |
+| `irr/src/CIrrDeviceSDL_web.cpp/h` | Browser half of the SDL device: WebGL context ladder, page state, canvas sizing, offscreen present, context restore, the page's text field |
 | `src/porting.cpp` | Sets `path_share="/"`, `path_user="/home/web_user/.luanti"` under WASM |
 | `src/network/socket.cpp` | Emscripten `UDPSocket` (loopback + WebSocket proxy) under `#ifdef __EMSCRIPTEN__` |
 | `src/threading/thread.cpp` | No-op `setName()` / `bindToProcessor()` for Emscripten |
+| `irr/include/LuantiWebJs.h`, `client/web/library_luanti.js` | Every call from C++ into the page: `extern "C"` `luanti_js_*` declarations and their `--js-library` bodies, which choose the thread (`__proxy`) |
+| `client/web/zip.js` | The world library's zip codec (a `--pre-js` before `worlds.js`, no `Module`) |
 | `client/web/shell.html`, `launcher*.js`, `network.js`, `persistence.js` | Page shell, launcher (one script per concern, load order in `doc/compiling/wasm-embedding.md`), proxy transport (also the pre-join `probe` and `getTimings` TCP-hop statistics), IDBFS glue |
 | `client/web/launcher-config.js`, `util/wasm/write_launcher_config.py` | Hosted proxy regions. The repo file stays empty; a deployment builds with `-DLUANTI_WEB_LAUNCHER_CONFIG=<file>` (never rewrite it after the build: the service worker verifies it) |
 | `client/web/emscripten-module.d.ts`, `launcher-shell.d.ts` | The `Module` contract with C++ (declare every new `Module.luanti*` here), and the launcher-internal shared state |
@@ -153,6 +157,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 ### WASM Change Discipline
 - Guard every WASM-specific change with `#ifdef __EMSCRIPTEN__` (C++) or `if(EMSCRIPTEN)` (CMake).
 - Keep native builds working — changes to shared code must not break Linux/Windows/macOS.
+- No new `EM_ASM`/`EM_JS`: declare a `luanti_js_*` function in `irr/include/LuantiWebJs.h` and implement it in `client/web/library_luanti.js`. `__proxy: "sync"` waits for the browser main thread, `"async"` does not (pass no pointers), none runs on the calling thread.
 - After a write under `path_user` (world save, settings, player data), call `porting::emscripten_mark_persistence_dirty(reason)`; pass `urgent = true` to skip the 10 s batching interval. It only records the write. The application worker's `emscripten_service_persistence()`, run while it pumps frames, then syncs IDBFS; before exit, also call `emscripten_wait_for_persistence()` (see `main.cpp`).
 
 ### Commit Messages

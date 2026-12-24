@@ -188,28 +188,33 @@ launcher-update.js
 launcher-start.js
 ```
 
-`worlds.js` is a `--pre-js` that owns storage; `launcher-library.js` only
-renders what `Module.luantiWorlds` returns.
+`worlds.js` is a `--pre-js` that owns storage (its zip codec is `zip.js`, a
+`--pre-js` before it that knows nothing about `Module`); `launcher-library.js`
+only renders what `Module.luantiWorlds` returns.
 
 ### Where new code goes
 
-- New **engine** behaviour is C++ under `#ifdef __EMSCRIPTEN__`. It reaches the
-  page through the existing `Module.luanti*` objects, not through a new
-  `EM_JS` launcher in `CIrrDeviceSDL.cpp`.
+- New **engine** behaviour is C++ under `#ifdef __EMSCRIPTEN__`. It calls into
+  JavaScript through functions declared in `irr/include/LuantiWebJs.h` and
+  implemented in `client/web/library_luanti.js` (a `--js-library`), not through
+  inline `EM_ASM`/`EM_JS`. The library says which thread runs each function
+  (`__proxy`); it reaches the page through the existing `Module.luanti*`
+  objects.
 - New **browser** behaviour goes in the script that owns the object it talks
   to, or in a new script of its own (add it to `WasmWebFiles.cmake` and
   `shell.html`; the packaging scripts follow `web-files.json`).
 - Every new `Module.luanti*` member is declared in
   `client/web/emscripten-module.d.ts` in the same change as the C++ call and
   the JavaScript that implements it. `LuantiModule` has no index signature, so
-  a script that reads an undeclared member fails `npm run typecheck`, and
-  `util/wasm/check_module_contract.mjs` (also run by it) fails when C++ reads a
-  `Module` member that is not declared. What the launcher scripts share among
-  themselves is typed in `client/web/launcher-shell.d.ts`; that is not part of
-  the engine contract.
+  a script that reads an undeclared member fails `npm run typecheck`.
+  `util/wasm/check_module_contract.mjs` (also run by it) fails when the C
+  declarations and the JavaScript libraries disagree in either direction, names
+  or signatures, and when inline JavaScript in C++ reads a `Module` member that
+  is not declared. What the launcher scripts share among themselves is typed in
+  `client/web/launcher-shell.d.ts`; that is not part of the engine contract.
 - Add `// @ts-check` to new scripts. `client/web` is checked with
-  `noImplicitAny`; `npm run lint` and `npm run typecheck` are the gate
-  (`npm test` is the proxy suite only).
+  `noImplicitAny` and `strictNullChecks`; `npm run lint` and
+  `npm run typecheck` are the gate (`npm test` is the proxy suite only).
 
 ## Browser behavior
 

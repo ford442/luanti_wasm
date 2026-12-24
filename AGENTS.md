@@ -251,10 +251,10 @@ python3 util/wasm/test_client_browser.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_first_playable.py --browser "$(command -v google-chrome)" --screenshot-dir wasm-gate-screenshots
 python3 util/wasm/test_demo_tools.py        # packaging/deploy tooling
 npm ci && npm run proxy:install             # once: lint/typecheck tooling + proxy deps
-npm run lint && npm run typecheck           # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++ Module-contract check
+npm run lint && npm run typecheck           # ESLint + tsc (checkJs, noImplicitAny; strictNullChecks on client/web) + C++/JavaScript boundary check
 npm test                                    # WebSocket proxy (node --test)
 ```
-Other probes live in `util/wasm/test_*.py` / `test_persistence.mjs`. Browser automation is Playwright only. The `Module` surface shared between the C++ `EM_ASM` calls and `client/web/*.js` is documented in `client/web/emscripten-module.d.ts`.
+Other probes live in `util/wasm/test_*.py` / `test_persistence.mjs`. Browser automation is Playwright only. C++ calls into the page through `client/web/library_luanti.js` (C side: `irr/include/LuantiWebJs.h`); the `Module` surface it shares with `client/web/*.js` is documented in `client/web/emscripten-module.d.ts`.
 
 ### C++ Linting
 Uses **clang-tidy** (CI uses version 15).

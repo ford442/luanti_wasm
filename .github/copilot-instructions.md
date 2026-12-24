@@ -175,7 +175,7 @@ cmake --build build_wasm --parallel $(nproc)
 - `wasm_porting.md` — Master technical porting guide (read first)
 - `docs/wasm-issues/` — Modular issue breakdowns (MVP roadmap, persistence, networking, async loop, CI)
 - `docs/wasm-investigation-paradust.md` — Analysis of prior art (paradust7/minetest WASM fork)
-- IrrlichtMt Emscripten code: `irr/src/CIrrDeviceSDL.cpp`, `irr/src/os.cpp`, `irr/src/CEGLManager.cpp`
+- IrrlichtMt Emscripten code: `irr/src/CIrrDeviceSDL_web.cpp` (and its call sites in `CIrrDeviceSDL.cpp`), `irr/src/os.cpp`, `irr/src/CEGLManager.cpp`
 
 ### Critical WASM Blockers
 1. **Networking** — Browser cannot do UDP. Use WebSocket proxy (design in `02-websocket-proxy-networking.md`)

@@ -9,6 +9,7 @@ import {WebSocket} from "ws";
 import {decodeFrame, encodeFrame} from "../protocol.mjs";
 import {createProxyServer} from "../server.mjs";
 
+/** @param {import("../server.mjs").ProxyServer} server */
 function onceListening(server) {
 	if (server.address())
 		return Promise.resolve();
@@ -18,6 +19,7 @@ function onceListening(server) {
 	});
 }
 
+/** @param {WebSocket} websocket */
 function onceOpen(websocket) {
 	return new Promise((resolve, reject) => {
 		websocket.once("open", resolve);
@@ -25,12 +27,21 @@ function onceOpen(websocket) {
 	});
 }
 
+/** @param {WebSocket} websocket */
 function nextMessage(websocket) {
 	return new Promise((resolve, reject) => {
+		/**
+		 * @param {import("ws").RawData} data
+		 * @param {boolean} isBinary
+		 */
 		const onMessage = (data, isBinary) => {
 			cleanup();
 			resolve({data, isBinary});
 		};
+		/**
+		 * @param {number} code
+		 * @param {Buffer} reason
+		 */
 		const onClose = (code, reason) => {
 			cleanup();
 			reject(new Error(`socket closed before reply (${code}: ${reason})`));

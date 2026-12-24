@@ -99,11 +99,14 @@
 	// BGRA in memory (irr/include/SColor.h), while canvas ImageData is RGBA,
 	// so red and blue are swapped on the way in.
 	function captureFrame() {
-		if (!state.active || state.video.readyState < 2 /* HAVE_CURRENT_DATA */)
+		var video = state.video;
+		var ctx = state.ctx;
+		var publish = Module["_luanti_video_texture_frame"];
+		if (!state.active || !video || !ctx || !publish || video.readyState < 2 /* HAVE_CURRENT_DATA */)
 			return;
 
-		state.ctx.drawImage(state.video, 0, 0, state.width, state.height);
-		var src = state.ctx.getImageData(0, 0, state.width, state.height).data;
+		ctx.drawImage(video, 0, 0, state.width, state.height);
+		var src = ctx.getImageData(0, 0, state.width, state.height).data;
 
 		var index = state.writeIndex;
 		var dst = state.bufferPtr[index];
@@ -116,16 +119,17 @@
 			heap[dst + i + 3] = src[i + 3]; // A
 		}
 
-		Module._luanti_video_texture_frame(index, state.width, state.height);
+		publish(index, state.width, state.height);
 		state.writeIndex = index ^ 1;
 	}
 
 	function scheduleNext() {
-		if (!state.active)
+		var video = state.video;
+		if (!state.active || !video)
 			return;
 
 		if (state.usingVideoFrameCallback) {
-			state.vfcHandle = state.video.requestVideoFrameCallback(function () {
+			state.vfcHandle = video.requestVideoFrameCallback(function () {
 				captureFrame();
 				scheduleNext();
 			});
@@ -154,11 +158,11 @@
 
 		stop();
 
-		state.width = options.width | 0;
-		state.height = options.height | 0;
-		state.fps = (options.fps | 0) || 24;
-		state.bufferPtr = [options.bufferPtr0 | 0, options.bufferPtr1 | 0];
-		state.bufferSize = options.bufferSize | 0;
+		state.width = Number(options.width) | 0;
+		state.height = Number(options.height) | 0;
+		state.fps = (Number(options.fps) | 0) || 24;
+		state.bufferPtr = [Number(options.bufferPtr0) | 0, Number(options.bufferPtr1) | 0];
+		state.bufferSize = Number(options.bufferSize) | 0;
 		if (state.width <= 0 || state.height <= 0 || state.bufferSize <= 0)
 			return false;
 		if (state.width * state.height * 4 > state.bufferSize)

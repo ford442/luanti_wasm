@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <deque>
 #include <emscripten.h>
+#include <LuantiWebJs.h>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -102,11 +103,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void luanti_websocket_proxy_receive(
 
 void websocket_proxy_register_hostname(const char *address, const char *hostname)
 {
-	MAIN_THREAD_EM_ASM({
-		var network = Module["luantiNetwork"];
-		if (network && network["_registerHostname"])
-			network["_registerHostname"](UTF8ToString($0), UTF8ToString($1));
-	}, address, hostname);
+	luanti_js_network_register_hostname(address, hostname);
 }
 
 void sockets_init()
@@ -200,11 +197,7 @@ void UDPSocket::Bind(Address addr)
 	// listening socket while the page hosts a room: its guests speak first,
 	// so network.js opens the room link as soon as it learns the handle.
 	if (listening) {
-		MAIN_THREAD_EM_ASM({
-			var network = Module["luantiNetwork"];
-			if (network && network["_bindSocket"])
-				network["_bindSocket"]($0, $1);
-		}, m_handle, port);
+		luanti_js_network_bind_socket(m_handle, port);
 	}
 }
 
@@ -283,11 +276,8 @@ void UDPSocket::Send(const Address &destination, const void *data, int size)
 
 	// Remote multiplayer destination: route packet through the WebSocket proxy bridge
 	const std::string address = destination.serializeString();
-	int accepted = MAIN_THREAD_EM_ASM_INT({
-		var network = Module["luantiNetwork"];
-		return network && network["_send"] ?
-			network["_send"]($0, $1, $2, UTF8ToString($3), $4) : 0;
-	}, m_handle, data, size, address.c_str(), destination.getPort());
+	int accepted = luanti_js_network_send(m_handle, data, size, address.c_str(),
+			destination.getPort());
 	if (!accepted)
 		throw SendFailedException("Multiplayer proxy is unavailable");
 }

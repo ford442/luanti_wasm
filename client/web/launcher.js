@@ -133,7 +133,7 @@
 		dialogConfirm: element("luanti-dialog-confirm")
 	};
 
-	// Render overrides read by CIrrDeviceSDL.cpp, for tests and benchmarks:
+	// Render overrides read by CIrrDeviceSDL_web.cpp, for tests and benchmarks:
 	// ?render=proxy|offscreen|auto picks the thread that owns WebGL (default:
 	// the build's WASM_RENDER_THREAD), ?webgl=1|2 forces a single WebGL
 	// version, ?swapsleep=N sleeps N ms after each proxied frame,
@@ -240,7 +240,10 @@
 		if (state.backgroundStarted || !state.currentSession || state.currentSession.mode !== "local")
 			return;
 		state.backgroundStarted = true;
-		Module["luantiPackages"]["loadBackground"](state.currentSession.game).catch(function(/** @type {any} */ error) {
+		var packages = Module["luantiPackages"];
+		if (!packages)
+			return;
+		packages["loadBackground"](state.currentSession.game).catch(function(/** @type {any} */ error) {
 			appendLog("packages", ["background content failed: " + String(error && error.message || error)]);
 		});
 	}
@@ -398,7 +401,7 @@
 				"mode": state.currentSession ? state.currentSession.mode : state.activeMode,
 				"loadingDismissed": state.loadingShellDismissed,
 				// Proxy render mode stops calling notifyFramePresented once the
-				// shell is dismissed (irr/src/CIrrDeviceSDL.cpp); keep it coming
+				// shell is dismissed (irr/src/CIrrDeviceSDL_web.cpp); keep it coming
 				// until the world thumbnail is taken.
 				"frameHookWanted": shell.frameHookWanted(),
 				"world": state.currentSession && state.currentSession.world || null,
@@ -432,9 +435,10 @@
 		var detail = event.detail || {};
 		if (detail.name !== "core" || state.coreReady)
 			return;
-		if (detail.state === "loading" && detail.total > 0) {
+		var total = detail.total || 0;
+		if (detail.state === "loading" && total > 0) {
 			ui.playLabel.textContent = "Downloading engine data… " +
-				Math.floor(detail.loaded / detail.total * 100) + "%";
+				Math.floor((detail.loaded || 0) / total * 100) + "%";
 		}
 	});
 
@@ -533,7 +537,7 @@
 	// --- the in-game toolbar
 
 	ui.share.addEventListener("click", async function() {
-		var session = state.currentSession;
+		const session = state.currentSession;
 		if (!session)
 			return;
 		var url = new URL(location.href);

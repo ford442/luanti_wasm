@@ -77,10 +77,10 @@
 
 	/**
 	 * @param {PerfRing} r
-	 * @param {number} since
+	 * @param {number} [since]
 	 */
 	function read(r, since) {
-		var first = Math.max(since | 0, r.written - r.capacity + 1, 0);
+		var first = Math.max(Number(since) | 0, r.written - r.capacity + 1, 0);
 		/** @type {Array<Record<string, number>>} */
 		var out = [];
 		for (var n = first; n < r.written; n++) {
@@ -264,7 +264,7 @@
 		var perf = Module["luantiPerf"];
 		var setScale = Module["_luanti_set_render_scale"];
 		var getScale = Module["_luanti_get_render_scale"];
-		if (!runtimeReady || typeof setScale !== "function" || typeof getScale !== "function")
+		if (!perf || !runtimeReady || typeof setScale !== "function" || typeof getScale !== "function")
 			return;
 		var info = Module["luantiWebGLInfo"];
 		if (!softwareChecked && info) {

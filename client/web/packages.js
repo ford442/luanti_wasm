@@ -285,7 +285,8 @@
 		return entry;
 	}
 
-	Module["luantiPackages"] = {
+	/** @type {LuantiPackages} */
+	var service = {
 		"manifest": loadManifest,
 		"load": loadAll,
 		"loadCore": function(onProgress) {
@@ -311,9 +312,7 @@
 				}, Promise.resolve());
 			});
 		},
-		// Started right away so the engine data downloads while the wasm
-		// module compiles; the launcher waits on it before enabling Play.
-		"core": null,
+		"core": Promise.resolve(), // replaced below
 		"getStates": function() {
 			/** @type {ReturnType<LuantiPackages["getStates"]>} */
 			var result = {};
@@ -325,7 +324,9 @@
 		}
 	};
 
-	var service = Module["luantiPackages"];
+	Module["luantiPackages"] = service;
+	// Started right away so the engine data downloads while the wasm module
+	// compiles; the launcher waits on it before enabling Play.
 	service["core"] = service["loadCore"]();
 	// The launcher reports the failure; this only keeps it from also being
 	// logged as an unhandled rejection.

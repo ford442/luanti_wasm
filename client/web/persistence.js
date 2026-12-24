@@ -255,6 +255,18 @@
 	}
 
 	/**
+	 * @overload
+	 * @param {PersistenceSyncOptions | undefined} options
+	 * @param {true} withPromise
+	 * @returns {Promise<void>}
+	 */
+	/**
+	 * @overload
+	 * @param {PersistenceSyncOptions | undefined} options
+	 * @param {false} withPromise
+	 * @returns {undefined}
+	 */
+	/**
 	 * @param {PersistenceSyncOptions} [options]
 	 * @param {boolean} [withPromise] Whether to return a promise for the sync.
 	 * @returns {Promise<void>|undefined}

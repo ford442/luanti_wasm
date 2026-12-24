@@ -9,9 +9,14 @@ import {WebSocket} from "ws";
 import {decodeFrame, encodeFrame, parseRoomCommand} from "../protocol.mjs";
 import {createProxyServer, defaultConfig} from "../server.mjs";
 
-const hex = bytes => crypto.randomBytes(bytes).toString("hex");
+const hex = (/** @type {number} */ bytes) => crypto.randomBytes(bytes).toString("hex");
 
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {Partial<import("../server.mjs").ProxyOptions>} [options]
+ */
 async function startProxy(t, options = {}) {
+	/** @type {Array<Record<string, unknown>>} */
 	const logs = [];
 	const server = createProxyServer({
 		host: "127.0.0.1", port: 0, allowPublic: false, rooms: true,
@@ -23,13 +28,22 @@ async function startProxy(t, options = {}) {
 	return {server, logs, url: `ws://127.0.0.1:${server.address().port}`};
 }
 
+/** @typedef {{data: import("ws").RawData, isBinary: boolean}} Received */
+
 // A fake client: queues every message so a test can await them in order.
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {string} url
+ */
 async function connect(t, url) {
 	const websocket = new WebSocket(url);
+	/** @type {Received[]} */
 	const inbox = [];
+	/** @type {Array<(item: Received | null) => void>} */
 	const waiters = [];
+	/** @type {{code: number, reason: string}} */
 	let closed = null;
-	const push = item => waiters.length ? waiters.shift()(item) : inbox.push(item);
+	const push = (/** @type {Received} */ item) => waiters.length ? waiters.shift()(item) : inbox.push(item);
 	websocket.on("message", (data, isBinary) => push({data, isBinary}));
 	const closedPromise = new Promise(resolve => websocket.on("close", (code, reason) => {
 		closed = {code, reason: reason.toString()};

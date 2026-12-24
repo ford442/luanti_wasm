@@ -13,6 +13,10 @@ import {loadPage} from "./page-harness.mjs";
 
 const SERVER_HANDLE = 7;
 
+/**
+ * @param {() => unknown} predicate
+ * @param {string} what
+ */
 async function until(predicate, what) {
 	for (let i = 0; i < 200; i++) {
 		if (predicate())
@@ -22,6 +26,7 @@ async function until(predicate, what) {
 	assert.fail("timed out waiting for " + what);
 }
 
+/** @param {number} value */
 function ipv4(value) {
 	return [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join(".");
 }

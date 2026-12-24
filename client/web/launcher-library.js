@@ -17,9 +17,11 @@
 (function() {
 	"use strict";
 
-	var shell = window.luantiShell;
-	if (!shell)
+	var found = window.luantiShell;
+	if (!found)
 		throw new Error("launcher-library.js must load after launcher.js");
+	// Typed without undefined, so that the functions below need no check.
+	var shell = found;
 	var ui = shell.ui;
 	var state = shell.state;
 	var query = shell.query;
@@ -33,11 +35,19 @@
 	/** @type {string[]} */
 	var thumbnailUrls = [];
 	var preferredWorld = query.get("worldname");
-	/** @type {{pending: boolean, requested: boolean, armedAt: number, attempts: number, timer: ReturnType<typeof setTimeout> | null}} */
-	var thumbnail = {pending: false, requested: false, armedAt: 0, attempts: 0, timer: null};
+	/** @type {{pending: boolean, requested: boolean, armedAt: number, attempts: number, timer?: ReturnType<typeof setTimeout>}} */
+	var thumbnail = {pending: false, requested: false, armedAt: 0, attempts: 0};
 
 	function library() {
 		return Module["luantiWorlds"] || null;
+	}
+
+	/** The library, where only a listed world or a chosen archive can lead. */
+	function requireLibrary() {
+		var lib = library();
+		if (!lib)
+			throw new Error("The world library is not available.");
+		return lib;
 	}
 
 	/** @param {any} error */
@@ -53,8 +63,9 @@
 	 */
 	function make(tag, attributes, content) {
 		var node = document.createElement(tag);
-		Object.keys(attributes || {}).forEach(function(key) {
-			var value = attributes[key];
+		var given = attributes || {};
+		Object.keys(given).forEach(function(key) {
+			var value = given[key];
 			if (value === null || value === undefined || value === false)
 				return;
 			if (key === "text")
@@ -64,7 +75,9 @@
 			else
 				node.setAttribute(key, value === true ? "" : String(value));
 		});
-		[].concat(content === undefined ? [] : content).forEach(function(child) {
+		/** @type {Array<Node|string>} */
+		var none = [];
+		none.concat(content === undefined ? [] : content).forEach(function(child) {
 			node.append(child);
 		});
 		return node;
@@ -192,6 +205,7 @@
 		ui.worldList.replaceChildren();
 		ui.worldList.setAttribute("aria-busy", "false");
 
+		/** @type {Array<string | null>} */
 		var names = list.map(function(world) { return world.name; });
 		if (preferredWorld && names.indexOf(preferredWorld) !== -1) {
 			selectedWorld = preferredWorld;
@@ -210,10 +224,11 @@
 
 		list.forEach(function(world) {
 			var details = [];
+			var created = world.created || world.modified;
 			if (world.lastPlayed)
 				details.push("Played " + relativeTime(world.lastPlayed));
-			else if (world.created || world.modified)
-				details.push("Created " + relativeTime(world.created || world.modified));
+			else if (created)
+				details.push("Created " + relativeTime(created));
 			else
 				details.push("Never played");
 			details.push(sizeText(world.size));
@@ -245,7 +260,7 @@
 			radio.addEventListener("change", function() { selectWorld(world.name); });
 			ui.worldList.append(row);
 			if (world.hasThumbnail) {
-				library().thumbnail(world.name).then(function(blob) {
+				requireLibrary().thumbnail(world.name).then(function(blob) {
 					if (!blob)
 						return;
 					var url = URL.createObjectURL(blob);
@@ -280,6 +295,8 @@
 			menu.open = false;
 		var name = button.getAttribute("data-world");
 		var action = button.getAttribute("data-action");
+		if (name === null)
+			return;
 		if (action === "host" && shell.playWithFriend) {
 			selectWorld(name);
 			shell.playWithFriend(name);
@@ -405,7 +422,7 @@
 	}
 
 	function newWorld() {
-		var lib = library();
+		const lib = library();
 		if (!lib || libraryBusy)
 			return;
 		var name = make("input", {"id": "luanti-new-world-name", "maxlength": "48", "autocomplete": "off",
@@ -444,7 +461,7 @@
 		};
 		openDialog({
 			"title": "New world",
-			"body": [].concat(field("Name", name), field("Game", game), field("Seed (optional)", seed),
+			"body": field("Name", name).concat(field("Game", game), field("Seed (optional)", seed),
 				make("div", {"className": "field-grid"}, [
 					make("div", {}, field("Creative mode", creative)),
 					make("div", {}, field("Damage", damage))
@@ -465,7 +482,7 @@
 
 	/** @param {string} from */
 	function renameWorld(from) {
-		var lib = library();
+		const lib = requireLibrary();
 		var name = make("input", {"id": "luanti-rename-world", "maxlength": "48", "value": from,
 			"autocomplete": "off", "spellcheck": "false"});
 		openDialog({
@@ -485,7 +502,7 @@
 	function duplicateWorld(name) {
 		runLibrary(function() {
 			setLibraryStatus("Copying " + name + "…");
-			return library().duplicate(name).then(function(world) {
+			return requireLibrary().duplicate(name).then(function(world) {
 				selectedWorld = world.name;
 				setLibraryStatus("Copied to " + world.name + ".", "ready");
 				return refreshWorlds();
@@ -495,7 +512,7 @@
 
 	/** @param {string} name */
 	function deleteWorld(name) {
-		var lib = library();
+		const lib = requireLibrary();
 		openDialog({
 			"title": "Delete " + name + "?",
 			"body": make("p", {}, "This removes the world from this browser for good. " +
@@ -528,7 +545,7 @@
 
 	/** @param {string} name */
 	function exportWorld(name) {
-		var lib = library();
+		const lib = requireLibrary();
 		var fileName = name + ".luantiworld";
 		/**
 		 * @param {number} done
@@ -599,7 +616,7 @@
 	 * @returns {Promise<LuantiWorld | null>}
 	 */
 	function confirmImport(blob, plan, options) {
-		var lib = library();
+		const lib = requireLibrary();
 		return lib.suggestName(plan.name).then(function(suggested) {
 			var name = make("input", {"id": "luanti-import-name", "maxlength": "48", "value": suggested,
 				"autocomplete": "off", "spellcheck": "false"});
@@ -639,9 +656,9 @@
 		});
 	}
 
-	/** @param {File | undefined} file */
+	/** @param {File | null | undefined} file */
 	function importFile(file) {
-		var lib = library();
+		const lib = library();
 		if (!lib || !file || libraryBusy)
 			return;
 		runLibrary(function() {
@@ -678,7 +695,7 @@
 	});
 	ui.localPanel.addEventListener("drop", function(event) {
 		ui.worldList.classList.remove("is-dropping");
-		if (!hasFiles(event) || state.started)
+		if (!event.dataTransfer || !hasFiles(event) || state.started)
 			return;
 		event.preventDefault();
 		importFile(event.dataTransfer.files[0]);
@@ -687,8 +704,8 @@
 	// ?world=<https url> offers a shared world. It is downloaded for
 	// inspection only, and imported once the player confirms.
 	function openSharedWorldFromQuery() {
-		var url = query.get("world");
-		var lib = library();
+		const url = query.get("world");
+		const lib = library();
 		if (!url || !lib)
 			return;
 		var forget = function() {
@@ -758,20 +775,20 @@
 	 * @returns {Promise<void>}
 	 */
 	function prepareWorld(session) {
-		var lib = library();
+		const lib = library();
 		if (!lib) {
 			session.world = session.world || session.game;
 			return Promise.resolve();
 		}
-		var name = session.world;
-		var made = name ? Promise.resolve() :
+		var requested = session.world;
+		var made = requested ? Promise.resolve() :
 			lib.create({"name": session.game, "game": session.game}).catch(function(error) {
 				// A directory the engine created but never finished (no
 				// world.mt) is reused as is; the engine completes it.
 				if (error && error.code !== "exists")
 					throw error;
 			});
-		name = name || session.game;
+		const name = requested || session.game;
 		session.world = name;
 		return made.then(function() {
 			// Another tab playing the same world holds its databases (OPFS);
@@ -802,7 +819,7 @@
 	}
 
 	function captureThumbnail() {
-		if (!thumbnail.requested || !thumbnail.pending)
+		if (!thumbnail.requested || !thumbnail.pending || !state.currentSession)
 			return;
 		var source = Module.canvas;
 		if (!source || !source.width || !source.height)
@@ -815,6 +832,8 @@
 		var width = out.width / scale;
 		var height = out.height / scale;
 		try {
+			if (!context)
+				throw new Error("no 2D context");
 			context.drawImage(source, (source.width - width) / 2, (source.height - height) / 2, width, height,
 				0, 0, out.width, out.height);
 			// A WebGL drawing buffer that was already presented reads back
@@ -841,8 +860,8 @@
 		clearTimeout(thumbnail.timer);
 		var world = state.currentSession.world;
 		out.toBlob(function(blob) {
-			if (blob)
-				library().saveThumbnail(world, blob).catch(function(error) {
+			if (blob && world)
+				requireLibrary().saveThumbnail(world, blob).catch(function(error) {
 					shell.appendLog("library", ["thumbnail save failed: " + messageOf(error)]);
 				});
 		}, "image/jpeg", 0.82);

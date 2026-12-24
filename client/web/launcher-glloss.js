@@ -5,7 +5,7 @@
 // @ts-check
 
 // The WebGL context-loss overlay. When the browser takes the GPU away the
-// engine pauses presenting (CIrrDeviceSDL.cpp) and tries to rebuild its GL
+// engine pauses presenting (CIrrDeviceSDL_web.cpp) and tries to rebuild its GL
 // resources; this file shows the player what is going on ("Saving…",
 // "Restoring graphics…", "Reload and resume"), flushes the world to IndexedDB
 // first, and keeps the pointer unlocked so the reload button can be pressed.
@@ -22,12 +22,15 @@
 (function() {
 	"use strict";
 
-	var shell = window.luantiShell;
-	if (!shell)
+	var found = window.luantiShell;
+	var engineFacing = Module["luantiLauncher"];
+	if (!found || !engineFacing)
 		throw new Error("launcher-glloss.js must load after launcher.js");
+	// Typed without undefined, so that the functions below need no check.
+	var shell = found;
+	var launcher = engineFacing;
 	var ui = shell.ui;
 	var state = shell.state;
-	var launcher = Module["luantiLauncher"];
 
 	var glLostCount = 0;
 	var glRestoredCount = 0;
@@ -148,7 +151,10 @@
 	launcher["debugLoseContext"] = function() {
 		var info = Module["luantiWebGLInfo"];
 		if (info && info["render"] === "offscreen") {
-			Module["_luanti_debug_lose_webgl_context"]();
+			var lose = Module["_luanti_debug_lose_webgl_context"];
+			if (!lose)
+				return false;
+			lose();
 			return true;
 		}
 		var gl = Module.canvas.getContext("webgl2") || Module.canvas.getContext("webgl");

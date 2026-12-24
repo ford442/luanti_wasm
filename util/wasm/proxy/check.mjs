@@ -28,13 +28,47 @@ import {encodeFrame} from "./protocol.mjs";
 const DEFAULT_BAD_ORIGIN = "https://luanti-acceptance.invalid";
 const DEFAULT_DENIED_TARGET = "192.0.2.1:30000";
 
-/** Open a socket with an Origin header and settle on the first useful event. */
+/**
+ * One connection and what it has seen so far.
+ * @typedef {object} Dialed
+ * @property {WebSocket} socket
+ * @property {boolean} opened
+ * @property {{code: number, reason: string} | null} closed
+ * @property {Error | null} error
+ * @property {Array<{text: string | null, isBinary: boolean}>} messages
+ * @property {(predicate: (result: Dialed) => unknown, ms?: number) => Promise<unknown>} wait
+ */
+
+/**
+ * Open a socket with an Origin header and settle on the first useful event.
+ * @param {string} url
+ * @param {string} origin
+ * @param {number} timeoutMs
+ * @returns {Promise<Dialed>}
+ */
 function dial(url, origin, timeoutMs) {
 	return new Promise(resolve => {
 		const socket = new WebSocket(url, {origin, handshakeTimeout: timeoutMs});
-		const result = {socket, opened: false, closed: null, error: null, messages: []};
+		/** @type {Array<() => void>} */
 		const waiters = [];
 		const settle = () => waiters.splice(0).forEach(waiter => waiter());
+		/** @type {Dialed} */
+		const result = {
+			socket, opened: false, closed: null, error: null, messages: [],
+			wait: (predicate, ms = timeoutMs) => new Promise(done => {
+				if (predicate(result))
+					return done(true);
+				const timer = setTimeout(() => done(predicate(result)), ms);
+				waiters.push(function again() {
+					if (predicate(result)) {
+						clearTimeout(timer);
+						done(true);
+					} else {
+						waiters.push(again);
+					}
+				});
+			}),
+		};
 		socket.on("open", () => {
 			result.opened = true;
 			settle();
@@ -51,23 +85,11 @@ function dial(url, origin, timeoutMs) {
 			result.closed = {code, reason: reason.toString()};
 			settle();
 		});
-		result.wait = (predicate, ms = timeoutMs) => new Promise(done => {
-			if (predicate(result))
-				return done(true);
-			const timer = setTimeout(() => done(predicate(result)), ms);
-			waiters.push(function again() {
-				if (predicate(result)) {
-					clearTimeout(timer);
-					done(true);
-				} else {
-					waiters.push(again);
-				}
-			});
-		});
 		resolve(result);
 	});
 }
 
+/** @param {string} value "host:port" */
 export function parseTarget(value) {
 	const separator = value.lastIndexOf(":");
 	const address = value.slice(0, separator);
@@ -77,6 +99,10 @@ export function parseTarget(value) {
 	return {address, port};
 }
 
+/**
+ * @param {string} proxyUrl
+ * @param {string} path
+ */
 function httpUrl(proxyUrl, path) {
 	const url = new URL(proxyUrl);
 	url.protocol = url.protocol === "wss:" ? "https:" : "http:";
@@ -96,7 +122,13 @@ function httpUrl(proxyUrl, path) {
  */
 export async function runChecks({url, origin, badOrigin = DEFAULT_BAD_ORIGIN,
 		deniedTarget = DEFAULT_DENIED_TARGET, timeoutMs = 10000}) {
+	/** @type {Array<{name: string, ok: boolean, detail: string}>} */
 	const checks = [];
+	/**
+	 * @param {string} name
+	 * @param {unknown} ok
+	 * @param {string} detail
+	 */
 	const record = (name, ok, detail) => checks.push({name, ok: !!ok, detail});
 	const parsed = new URL(url);
 	if (parsed.protocol !== "wss:" && parsed.protocol !== "ws:")
@@ -201,8 +233,10 @@ function usage() {
 		"[--denied <host:port>|none] [--json]\n";
 }
 
+/** @param {string[]} argv */
 async function main(argv) {
-	const options = /** @type {any} */ ({badOrigin: DEFAULT_BAD_ORIGIN, deniedTarget: DEFAULT_DENIED_TARGET});
+	/** @type {Parameters<typeof runChecks>[0]} */
+	const options = {url: "", origin: "", badOrigin: DEFAULT_BAD_ORIGIN, deniedTarget: DEFAULT_DENIED_TARGET};
 	let json = false;
 	const positional = [];
 	for (let i = 0; i < argv.length; i++) {

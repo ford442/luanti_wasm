@@ -25,6 +25,7 @@
 
 addToLibrary({
 	luanti_opfs_serve__deps: ["$UTF8ToString"],
+	luanti_opfs_serve__sig: "vp",
 	/** @param {number} block Address of the IoBlock. */
 	luanti_opfs_serve: function(block) {
 		// Word indexes into IoBlock (sqlite_vfs_opfs.cpp).

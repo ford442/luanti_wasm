@@ -21,6 +21,7 @@
 #include <emscripten.h>
 #include <emscripten/heap.h>
 #include <emscripten/threading.h>
+#include <LuantiWebJs.h>
 
 namespace {
 
@@ -166,28 +167,6 @@ double perf_last_frame_ms = 0.0; // application worker only
 std::atomic<std::uint64_t> g_stall_worst{0};
 std::atomic<std::uint32_t> g_server_step_worst_us{0};
 
-// Pool occupancy, read on the browser main thread (the pool belongs to its
-// glue). Emscripten 6.0.3 keeps idle workers in PThread.unusedWorkers and the
-// ones running a thread in PThread.pthreads; a thread that finds the pool
-// empty makes a new worker on demand, so idle + running above the size the
-// pool started with means -sPTHREAD_POOL_SIZE was too small.
-// Module.luantiThreadPool is {idle, running, total, atStart}, atStart being
-// the total when the engine's main() began (the configured pool size).
-void publish_thread_pool(bool first)
-{
-	MAIN_THREAD_EM_ASM({
-		var idle = PThread.unusedWorkers.length;
-		var running = Object.keys(PThread.pthreads).length;
-		var info = ({idle: idle, running: running, total: idle + running});
-		var prev = Module["luantiThreadPool"];
-		info.atStart = ($0 || !prev) ? info.total : prev.atStart;
-		Module["luantiThreadPool"] = info;
-		console.log("Luanti: thread pool " + info.total + " workers (" +
-			info.running + " running, " + info.idle + " idle), " +
-			info.atStart + " at start");
-	}, first ? 1 : 0);
-}
-
 } // namespace
 
 extern "C" {
@@ -197,7 +176,7 @@ extern "C" {
 // from the page or from the engine.
 EMSCRIPTEN_KEEPALIVE void luanti_debug_thread_pool()
 {
-	publish_thread_pool(false);
+	luanti_js_publish_thread_pool(0);
 }
 
 EMSCRIPTEN_KEEPALIVE void luanti_set_memory_ceiling(std::uint32_t bytes)
@@ -387,7 +366,7 @@ void emscripten_validate_main_loop()
 			"Luanti: clock=emscripten_get_now t_ms=%.3f getTimeMs=%llu",
 			emscripten_get_now(),
 			(unsigned long long)porting::getTimeMs());
-	publish_thread_pool(true);
+	luanti_js_publish_thread_pool(1);
 }
 
 void emscripten_service_browser_frame()
@@ -424,13 +403,7 @@ void emscripten_report_status(const std::string &message, int percent,
 	last_phase = phase_string;
 	last_percent = percent;
 
-	MAIN_THREAD_EM_ASM({
-		var launcher = Module["luantiLauncher"];
-		if (launcher && typeof launcher["reportEngineStatus"] === "function") {
-			launcher["reportEngineStatus"](
-				UTF8ToString($0), $1, $2 ? UTF8ToString($2) : null);
-		}
-	}, message.c_str(), percent,
+	luanti_js_report_status(message.c_str(), percent,
 			phase_string.empty() ? nullptr : phase_string.c_str());
 }
 
@@ -465,21 +438,8 @@ void emscripten_service_persistence()
 		last_ordinary_start_ms = now;
 	submitted_generation.store(generation, std::memory_order_release);
 
-	MAIN_THREAD_EM_ASM({
-		var persistence = Module["luantiPersistence"];
-		if (!persistence || !persistence["_requestGeneration"]) {
-			console.error("Luanti persistence service is unavailable");
-			var failed = Module["_luanti_persistence_sync_failed"];
-			if (typeof failed === "function")
-				failed($0);
-		} else {
-			persistence["_requestGeneration"]({
-				"generation": $0,
-				"reason": UTF8ToString($1),
-				"urgent": !!$2
-			});
-		}
-	}, static_cast<double>(generation), reason_name(reason), submitted_urgent);
+	luanti_js_persistence_request(static_cast<double>(generation),
+			reason_name(reason), submitted_urgent ? 1 : 0);
 }
 
 bool emscripten_persistence_pending()
@@ -543,17 +503,8 @@ bool emscripten_show_video_overlay(const std::string &clip,
 	// The launcher may have no overlay (an embedder replaced the shell) or no
 	// clip on disk. Either way Tier A keeps playing, so a false return is a
 	// normal outcome rather than an error.
-	return MAIN_THREAD_EM_ASM_INT({
-		var theater = Module["luantiTheater"];
-		if (!theater || typeof theater["show"] !== "function")
-			return 0;
-		return theater["show"]({
-			"clip": UTF8ToString($0),
-			"title": UTF8ToString($1),
-			"loop": !!$2,
-			"muted": !!$3
-		}) ? 1 : 0;
-	}, clip.c_str(), title.c_str(), loop, muted) != 0;
+	return luanti_js_video_overlay_show(clip.c_str(), title.c_str(),
+			loop ? 1 : 0, muted ? 1 : 0) != 0;
 }
 
 WebMediaState emscripten_web_media_request(const std::string &id)
@@ -564,12 +515,7 @@ WebMediaState emscripten_web_media_request(const std::string &id)
 	}
 	// Synchronous hop to the main thread: the page starts (or looks up) the
 	// download and answers at once; the transfer itself is asynchronous.
-	const int code = MAIN_THREAD_EM_ASM_INT({
-		var media = Module["luantiRuntimeMedia"];
-		if (!media || typeof media["requestCode"] !== "function")
-			return 0;
-		return media["requestCode"](UTF8ToString($0));
-	}, id.c_str());
+	const int code = luanti_js_media_request(id.c_str());
 	switch (code) {
 	case 1: return WebMediaState::Ready;
 	case 2: return WebMediaState::Loading;
@@ -585,21 +531,12 @@ bool emscripten_web_media_release(const std::string &id)
 {
 	if (!is_safe_media_id(id))
 		return false;
-	return MAIN_THREAD_EM_ASM_INT({
-		var media = Module["luantiRuntimeMedia"];
-		if (!media || typeof media["releaseCode"] !== "function")
-			return 0;
-		return media["releaseCode"](UTF8ToString($0));
-	}, id.c_str()) != 0;
+	return luanti_js_media_release(id.c_str()) != 0;
 }
 
 void emscripten_hide_video_overlay()
 {
-	MAIN_THREAD_EM_ASM({
-		var theater = Module["luantiTheater"];
-		if (theater && typeof theater["hide"] === "function")
-			theater["hide"]();
-	});
+	luanti_js_video_overlay_hide();
 }
 
 bool emscripten_start_video_texture(const std::string &clip,
@@ -627,23 +564,9 @@ bool emscripten_start_video_texture(const std::string &clip,
 
 	// Anything the launcher does not implement (no decoder shell, browser
 	// refuses the codec) is a normal "stay on Tier A/B" outcome, not an error.
-	return MAIN_THREAD_EM_ASM_INT({
-		var texturer = Module["luantiVideoTexture"];
-		if (!texturer || typeof texturer["start"] !== "function")
-			return 0;
-		return texturer["start"]({
-			"clip": UTF8ToString($0),
-			"width": $1,
-			"height": $2,
-			"fps": $3,
-			"bufferPtr0": $4,
-			"bufferPtr1": $5,
-			"bufferSize": $6
-		}) ? 1 : 0;
-	}, clip.c_str(), width, height, fps,
-			(int)(std::uintptr_t)video_frame_buffer[0],
-			(int)(std::uintptr_t)video_frame_buffer[1],
-			(int)VIDEO_FRAME_BUFFER_BYTES) != 0;
+	return luanti_js_video_texture_start(clip.c_str(), width, height, fps,
+			video_frame_buffer[0], video_frame_buffer[1],
+			static_cast<int>(VIDEO_FRAME_BUFFER_BYTES)) != 0;
 }
 
 void emscripten_stop_video_texture()
@@ -651,11 +574,7 @@ void emscripten_stop_video_texture()
 	video_texture_name.clear();
 	video_frame_ready_index.store(-1, std::memory_order_relaxed);
 
-	MAIN_THREAD_EM_ASM({
-		var texturer = Module["luantiVideoTexture"];
-		if (texturer && typeof texturer["stop"] === "function")
-			texturer["stop"]();
-	});
+	luanti_js_video_texture_stop();
 }
 
 bool emscripten_poll_video_texture_frame(std::string *out_texture_name,
@@ -687,13 +606,7 @@ const EmscriptenInputProbe &emscripten_input_probe()
 	static const EmscriptenInputProbe probe = [] {
 		EmscriptenInputProbe p;
 		// bit 0: coarse pointer; remaining bits: maxTouchPoints (clamped)
-		int packed = MAIN_THREAD_EM_ASM_INT({
-			var input = Module["luantiInput"];
-			if (!input)
-				return 0;
-			var points = Math.max(0, Math.min(255, input["maxTouchPoints"] | 0));
-			return (points << 1) | (input["coarsePointer"] ? 1 : 0);
-		});
+		int packed = luanti_js_input_probe();
 		p.coarse_pointer = (packed & 1) != 0;
 		p.max_touch_points = packed >> 1;
 		return p;
@@ -703,11 +616,7 @@ const EmscriptenInputProbe &emscripten_input_probe()
 
 int emscripten_webgl_version()
 {
-	return MAIN_THREAD_EM_ASM_INT({
-		var info = Module["luantiWebGLInfo"];
-		var v = info ? info["version"] | 0 : 0;
-		return v === 1 || v === 2 ? v : 0;
-	});
+	return luanti_js_webgl_version();
 }
 
 } // namespace porting

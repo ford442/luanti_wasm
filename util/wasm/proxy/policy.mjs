@@ -5,7 +5,16 @@
 import dns from "node:dns/promises";
 import net from "node:net";
 
+/** @typedef {[low: number, high: number]} PortRange */
+/** @typedef {{any: boolean, exact: Set<string>, patterns: RegExp[]}} AllowedOrigins */
+/** @typedef {(level: string, event: string, fields?: Record<string, unknown>) => void} Log */
+
+/**
+ * @param {string} value
+ * @returns {Set<string>} "address:port"
+ */
 export function parseAllowedTargets(value) {
+	/** @type {Set<string>} */
 	const targets = new Set();
 	for (const entry of value.split(",").map(item => item.trim()).filter(Boolean)) {
 		const separator = entry.lastIndexOf(":");
@@ -20,7 +29,12 @@ export function parseAllowedTargets(value) {
 }
 
 // "30000-30010,31000" -> [[30000, 30010], [31000, 31000]]
+/**
+ * @param {string} value
+ * @returns {PortRange[]}
+ */
 export function parsePortRanges(value) {
+	/** @type {PortRange[]} */
 	const ranges = [];
 	for (const entry of String(value).split(",").map(item => item.trim()).filter(Boolean)) {
 		const match = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(entry);
@@ -35,10 +49,15 @@ export function parsePortRanges(value) {
 	return ranges;
 }
 
+/**
+ * @param {PortRange[]} ranges
+ * @param {number} port
+ */
 export function portAllowed(ranges, port) {
 	return ranges.some(([low, high]) => port >= low && port <= high);
 }
 
+/** @param {string} address */
 export function isPublicIPv4(address) {
 	if (!net.isIPv4(address))
 		return false;
@@ -56,13 +75,19 @@ export function isPublicIPv4(address) {
 // Origins are compared as exact strings ("https://play.example.org"). A
 // leading "*." on the host matches any subdomain ("https://*.pages.dev").
 // "*" alone allows every origin and has to be asked for explicitly.
+/**
+ * @param {string} value
+ * @returns {AllowedOrigins | null}
+ */
 export function parseAllowedOrigins(value) {
 	const entries = String(value).split(",").map(item => item.trim()).filter(Boolean);
 	if (!entries.length)
 		return null;
 	if (entries.includes("*"))
 		return {any: true, exact: new Set(), patterns: []};
+	/** @type {Set<string>} */
 	const exact = new Set();
+	/** @type {RegExp[]} */
 	const patterns = [];
 	for (const entry of entries) {
 		const match = /^(https?):\/\/(\*\.)?([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(:\d{1,5})?$/.exec(entry);
@@ -78,6 +103,10 @@ export function parseAllowedOrigins(value) {
 	return {any: false, exact, patterns};
 }
 
+/**
+ * @param {AllowedOrigins | null} allowed
+ * @param {string | null} origin
+ */
 export function originAllowed(allowed, origin) {
 	if (!allowed || allowed.any)
 		return true;
@@ -91,20 +120,31 @@ export function originAllowed(allowed, origin) {
 // (https://servers.luanti.org/list.json). Fails closed until the first
 // successful refresh and keeps the last good list if a later one fails.
 export class ServerRegistry {
+	/**
+	 * @param {{url: string, refreshMs?: number, fetchImpl?: typeof fetch,
+	 *   lookup?: (host: string) => Promise<{address: string}>, maxEntries?: number,
+	 *   log?: Log}} options
+	 */
 	constructor({url, refreshMs = 600000, fetchImpl = fetch,
 			lookup = host => dns.lookup(host, {family: 4}), maxEntries = 5000,
-			log = /** @type {(...args: any[]) => void} */ (() => {})}) {
+			log = () => {}}) {
 		this.url = url;
 		this.refreshMs = refreshMs;
 		this.fetchImpl = fetchImpl;
 		this.lookup = lookup;
 		this.maxEntries = maxEntries;
 		this.log = log;
+		/** @type {Set<string>} */
 		this.endpoints = new Set();
 		this.loaded = false;
+		/** @type {NodeJS.Timeout | null} */
 		this.timer = null;
 	}
 
+	/**
+	 * @param {string} address
+	 * @param {number} port
+	 */
 	has(address, port) {
 		return this.endpoints.has(address + ":" + port);
 	}
@@ -119,6 +159,7 @@ export class ServerRegistry {
 			throw new Error("server list: HTTP " + response.status);
 		const payload = await response.json();
 		const list = Array.isArray(payload && payload.list) ? payload.list : [];
+		/** @type {Set<string>} */
 		const next = new Set();
 		for (const entry of list.slice(0, this.maxEntries)) {
 			const port = Number(entry && entry.port);
@@ -162,6 +203,10 @@ export class ServerRegistry {
 //     and the endpoint must be in the server registry when one is configured,
 //     or else the port must be inside `allowedPorts`.
 export class TargetPolicy {
+	/**
+	 * @param {{allowedTargets: Set<string>, allowPublic: boolean, allowedPorts: PortRange[],
+	 *   registry?: ServerRegistry | null}} options
+	 */
 	constructor({allowedTargets, allowPublic, allowedPorts, registry = null}) {
 		this.allowedTargets = allowedTargets;
 		this.allowPublic = allowPublic;
@@ -169,6 +214,11 @@ export class TargetPolicy {
 		this.registry = registry;
 	}
 
+	/**
+	 * @param {string} address
+	 * @param {number} port
+	 * @returns {string | null} why the datagram is refused, or null
+	 */
 	check(address, port) {
 		if (!net.isIPv4(address))
 			return "IPv4 target required";

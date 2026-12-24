@@ -139,6 +139,8 @@ CMakeDoxy*
 compile_commands.json
 *.apk
 *.zip
+# Committed test archives (util/wasm/test_zip.mjs).
+!/util/wasm/fixtures/zip/*.zip
 # Visual Studio
 *.vcxproj*
 *.sln

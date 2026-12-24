@@ -148,7 +148,7 @@ if(TRUE)
 			else()
 				message(FATAL_ERROR "WASM_RENDER_THREAD must be proxy, offscreen or auto")
 			endif()
-			# CIrrDeviceSDL.cpp is compiled in this object library.
+			# CIrrDeviceSDL_web.cpp is compiled in this object library.
 			target_compile_definitions(IRROTHEROBJ PRIVATE
 				LUANTI_WASM_RENDER_THREAD_DEFAULT=${WASM_RENDER_THREAD_ID})
 		endif()

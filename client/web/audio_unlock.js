@@ -171,7 +171,8 @@
 	Module["luantiResumeAudio"] = resumeAll;
 	Module["luantiSuspendAudio"] = suspendAll;
 	Module["luantiUnpauseAudio"] = unhold;
-	Module["luantiAudioState"] = function() {
+	/** Comma-separated AudioContext states, or "none". */
+	function audioStates() {
 		var list = contexts();
 		for (var i = 0; i < list.length; i++)
 			watch(list[i]);
@@ -179,7 +180,8 @@
 		if (!list.length)
 			return "none";
 		return list.map(function(e) { return e.audioCtx.state; }).join(",");
-	};
+	}
+	Module["luantiAudioState"] = audioStates;
 
 	// Capture phase on the document, so a canvas that stops propagation (or
 	// takes pointer lock) still counts. Never removed: they cost nothing once
@@ -198,10 +200,10 @@
 	// and the engine drops to fps_max_unfocused on its own.
 	document.addEventListener("visibilitychange", function() {
 		if (document.visibilityState === "hidden") {
-			console.info("[audio] page hidden; OpenAL contexts: " + Module["luantiAudioState"]());
+			console.info("[audio] page hidden; OpenAL contexts: " + audioStates());
 			return;
 		}
-		console.info("[audio] page visible; OpenAL contexts: " + Module["luantiAudioState"]());
+		console.info("[audio] page visible; OpenAL contexts: " + audioStates());
 		resumeAll("visibilitychange");
 	});
 	// Restored from the back/forward cache: no visibilitychange precedes it
