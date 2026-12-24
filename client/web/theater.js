@@ -32,23 +32,18 @@
 	var SAFE_CLIP = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 	/**
-	 * @typedef {Object} TheaterState
-	 * @property {HTMLDivElement | null} root
-	 * @property {HTMLVideoElement | null} video
-	 * @property {HTMLSpanElement | null} caption
-	 * @property {HTMLButtonElement | null} sound
-	 * @property {HTMLParagraphElement | null} message
-	 * @property {boolean} visible
-	 * @property {boolean} relockOnHide
+	 * The overlay's elements, made together by build().
+	 * @typedef {Object} TheaterElements
+	 * @property {HTMLDivElement} root
+	 * @property {HTMLVideoElement} video
+	 * @property {HTMLSpanElement} caption
+	 * @property {HTMLButtonElement} sound
+	 * @property {HTMLParagraphElement} message
 	 */
 
-	/** @type {TheaterState} */
+	/** @type {{elements: TheaterElements | null, visible: boolean, relockOnHide: boolean}} */
 	var state = {
-		root: null,
-		video: null,
-		caption: null,
-		sound: null,
-		message: null,
+		elements: null,
 		visible: false,
 		relockOnHide: false
 	};
@@ -58,9 +53,10 @@
 		return document.getElementById(id);
 	}
 
+	/** @returns {TheaterElements | null} */
 	function build() {
-		if (state.root)
-			return state.root;
+		if (state.elements)
+			return state.elements;
 		var shell = byId("luanti-game-shell");
 		if (!shell)
 			return null;
@@ -111,7 +107,7 @@
 			video.muted = !video.muted;
 			sound.textContent = video.muted ? "Unmute" : "Mute";
 			if (!video.muted)
-				play();
+				play(video);
 		});
 		close.addEventListener("click", function () {
 			hide();
@@ -128,26 +124,23 @@
 				"The in-world screen is still running.");
 		});
 
-		state.root = root;
-		state.video = video;
-		state.caption = caption;
-		state.sound = sound;
-		state.message = message;
-		return root;
+		state.elements = {root: root, video: video, caption: caption, sound: sound, message: message};
+		return state.elements;
 	}
 
 	/** @param {string} text */
 	function showMessage(text) {
-		if (!state.message)
+		var ui = state.elements;
+		if (!ui)
 			return;
-		state.message.textContent = text;
-		state.message.hidden = false;
-		if (state.video)
-			state.video.hidden = true;
+		ui.message.textContent = text;
+		ui.message.hidden = false;
+		ui.video.hidden = true;
 	}
 
-	function play() {
-		var promise = state.video.play();
+	/** @param {HTMLVideoElement} video */
+	function play(video) {
+		var promise = video.play();
 		if (promise && typeof promise.catch === "function") {
 			promise.catch(function () {
 				// Autoplay policy, or a decode failure. Either way the visitor
@@ -163,26 +156,27 @@
 		var clip = String(options.clip || "");
 		if (!SAFE_CLIP.test(clip) || clip.indexOf("..") !== -1)
 			return false;
-		if (!build())
+		var ui = build();
+		if (!ui)
 			return false;
 
-		state.message.hidden = true;
-		state.video.hidden = false;
-		state.video.loop = options.loop !== false;
+		ui.message.hidden = true;
+		ui.video.hidden = false;
+		ui.video.loop = options.loop !== false;
 		// Start muted whatever the caller asked for: a browser will refuse to
 		// autoplay audible media without a user gesture, and refusing is worse
 		// than starting silent with an Unmute button.
-		state.video.muted = true;
-		state.sound.textContent = "Unmute";
-		state.caption.textContent = options.title || "Now playing";
+		ui.video.muted = true;
+		ui.sound.textContent = "Unmute";
+		ui.caption.textContent = options.title || "Now playing";
 
 		var src = MEDIA_DIR + clip;
-		if (state.video.getAttribute("src") !== src) {
-			state.video.setAttribute("src", src);
-			state.video.load();
+		if (ui.video.getAttribute("src") !== src) {
+			ui.video.setAttribute("src", src);
+			ui.video.load();
 		}
 
-		state.root.hidden = false;
+		ui.root.hidden = false;
 		state.visible = true;
 		// The engine keeps pointer lock while the visitor plays. Release it so
 		// the overlay's own controls are clickable, and remember to hand it
@@ -190,19 +184,20 @@
 		state.relockOnHide = document.pointerLockElement === Module.canvas;
 		if (state.relockOnHide && document.exitPointerLock)
 			document.exitPointerLock();
-		state.root.tabIndex = -1;
-		state.root.focus();
-		play();
+		ui.root.tabIndex = -1;
+		ui.root.focus();
+		play(ui.video);
 		return true;
 	}
 
 	function hide() {
-		if (!state.root || !state.visible)
+		var ui = state.elements;
+		if (!ui || !state.visible)
 			return;
 		state.visible = false;
-		state.root.hidden = true;
+		ui.root.hidden = true;
 		try {
-			state.video.pause();
+			ui.video.pause();
 		} catch (error) {
 			// A video that never loaded cannot be paused; nothing to undo.
 		}

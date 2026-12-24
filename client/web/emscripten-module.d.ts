@@ -252,7 +252,7 @@ interface LuantiWorldLibrary {
 	importArchive(archive: Blob, options?: {
 		name?: string;
 		fileName?: string;
-		source?: string;
+		source?: string | null;
 		onProgress?: (done: number, total: number) => void;
 	}): Promise<LuantiWorld>;
 	/** Downloads (HTTPS or same-origin only) and inspects; never imports. */

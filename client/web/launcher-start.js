@@ -14,14 +14,16 @@
 (function() {
 	"use strict";
 
-	var shell = window.luantiShell;
-	if (!shell)
+	var found = window.luantiShell;
+	if (!found)
 		throw new Error("launcher-start.js must load after launcher.js");
-	var connect = shell.connect;
-	var library = shell.library;
-	var input = shell.input;
-	if (!connect || !library || !input)
+	if (!found.connect || !found.library || !found.input)
 		throw new Error("launcher-start.js must load after launcher-connect.js, launcher-library.js and launcher-input.js");
+	// Typed without undefined, so that the functions below need no check.
+	var shell = found;
+	var connect = found.connect;
+	var library = found.library;
+	var input = found.input;
 	var ui = shell.ui;
 	var state = shell.state;
 	var query = shell.query;
@@ -40,13 +42,14 @@
 	ui.name.value = valueFromQuery("name", shell.safeStorageGet("luanti.playerName"));
 	ui.game.value = valueFromQuery("game", "luanti_web");
 	ui.language.value = valueFromQuery("language", shell.safeStorageGet("luanti.language"));
-	if (["60", "100", "160"].indexOf(query.get("view")) !== -1)
-		ui.quality.value = query.get("view");
+	var queryView = query.get("view") || "";
+	if (["60", "100", "160"].indexOf(queryView) !== -1)
+		ui.quality.value = queryView;
 	else if (["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1)
 		ui.quality.value = shell.safeStorageGet("luanti.viewDistance");
 	// Whether the player (or the page address, or an earlier visit) picked the
 	// view distance; only an unchosen one is lowered for a software renderer.
-	var viewChosen = ["60", "100", "160"].indexOf(query.get("view")) !== -1 ||
+	var viewChosen = ["60", "100", "160"].indexOf(queryView) !== -1 ||
 		["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1;
 	ui.quality.addEventListener("change", function() {
 		viewChosen = true;
@@ -111,6 +114,14 @@
 		document.body.appendChild(roomPanel);
 	}
 
+	/** network.js is part of luanti.js, so it is there once a join can start. */
+	function requireNetwork() {
+		var network = Module["luantiNetwork"];
+		if (!network)
+			throw new Error("The proxy transport is not available.");
+		return network;
+	}
+
 	/**
 	 * The link a guest opens: the room id, never the host token, plus what
 	 * the guest needs to see before confirming (world, game) and the proxy.
@@ -122,7 +133,7 @@
 		link.searchParams.set("room", id);
 		link.searchParams.set("roomworld", session.world || session.game);
 		link.searchParams.set("game", session.game);
-		var proxy = Module["luantiNetwork"]["getState"]()["url"];
+		var proxy = requireNetwork()["getState"]()["url"];
 		if (proxy)
 			link.searchParams.set("proxy", proxy);
 		return link.href;
@@ -195,6 +206,8 @@
 	function showMemoryGraphics() {
 		var range = reducedRange();
 		var notice = document.getElementById("luanti-memory-graphics");
+		if (!notice)
+			throw new Error("The page has no #luanti-memory-graphics element.");
 		var software = softwareDefaultApplied && !viewChosen && ui.quality.value === "60";
 		notice.hidden = !range && !software;
 		notice.textContent = range ? "Graphics reduced to fit this device (view distance " + range + ")." :
@@ -300,7 +313,7 @@
 			ui.gameShell.hidden = false;
 			state.launchInFlight = true;
 			state.backgroundStarted = false;
-			var launchArgs = session.mode === "local" ? null : argumentsForSession(session);
+			var launchArgs = session.mode === "local" ? undefined : argumentsForSession(session);
 			var label = ui.game.selectedOptions && ui.game.selectedOptions[0] ?
 				ui.game.selectedOptions[0].textContent : session.game;
 			// A local world needs its game's files in the filesystem; a
@@ -309,7 +322,10 @@
 				library.prepareWorld(session).then(function() {
 					launchArgs = argumentsForSession(session);
 					shell.reportStatus("Downloading " + label + "…", 0, "assets");
-					return Module["luantiPackages"]["loadGame"](session.game, function(loaded, total) {
+					var packages = Module["luantiPackages"];
+					if (!packages)
+						throw new Error("the asset loader is not available");
+					return packages["loadGame"](session.game, function(loaded, total) {
 						reportDownload(label, loaded, total);
 					});
 				}) :
@@ -378,15 +394,14 @@
 		ui.play.disabled = true;
 		ui.playLabel.textContent = "Checking proxy…";
 		connect.preflight().then(function() {
-			var network = Module["luantiNetwork"];
 			if (session.host) {
 				// Opened now, before the engine exists: the room link is made
 				// when the engine's server binds its port (socket.cpp).
-				var id = network["hostRoom"]();
+				var id = requireNetwork()["hostRoom"]();
 				ensureRoomPanel();
 				/** @type {HTMLInputElement} */ (roomLink).value = guestLink(id, session);
 			} else if (session.room) {
-				network["joinRoom"](session.room);
+				requireNetwork()["joinRoom"](session.room);
 			}
 			begin(session);
 		}, function(/** @type {any} */ error) {

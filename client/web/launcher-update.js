@@ -16,9 +16,11 @@
 (function() {
 	"use strict";
 
-	var shell = window.luantiShell;
-	if (!shell)
+	var found = window.luantiShell;
+	if (!found)
 		throw new Error("launcher-update.js must load after launcher.js");
+	// Typed without undefined, so that the functions below need no check.
+	var shell = found;
 	var ui = shell.ui;
 
 	if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
@@ -53,7 +55,7 @@
 				if (registration.waiting && navigator.serviceWorker.controller)
 					offerWorker(registration.waiting);
 				registration.addEventListener("updatefound", function() {
-					var installing = registration.installing;
+					const installing = registration.installing;
 					if (!installing)
 						return;
 					installing.addEventListener("statechange", function() {
@@ -71,7 +73,7 @@
 	// Versioned deployments (package_demo.py) serve every build from
 	// releases/<version>/, each with its own service-worker scope, so a worker
 	// update never arrives. Compare with the site's current version instead.
-	var release = /\/releases\/([^/]+)\/[^/]*$/.exec(location.pathname);
+	const release = /\/releases\/([^/]+)\/[^/]*$/.exec(location.pathname);
 	if (release && location.protocol !== "file:") {
 		fetch(new URL("../../version.json", location.href), {cache: "no-store"}).then(function(response) {
 			return response.ok ? response.json() : null;

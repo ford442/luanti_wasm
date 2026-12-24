@@ -164,7 +164,7 @@ mergeInto(LibraryManager.library, {
 	luanti_js_webgl_forced_major__sig: "i",
 	luanti_js_webgl_forced_major: function() {
 		var o = Module["luantiWebGL"];
-		var m = o && o["major"] | 0;
+		var m = Number(o && o["major"]) | 0;
 		return (m === 1 || m === 2) ? m : 0;
 	},
 
@@ -197,7 +197,7 @@ mergeInto(LibraryManager.library, {
 	luanti_js_webgl_swap_sleep_ms__sig: "i",
 	luanti_js_webgl_swap_sleep_ms: function() {
 		var o = Module["luantiWebGL"];
-		var ms = o && o["swapSleepMs"] | 0;
+		var ms = Number(o && o["swapSleepMs"]) | 0;
 		return ms > 0 && ms <= 100 ? ms : 0;
 	},
 
@@ -257,7 +257,7 @@ mergeInto(LibraryManager.library, {
 	luanti_js_webgl_restore_state: function(handle) {
 		var context = GL.contexts[handle];
 		var gl = context && context.GLctx;
-		if (!gl || gl.isContextLost())
+		if (!context || !gl || gl.isContextLost())
 			return 0;
 		try {
 			// Bindings and pixel-store state Emscripten mirrors; a restored
@@ -301,8 +301,9 @@ mergeInto(LibraryManager.library, {
 		/** @type {"notifyContextRestoring" | "notifyContextRestored" | "notifyContextRestoreFailed"} */
 		var name = state === 0 ? "notifyContextRestoring" :
 			state === 1 ? "notifyContextRestored" : "notifyContextRestoreFailed";
-		if (launcher && typeof launcher[name] === "function")
-			launcher[name]();
+		var notify = launcher && launcher[name];
+		if (typeof notify === "function")
+			notify.call(launcher);
 	},
 
 	// Offscreen mode: the worker never runs its event loop, so the context-lost
@@ -498,7 +499,7 @@ mergeInto(LibraryManager.library, {
 	luanti_js_offscreen_replace_context: function(handle, width, height) {
 		var context = GL.contexts[handle];
 		var old = context && context.GLctx;
-		if (!old || !old.canvas)
+		if (!context || !old || !old.canvas)
 			return 0;
 		var a = context.attributes || {};
 		/** @type {LuantiGLContext["GLctx"] | null} */

@@ -4,8 +4,8 @@
 	// separate project, client/web/tsconfig.json, that extends this one.
 	//
 	// The way to `strict` is one flag at a time, one project at a time.
-	// Done: noImplicitAny on both. Next: strictNullChecks on client/web,
-	// then here. Fix a new flag's fallout by declaring types
+	// Done: noImplicitAny on both, strictNullChecks on client/web. Next:
+	// strictNullChecks here. Fix a new flag's fallout by declaring types
 	// (client/web/emscripten-module.d.ts for the Module contract), not with
 	// casts. `npm run typecheck` runs both projects.
 	"compilerOptions": {

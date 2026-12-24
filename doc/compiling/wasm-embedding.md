@@ -213,8 +213,8 @@ only renders what `Module.luantiWorlds` returns.
   is not declared. What the launcher scripts share among themselves is typed in
   `client/web/launcher-shell.d.ts`; that is not part of the engine contract.
 - Add `// @ts-check` to new scripts. `client/web` is checked with
-  `noImplicitAny`; `npm run lint` and `npm run typecheck` are the gate
-  (`npm test` is the proxy suite only).
+  `noImplicitAny` and `strictNullChecks`; `npm run lint` and
+  `npm run typecheck` are the gate (`npm test` is the proxy suite only).
 
 ## Browser behavior
 

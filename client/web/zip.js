@@ -312,7 +312,11 @@ var LuantiZip = (function() {
 			var blob = new Blob(pending);
 			pending = [];
 			pendingBytes = 0;
-			return writer ? writer.write(blob) : writable.write(blob);
+			if (writer)
+				return writer.write(blob);
+			if (!writable.write)
+				return Promise.reject(new TypeError("the target has neither getWriter() nor write()"));
+			return writable.write(blob);
 		}
 		return {
 			/** @param {Uint8Array} bytes */

@@ -15,9 +15,11 @@
 (function() {
 	"use strict";
 
-	var shell = window.luantiShell;
-	if (!shell)
+	var found = window.luantiShell;
+	if (!found)
 		throw new Error("launcher-connect.js must load after launcher.js");
+	// Typed without undefined, so that the functions below need no check.
+	var shell = found;
 	var ui = shell.ui;
 	var config = shell.config;
 	var query = shell.query;

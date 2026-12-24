@@ -101,8 +101,9 @@
 		/** @param {MessageEvent} event */
 		var onMessage = function(event) {
 			var data = event.data;
-			if (data && data["luantiFrame"])
-				Module["luantiPresentFrame"](data["luantiFrame"], data["luantiAck"]);
+			var present = Module["luantiPresentFrame"];
+			if (present && data && data["luantiFrame"])
+				present(data["luantiFrame"], data["luantiAck"]);
 		};
 		/** @param {string | URL} url @param {WorkerOptions=} options */
 		var LuantiWorker = function(url, options) {

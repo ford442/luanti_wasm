@@ -201,13 +201,13 @@
 		var initial = build["initialMemory"];
 		var list = ceilings(initial, build["maximumMemory"], requestedCeiling());
 		var result = reserve(initial, list);
+		var granted = result["memory"] ? result["attempts"][result["attempts"].length - 1]["maximum"] : 0;
 		startup["memory"] = {
 			"state": result["memory"] ? "reserved" : "failed",
 			"initial": initial,
 			"buildMaximum": build["maximumMemory"],
-			"maximum": result["memory"] ? result["attempts"][result["attempts"].length - 1]["maximum"] : 0,
-			"reduced": !!result["memory"] &&
-				result["attempts"][result["attempts"].length - 1]["maximum"] < build["maximumMemory"],
+			"maximum": granted,
+			"reduced": !!result["memory"] && granted < build["maximumMemory"],
 			"attempts": result["attempts"]
 		};
 		if (!result["memory"]) {
@@ -225,12 +225,12 @@
 		preRun.push(function() {
 			// preRun precedes runtime initialization; the public Module export
 			// asserts against calls here in assertion-enabled Emscripten builds.
-			wasmExports["luanti_set_memory_ceiling"](startup["memory"]["maximum"]);
+			wasmExports["luanti_set_memory_ceiling"](granted);
 		});
 		window.dispatchEvent(new CustomEvent("luanti:memory-ready"));
 		if (result["attempts"].length > 1) {
 			var refused = result["attempts"][0];
-			warn("Memory ceiling reduced to " + mib(startup["memory"]["maximum"]) + " MiB: the browser " +
+			warn("Memory ceiling reduced to " + mib(granted) + " MiB: the browser " +
 				"refused " + mib(refused["maximum"]) + " MiB (" + refused["error"] + ").");
 		}
 	}

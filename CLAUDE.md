@@ -64,7 +64,7 @@ python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome
 python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"      # world SQLite on OPFS: IDBFS migration, reload, two-tab refusal, export/import
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)" # stale-binary regression
 npm ci && npm run proxy:install               # once: lint/typecheck tooling + proxy deps (typecheck also reinstalls the proxy deps itself)
-npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny on client/web) + C++/JavaScript boundary check
+npm run lint && npm run typecheck             # ESLint + tsc (checkJs, noImplicitAny; strictNullChecks on client/web) + C++/JavaScript boundary check
 npm test                                      # WebSocket proxy (node --test)
 ```
 

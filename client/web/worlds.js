@@ -64,7 +64,7 @@
 	/** @typedef {(done: number, total: number) => void} ProgressCallback */
 
 	/** @typedef {{writable?: WorldWritable, onProgress?: ProgressCallback, store?: boolean, preferLegacy?: boolean}} ExportOptions */
-	/** @typedef {{name?: string, fileName?: string, source?: string, onProgress?: ProgressCallback}} ImportOptions */
+	/** @typedef {{name?: string, fileName?: string, source?: string | null, onProgress?: ProgressCallback}} ImportOptions */
 	/** @typedef {{fileName?: string, games?: WorldGame[]}} InspectOptions */
 	/** @typedef {{signal?: AbortSignal, onProgress?: ProgressCallback}} FetchOptions */
 	/** @typedef {{name?: string, game?: string, seed?: string | null, creative?: boolean, damage?: boolean}} CreateOptions */
@@ -77,7 +77,8 @@
 
 	/**
 	 * What importing would do, plus the entries to extract (inspect).
-	 * @typedef {LuantiWorldArchivePlan & {_entries: ZipEntry[], _prefix: string}} WorldPlan
+	 * @typedef {ZipEntry & {path: string}} CheckedEntry An entry with its checked path.
+	 * @typedef {LuantiWorldArchivePlan & {_entries: CheckedEntry[], _prefix: string}} WorldPlan
 	 */
 
 	var ROOT = "/home/web_user/.luanti";
@@ -344,7 +345,7 @@
 	var NAME_MAX = 48;
 
 	/**
-	 * @param {string} name
+	 * @param {string} [name]
 	 * @returns {string}
 	 */
 	function validateName(name) {
@@ -682,7 +683,7 @@
 	/**
 	 * @param {string} operation
 	 * @param {Record<string, unknown>} [detail]
-	 * @returns {Promise<Record<string, unknown>>}
+	 * @returns {Promise<Record<string, unknown> | undefined>}
 	 */
 	function commit(operation, detail) {
 		return save("library-" + operation).then(function() {
@@ -804,23 +805,25 @@
 	 */
 	async function inspect(blob, options) {
 		options = options || {};
-		var entries = await LuantiZip.readDirectory(blob, limits);
+		var listed = await LuantiZip.readDirectory(blob, limits);
 		/** @type {Record<string, boolean>} */
 		var seen = {};
-		entries.forEach(function(entry) {
-			entry["path"] = LuantiZip.checkEntryPath(entry["name"], limits);
+		var entries = listed.map(function(entry) {
+			var path = LuantiZip.checkEntryPath(entry["name"], limits);
+			var checked = Object.assign(entry, {"path": path});
 			if (entry["symlink"])
 				throw LibraryError("Archive entry " + JSON.stringify(entry["name"]) +
 					" is a symbolic link; the archive was not imported.", "unsafe-path");
 			if (!entry["directory"]) {
-				var key = entry["path"].toLowerCase();
+				var key = path.toLowerCase();
 				if (seen[key])
-					throw readError("it contains " + JSON.stringify(entry["path"]) + " twice.");
+					throw readError("it contains " + JSON.stringify(path) + " twice.");
 				seen[key] = true;
 			}
+			return checked;
 		});
 		var files = entries.filter(function(entry) { return !entry["directory"]; });
-		/** @type {Record<string, ZipEntry>} */
+		/** @type {Record<string, CheckedEntry>} */
 		var byPath = {};
 		files.forEach(function(entry) { byPath[entry["path"]] = entry; });
 
@@ -854,8 +857,9 @@
 		if (prefix === null || !byPath[prefix + "world.mt"])
 			throw readError("it does not contain a Luanti world (no world.mt).");
 
+		const folder = prefix;
 		var worldFiles = files.filter(function(entry) {
-			return entry["path"].startsWith(prefix) && entry["path"] !== MANIFEST_NAME;
+			return entry["path"].startsWith(folder) && entry["path"] !== MANIFEST_NAME;
 		});
 		var ignored = files.length - worldFiles.length - (manifest ? 1 : 0);
 		if (ignored > 0)
@@ -1068,8 +1072,10 @@
 			"bytes": bytes,
 			"content": content
 		};
-		var memory = options["writable"] ? null : LuantiZip.memorySink();
-		var sink = memory || LuantiZip.streamSink(options["writable"]);
+		var writable = options["writable"];
+		/** @type {ReturnType<typeof LuantiZip.memorySink> | null} */
+		var memory = null;
+		var sink = writable ? LuantiZip.streamSink(writable) : (memory = LuantiZip.memorySink());
 		// TypeScript 7 gives an ES5 constructor function no construct signature.
 		/** @type {ZipWriterInstance} */
 		// @ts-expect-error
@@ -1402,6 +1408,8 @@
 				megabytes(limits["archiveBytes"]) + ".", "too-large");
 		var parts = [];
 		var received = 0;
+		if (!response.body)
+			throw LibraryError("The shared world could not be downloaded (empty response).", "download");
 		var reader = response.body.getReader();
 		for (;;) {
 			var next = await reader.read();
