@@ -297,7 +297,20 @@ public:
 
 private:
 #ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	// The web implementations (CIrrDeviceSDL_web.cpp).
 	static EM_BOOL MouseUpDownCallback(int eventType, const EmscriptenMouseEvent *event, void *userData);
+	// createWindowWithContext() and the destructor.
+	bool createBrowserWindowWithContext(u32 SDL_Flags);
+	void destroyBrowserGraphics();
+	// run(): before the events, on resize, and per mouse event.
+	void beginBrowserFrame();
+	void resizeBrowserSurface();
+	void moveBrowserMouse(const SDL_MouseMotionEvent &motion);
+	bool toggleBrowserPointerLock();
+	// updateSizeAndScale(); false when the page has no layout yet.
+	bool updateBrowserSizeAndScale();
+	// SwapWindow().
+	void swapBrowserWindow();
 	// After webglcontextrestored: rebuild the driver's GL resources.
 	void restoreAfterContextLoss();
 	// Post what the page's text field sent (luanti_web_text_input).

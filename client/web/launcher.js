@@ -133,7 +133,7 @@
 		dialogConfirm: element("luanti-dialog-confirm")
 	};
 
-	// Render overrides read by CIrrDeviceSDL.cpp, for tests and benchmarks:
+	// Render overrides read by CIrrDeviceSDL_web.cpp, for tests and benchmarks:
 	// ?render=proxy|offscreen|auto picks the thread that owns WebGL (default:
 	// the build's WASM_RENDER_THREAD), ?webgl=1|2 forces a single WebGL
 	// version, ?swapsleep=N sleeps N ms after each proxied frame,
@@ -398,7 +398,7 @@
 				"mode": state.currentSession ? state.currentSession.mode : state.activeMode,
 				"loadingDismissed": state.loadingShellDismissed,
 				// Proxy render mode stops calling notifyFramePresented once the
-				// shell is dismissed (irr/src/CIrrDeviceSDL.cpp); keep it coming
+				// shell is dismissed (irr/src/CIrrDeviceSDL_web.cpp); keep it coming
 				// until the world thumbnail is taken.
 				"frameHookWanted": shell.frameHookWanted(),
 				"world": state.currentSession && state.currentSession.world || null,

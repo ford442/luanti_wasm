@@ -5,7 +5,7 @@
 // @ts-check
 
 // The WebGL context-loss overlay. When the browser takes the GPU away the
-// engine pauses presenting (CIrrDeviceSDL.cpp) and tries to rebuild its GL
+// engine pauses presenting (CIrrDeviceSDL_web.cpp) and tries to rebuild its GL
 // resources; this file shows the player what is going on ("Saving…",
 // "Restoring graphics…", "Reload and resume"), flushes the world to IndexedDB
 // first, and keeps the pointer unlocked so the reload button can be pressed.

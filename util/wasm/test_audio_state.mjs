@@ -9,7 +9,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../../client/web/audio_unlock.js", import.meta.url), "utf8");
-const device = await readFile(new URL("../../irr/src/CIrrDeviceSDL.cpp", import.meta.url), "utf8");
+const device = await readFile(new URL("../../irr/src/CIrrDeviceSDL_web.cpp", import.meta.url), "utf8");
 const header = await readFile(new URL("../../irr/include/BrowserPageState.h", import.meta.url), "utf8");
 const states = Object.fromEntries([...header.matchAll(/BROWSER_AUDIO_(\w+) = (\d+)/g)]
 	.map(([, name, value]) => [name, Number(value)]));

@@ -4,7 +4,7 @@
 
 // The `Module` surface shared between the browser scripts in client/web and
 // the C++ engine (`MAIN_THREAD_EM_ASM` / `EM_JS` in src/porting_emscripten.cpp,
-// src/network/socket.cpp, irr/src/CIrrDeviceSDL.cpp and a few more). This is
+// src/network/socket.cpp, irr/src/CIrrDeviceSDL_web.cpp and a few more). This is
 // the review surface for that boundary: a new `Module.luanti*` field is
 // declared here in the same change as the C++ call and the JS implementation.
 //
@@ -476,7 +476,7 @@ interface LuantiModule {
 	luantiLauncher?: LuantiLauncher;
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
-	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL). */
+	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL_web.cpp). */
 	luantiTextInput?: (show: boolean, area: { x: number; y: number; width: number; height: number }) => void;
 	luantiPackages?: LuantiPackages;
 	/** Override for the asset manifest location (default: asset-manifest.json). */
@@ -495,7 +495,7 @@ interface LuantiModule {
 	luantiUnpauseAudio?: (reason?: string) => number;
 	/** runtime_media.js: fetch media sets on demand for mods (core.web_media_request). */
 	luantiRuntimeMedia?: LuantiRuntimeMedia;
-	/** Render overrides read by CIrrDeviceSDL.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
+	/** Render overrides read by CIrrDeviceSDL_web.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
 	luantiWebGL?: {
 		/** Ask for a desynchronized (low-latency) context; `luantiWebGLInfo.desynchronized` says whether it was granted. */
 		desynchronized?: boolean;
@@ -506,7 +506,7 @@ interface LuantiModule {
 		restore?: "off" | "fail";
 	};
 	/**
-	 * Written by CIrrDeviceSDL.cpp: the context actually created. Everything but
+	 * Written by CIrrDeviceSDL_web.cpp: the context actually created. Everything but
 	 * `render`, `attempt` and `explicitSwap` is read back from the context
 	 * (webgl_info.js), so it is what the browser granted, not what was asked for.
 	 */
@@ -590,7 +590,7 @@ interface LuantiModule {
 	luantiProxyUrl?: string;
 	/** Test hook: tweaks persistence timing (util/wasm/test_persistence_browser.py). */
 	luantiPersistenceTestOptions?: Record<string, unknown>;
-	/** Set and read by CIrrDeviceSDL.cpp alone: the page-state publisher it installs on the main thread. */
+	/** Set and read by CIrrDeviceSDL_web.cpp alone: the page-state publisher it installs on the main thread. */
 	luantiPublishPageState?: () => void;
 }
 

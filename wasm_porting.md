@@ -412,7 +412,7 @@ Goal: Keyboard, mouse, touch, and gamepad work correctly in the browser.
 
 1. **Mouse capture:**
    - SDL2 on Emscripten handles `SDL_SetRelativeMouseMode()` → calls `emscripten_request_pointerlock()`
-   - Already partially handled in `irr/src/CIrrDeviceSDL.cpp`
+   - Already partially handled in `irr/src/CIrrDeviceSDL_web.cpp`
    - Test and verify pointer-lock behavior when clicking into the canvas
 
 2. **Touch controls:**
@@ -1505,7 +1505,7 @@ slicing on top of that still freezes proxy mode. Land #117 first.
 
 ### WebGL context
 
-`CIrrDeviceSDL.cpp` tries WebGL2+explicit swap, WebGL2, WebGL1+explicit swap,
+`CIrrDeviceSDL_web.cpp` tries WebGL2+explicit swap, WebGL2, WebGL1+explicit swap,
 WebGL1 (`?webgl=1|2` forces one version). Attributes: `powerPreference:
 high-performance`, `preserveDrawingBuffer: false`, `antialias: false` (the
 offscreen back buffer is what is rendered to). The context actually created is
@@ -1748,7 +1748,7 @@ WebGL context; `?render=proxy|offscreen|auto` overrides it per page load, and
 | `offscreen` | engine worker, on an `OffscreenCanvas` it creates | direct | `transferToImageBitmap()` posted to `client/web/present.js`, shown through a `bitmaprenderer` context on `requestAnimationFrame` |
 | `auto` | `offscreen` if the browser can create the worker context, otherwise `proxy` | | |
 
-The context ladder in `CIrrDeviceSDL::createBrowserWebGLContext()` tries
+The context ladder in `createBrowserWebGLContext()` (`CIrrDeviceSDL_web.cpp`) tries
 offscreen WebGL2 and WebGL1 first (not in `proxy` mode), then the four proxied
 attempts. A forced `offscreen` never falls back, so tests can tell the modes
 apart.

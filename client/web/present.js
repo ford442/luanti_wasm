@@ -6,7 +6,7 @@
 // This file is included with --pre-js.
 //
 // In offscreen mode the engine's WebGL context lives on a worker-owned
-// OffscreenCanvas (irr/src/CIrrDeviceSDL.cpp, "Offscreen render mode"). The
+// OffscreenCanvas (irr/src/CIrrDeviceSDL_web.cpp, "Offscreen render mode"). The
 // worker never returns to its event loop, so the canvas cannot present itself;
 // instead each finished frame is taken with transferToImageBitmap() and posted
 // here, where it is shown through a "bitmaprenderer" context on #canvas. That

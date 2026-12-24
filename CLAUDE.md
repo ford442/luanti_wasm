@@ -116,6 +116,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
 | `src/porting_emscripten.cpp/h` | IDBFS mount, persistence dirty-mark/service (`emscripten_mark_persistence_dirty()`) |
 | `src/database/sqlite_vfs_opfs.cpp`, `client/web/library_opfs_vfs.js`, `storage.js` | World SQLite on OPFS: a VFS served by one I/O pthread, plus the main-thread side (migration from IDBFS, backups, crash journal) |
+| `irr/src/CIrrDeviceSDL_web.cpp/h` | Browser half of the SDL device: WebGL context ladder, page state, canvas sizing, offscreen present, context restore, the page's text field |
 | `src/porting.cpp` | Sets `path_share="/"`, `path_user="/home/web_user/.luanti"` under WASM |
 | `src/network/socket.cpp` | Emscripten `UDPSocket` (loopback + WebSocket proxy) under `#ifdef __EMSCRIPTEN__` |
 | `src/threading/thread.cpp` | No-op `setName()` / `bindToProcessor()` for Emscripten |
