@@ -169,7 +169,10 @@
 	// A tap also produces "compatibility" mouse events after its touch events.
 	// SDL would read those as a mouse button: a dig or a pointer-lock request
 	// arriving on top of what the touch HUD already did with the same finger.
-	// Drop mouse buttons that follow a touch; a real mouse is unaffected.
+	// Their default action moves focus to the canvas, away from a text field
+	// that the engine opened while the finger was still down, which closes the
+	// soft keyboard. Drop mouse buttons that follow a touch and their default
+	// action; a real mouse is unaffected.
 	var lastTouchAt = -Infinity;
 	document.addEventListener("touchstart", function() { lastTouchAt = performance.now(); },
 		{capture: true, passive: true});
@@ -180,8 +183,10 @@
 			var mouse = /** @type {MouseEvent & {sourceCapabilities?: {firesTouchEvents: boolean}}} */ (event);
 			var fromTouch = (mouse.sourceCapabilities && mouse.sourceCapabilities.firesTouchEvents) ||
 				performance.now() - lastTouchAt < 1000;
-			if (fromTouch && event.target === Module.canvas)
+			if (fromTouch && event.target === Module.canvas) {
+				event.preventDefault();
 				event.stopImmediatePropagation();
+			}
 		}, {capture: true});
 	});
 
