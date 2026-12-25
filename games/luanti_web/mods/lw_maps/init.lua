@@ -774,6 +774,48 @@ register("star", {
 	groups = {cracky = 3, oddly_breakable_by_hand = 3},
 })
 
+-- Gingerbread, for the village's gingerbread house: brown, with a line of
+-- icing along the top and bottom of every side.
+local GINGERBREAD = "lw_wool.png^[multiply:#a0622c"
+register("gingerbread", {
+	description = "Gingerbread",
+	tiles = {GINGERBREAD, GINGERBREAD,
+		GINGERBREAD .. "^[fill:16x2:0,0:#f8f4f0^[fill:16x1:0,15:#f8f4f0"},
+	groups = {crumbly = 2, oddly_breakable_by_hand = 3},
+})
+
+-- Icicles, under the village's eaves: three spikes of the ice tile hanging
+-- from the top of the node. Not solid, so they are never in anyone's way.
+local ICICLE_BOX = {type = "fixed", fixed = {
+	{-0.4375, 0, -0.0625, -0.25, 0.5, 0.0625},
+	{-0.125, -0.375, -0.0625, 0.0625, 0.5, 0.0625},
+	{0.25, -0.0625, -0.0625, 0.4375, 0.5, 0.0625},
+}}
+register("icicle", {
+	description = "Icicles",
+	drawtype = "nodebox",
+	tiles = {"lw_glass.png^[multiply:#9fd8f0"},
+	use_texture_alpha = "blend",
+	paramtype = "light",
+	paramtype2 = "facedir",
+	sunlight_propagates = true,
+	walkable = false,
+	buildable_to = false,
+	on_place = core.rotate_node,
+	node_box = ICICLE_BOX,
+	selection_box = {type = "fixed", fixed = {-0.4375, -0.375, -0.0625, 0.4375, 0.5, 0.0625}},
+	groups = {cracky = 3, oddly_breakable_by_hand = 3},
+})
+
+-- The HOA's barrier, on the Weeks on Fire Christmas: yellow with black
+-- bands, for its checkpoint and for whatever is not a stage this week.
+register("hoa_barrier", {
+	description = "HOA Barrier",
+	tiles = {"lw_wool.png^[multiply:#ffd020" ..
+		"^[fill:4x16:2,0:#1c1c1a^[fill:4x16:10,0:#1c1c1a"},
+	groups = {cracky = 3, oddly_breakable_by_hand = 3},
+})
+
 --------------------------------------------------------------------------
 -- Lamp controllers
 --------------------------------------------------------------------------
@@ -1407,8 +1449,9 @@ lw_maps.register({
 	id = "christmas",
 	title = "Christmas village",
 	blurb = "A snowed-in square at twilight: a tall tree whose baubles chase round " ..
-		"it in a garland, presents round its foot and a star on top, a workshop " ..
-		"cabin with a fire, a sleigh and its reindeer, a frozen pond and snowmen.",
+		"it in a garland, a bell tower you can climb, a workshop cabin with a fire, " ..
+		"a gingerbread house, market stalls, a carousel, a toy train, a sleigh and " ..
+		"its reindeer, a frozen pond and snowmen.",
 	-- East of the giant fruit garden, by a spur from the east end of its path.
 	size = {x = 40, y = 24, z = 40},
 	origin = {x = 103, y = BASE, z = -27},
@@ -1430,8 +1473,9 @@ lw_maps.register({
 	id = "wof_christmas",
 	title = "Weeks on Fire Christmas",
 	blurb = "Weeks on Fire: Christmas on a night of snow and ash. A tree on fire and " ..
-		"festive anyway, lasers spiralling up it, a mirror colonnade, a cabaret " ..
-		"stage with a holiday revue set, a mirror ball and the HOA's holiday memos.",
+		"festive anyway, lasers spiralling up it, a cabaret stage with a holiday " ..
+		"revue set, a neon chapel, a crystal reindeer chorus line, a champagne " ..
+		"tower, a burnt gift shop and the HOA's holiday memos.",
 	-- South of the laser serpent, by a spur from the south side of its field.
 	size = {x = 36, y = 22, z = 40},
 	origin = {x = -141, y = BASE, z = -27},

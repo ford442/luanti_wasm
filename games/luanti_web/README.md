@@ -93,11 +93,13 @@ plaza's south-west corner), so none of them crosses the tour.
    morning glories that shed petals, glowing mushrooms and trees, a volcano
    that erupts flowers, bikes to ride until they break down, and geodes that
    give gems you can fuse and push about. Two Christmas islands close the
-   tour: a snowed-in village with a tree whose garland chases up it, presents,
-   a workshop cabin with a fire, a sleigh and reindeer, beyond the fruit
+   tour: a snowed-in village with a tree whose garland chases up it, a bell
+   tower to climb, a workshop cabin with a fire, a gingerbread house, market
+   stalls, a carousel, a toy train, a sleigh and reindeer, beyond the fruit
    garden; and, beyond the laser serpent, a Weeks on Fire Christmas where the
-   tree is on fire and festive anyway, lasers spiral up it, and a cabaret
-   stage is set for a holiday revue. East of the village, Cliff Rim Overlook
+   tree is on fire and festive anyway, lasers spiral up it, a cabaret stage
+   is set for a holiday revue, and a neon chapel, a crystal chorus line and a
+   burnt gift shop stand on the flanks. East of the village, Cliff Rim Overlook
    climbs through basalt to glass balconies above a glowing chasm. Past the
    rainbow storm's far landing, the sky arches are four small platforms in a
    twilight sky, joined by thin lantern-lit arches with a light that runs up

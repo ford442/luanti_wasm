@@ -133,6 +133,10 @@ MORNING_GLORY = "lw_maps:morning_glory"
 GLOW_SHROOM = "lw_maps:glow_shroom"
 GLOW_FERN = "lw_maps:glow_fern"
 BIKE_RACK = "lw_cascade:bike_rack"
+# The Christmas islands' second pass.
+GINGERBREAD = "lw_maps:gingerbread"
+ICICLE = "lw_maps:icicle"
+HOA_BARRIER = "lw_maps:hoa_barrier"
 
 
 def wool(color: str) -> str:
@@ -146,7 +150,7 @@ def wool(color: str) -> str:
 NON_WALKABLE = frozenset({
 	AIR, WATER, COBWEB, TORCH, FIRE, VINE, HIDDEN_LIGHT, FLICKER, CHASE,
 	JUICE_RED, JUICE_GREEN, NEON_TUBE, WATERFALL, MORNING_GLORY, GLOW_SHROOM,
-	GLOW_FERN, BIKE_RACK,
+	GLOW_FERN, BIKE_RACK, ICICLE,
 })
 
 # Nodes a player's head and chest can occupy but that are not full cubes, so
@@ -3587,6 +3591,308 @@ def build_xmas_corners(build: Build) -> None:
 		snow_pine(build, x, z, height)
 
 
+# --- The village's second pass: a bell tower by the causeway, a toy train
+# along the south edge, two market stalls, a gingerbread house with a cellar,
+# a carousel, garlands round the square, and small things in the workshop and
+# on the pond. Everything here is lit by always-on nodes: the only `chase` and
+# `flicker` controllers on the island are still the tree's.
+
+XMAS_BELL_TOWER = dict(x0=1, x1=5, z0=24, z1=28)
+XMAS_BELFRY_DECK = FLOOR + 11         # the belfry's floor; stand on it at +1
+XMAS_BELL_ROOF = FLOOR + 15           # the roof's lowest course
+# The stair's eight cells round the newel, in climbing order from the door.
+XMAS_BELL_STAIR = ((4, 25, EAST), (4, 26, NORTH), (4, 27, NORTH), (3, 27, WEST),
+	(2, 27, WEST), (2, 26, SOUTH), (2, 25, SOUTH), (3, 25, EAST))
+XMAS_TRAIN_Z = 2                      # the track's middle row; it is three wide
+XMAS_TRAIN_TRACK = (19, 39)           # x of the track's ends; the buffer is at the east one
+XMAS_TRAIN_LOCO = 32                  # x of the back of the engine; it faces east
+XMAS_TRAIN_WAGONS = ((26, "yellow"), (20, "blue"))   # (x of the back, paint)
+# (x0, z of the counter, which way the back is in z, awning colour)
+XMAS_STALLS = ((7, 25, 1, "red"), (30, 17, -1, "green"))
+XMAS_GINGERBREAD = dict(x0=14, x1=18, z0=30, z1=34)
+XMAS_GINGERBREAD_DOOR_X = 16
+XMAS_CELLAR = dict(x0=16, x1=19, z0=31, z1=33)   # under the house; stand at y 1
+XMAS_CAROUSEL = (21, 7)
+XMAS_CAROUSEL_RADIUS = 2.5
+XMAS_GARLAND_POSTS = (13, 27)         # the square's lamp posts, in x and in z
+XMAS_ICE_STAR = (1, 7)
+XMAS_ICE_SWAN = (11, 6)
+
+
+def build_xmas_bell_tower(build: Build) -> None:
+	"""The bell tower by the causeway: brick, a wreath over its door, a plank
+	stair winding round a newel to an open belfry with a gold bell, and a red
+	roof under snow."""
+	t = XMAS_BELL_TOWER
+	x0, x1, z0, z1 = t["x0"], t["x1"], t["z0"], t["z1"]
+	mx, mz = (x0 + x1) // 2, (z0 + z1) // 2
+	deck, roof = XMAS_BELFRY_DECK, XMAS_BELL_ROOF
+	build.box(x0, SURFACE, z0, x1, SURFACE, z1, PLANKS)
+	build.walls(x0, FLOOR, z0, x1, deck, z1, BRICK)
+	# Slit windows, and the door in the south face.
+	for y in (FLOOR + 4, FLOOR + 5, FLOOR + 9):
+		for x, z in ((x0, mz), (x1, mz), (mx, z1)):
+			build.set(x, y, z, GLASS)
+	build.box(mx, FLOOR + 8, z0, mx, FLOOR + 9, z0, GLASS)
+	build.clear(mx, FLOOR, z0, mx, FLOOR + 1, z0)
+	# A wreath over the door, with a red bauble at its foot.
+	for dx in (-1, 0, 1):
+		for y in (FLOOR + 3, FLOOR + 4, FLOOR + 5):
+			if dx or y != FLOOR + 4:
+				build.set(mx + dx, y, z0 - 1, PINE_LEAVES)
+	build.set(mx, FLOOR + 3, z0 - 1, BAUBLES[0])
+	# The newel, with two lanterns let into it, and the stair round it.
+	build.box(mx, FLOOR, mz, mx, deck, mz, COLUMN)
+	for y in (FLOOR + 4, FLOOR + 8):
+		build.set(mx, y, mz, LANTERN)
+	build.box(x0 + 1, deck, z0 + 1, x1 - 1, deck, z1 - 1, PLANKS)
+	build.set(mx, deck, mz, COLUMN)
+	steps = deck - SURFACE
+	for k in range(1, steps + 1):
+		x, z, facing = XMAS_BELL_STAIR[(k - 1) % len(XMAS_BELL_STAIR)]
+		build.clear(x, SURFACE + k, z, x, SURFACE + k + 3, z)
+		build.set(x, SURFACE + k, z, PLANK_STAIR, facing)
+	# The belfry: corner columns, a rail between them, the bell and its light.
+	for x in range(x0, x1 + 1):
+		for z in range(z0, z1 + 1):
+			if x in (x0, x1) and z in (z0, z1):
+				build.box(x, deck + 1, z, x, roof - 1, z, COLUMN)
+			elif x in (x0, x1) or z in (z0, z1):
+				build.set(x, deck + 1, z, FENCE)
+	build.box(mx, roof - 2, mz, mx, roof - 1, mz, GOLD)
+	for dx, dz in ((-1, -1), (1, 1)):
+		build.set(mx + dx, roof - 1, mz + dz, HIDDEN_LIGHT)
+	# The roof: three courses stepping in, snow on every step, a gold finial.
+	for k in range(4):
+		y = roof + k
+		reach = 3 - k
+		build.box(mx - reach, y, mz - reach, mx + reach, y, mz + reach, wool("red"))
+		for x in range(mx - reach, mx + reach + 1):
+			for z in range(mz - reach, mz + reach + 1):
+				if max(abs(x - mx), abs(z - mz)) == reach and reach:
+					build.set(x, y + 1, z, SNOW_SLAB)
+	build.set(mx, roof + 4, mz, GOLD)
+	# Icicles under the eaves, at the corners and the middle of each side.
+	for dx in (-3, 0, 3):
+		for dz in (-3, 0, 3):
+			if dx or dz:
+				build.set(mx + dx, roof - 1, mz + dz, ICICLE)
+
+
+def build_xmas_train(build: Build) -> None:
+	"""A toy train standing on its track along the south edge: a green engine
+	with a gold dome and a puff of smoke, and two open wagons of presents and
+	trees."""
+	z = XMAS_TRAIN_Z
+	t0, t1 = XMAS_TRAIN_TRACK
+	for x in range(t0, t1 + 1):
+		build.set(x, SURFACE, z - 1, wool("dark_grey"))
+		build.set(x, SURFACE, z + 1, wool("dark_grey"))
+		build.set(x, SURFACE, z, PLANKS if x % 2 == 0 else PACKED_SNOW)
+	build.set(t1, FLOOR, z, BRICK)
+	build.set(t1, FLOOR + 1, z, BAUBLES[0])
+
+	def chassis(x0: int) -> None:
+		build.box(x0, FLOOR, z, x0 + 4, FLOOR, z, wool("dark_grey"))
+		for x in (x0 + 1, x0 + 3):
+			for side in (z - 1, z + 1):
+				build.set(x, FLOOR, side, wool("black"))
+
+	# The engine.
+	x0 = XMAS_TRAIN_LOCO
+	chassis(x0)
+	build.box(x0, FLOOR + 1, z - 1, x0 + 4, FLOOR + 1, z + 1, wool("red"))
+	build.box(x0, FLOOR + 2, z - 1, x0 + 1, FLOOR + 2, z + 1, wool("green"))
+	for side in (z - 1, z + 1):
+		build.set(x0 + 1, FLOOR + 2, side, GLASS)
+	build.box(x0, FLOOR + 3, z - 1, x0 + 1, FLOOR + 3, z + 1, wool("red"))
+	build.box(x0 + 2, FLOOR + 2, z, x0 + 4, FLOOR + 2, z, wool("green"))
+	build.set(x0 + 3, FLOOR + 3, z, GOLD)
+	build.box(x0 + 4, FLOOR + 3, z, x0 + 4, FLOOR + 4, z, wool("black"))
+	build.set(x0 + 5, FLOOR, z, GOLD)
+	build.set(x0 + 5, FLOOR + 1, z, LANTERN)
+	for dx, dy, dz in ((4, 6, 0), (3, 7, 0), (2, 8, 0), (2, 8, -1)):
+		build.set(x0 + dx, FLOOR + dy, z + dz, CLOUD)
+	# The wagons: presents in the first, little trees in the second.
+	for index, (x0, paint) in enumerate(XMAS_TRAIN_WAGONS):
+		chassis(x0)
+		build.box(x0, FLOOR + 1, z - 1, x0 + 4, FLOOR + 1, z + 1, wool(paint))
+		build.walls(x0, FLOOR + 2, z - 1, x0 + 4, FLOOR + 2, z + 1, wool(paint))
+		for k, x in enumerate(range(x0 + 1, x0 + 4)):
+			if index == 0:
+				build.set(x, FLOOR + 2, z, PRESENTS[(k * 2) % len(PRESENTS)])
+			else:
+				build.set(x, FLOOR + 2, z, PINE_LEAVES)
+				build.set(x, FLOOR + 3, z, CANDY if k == 1 else PINE_LEAVES)
+		build.set(x0 + 5, FLOOR + 1, z, FENCE)
+
+
+def build_xmas_stall(build: Build, x0: int, front: int, dz: int, stripe: str,
+		goods) -> None:
+	"""A market stall five wide: a plank counter with goods on it, a plank
+	back, fence posts, a striped awning that overhangs the front, and a
+	lantern under it."""
+	back = front + 2 * dz
+	x1 = x0 + 4
+	build.box(x0, FLOOR, front, x1, FLOOR, front, PLANKS)
+	build.box(x0, FLOOR, back, x1, FLOOR + 2, back, PLANKS)
+	for x in (x0, x1):
+		build.box(x, FLOOR + 1, front, x, FLOOR + 2, front, FENCE)
+	for index, node in enumerate(goods):
+		build.set(x0 + 1 + index, FLOOR + 1, front, node)
+	for x in range(x0, x1 + 1):
+		colour = wool(stripe) if (x - x0) % 2 == 0 else wool("white")
+		build.box(x, FLOOR + 3, front - dz, x, FLOOR + 3, back, colour)
+	build.set(x0 + 2, FLOOR + 2, front + dz, LANTERN)
+
+
+def build_xmas_market(build: Build) -> None:
+	"""The two stalls: sweets by the path, toys east of the square."""
+	goods = (
+		(CANDY, wool("orange"), CANDY),
+		(PRESENTS[2], BAUBLES[1], PRESENTS[4]),
+	)
+	for (x0, front, dz, stripe), on_counter in zip(XMAS_STALLS, goods):
+		build_xmas_stall(build, x0, front, dz, stripe, on_counter)
+
+
+def build_xmas_gingerbread(build: Build) -> None:
+	"""The gingerbread house: gingerbread walls on candy-cane corners, an
+	icing roof with gumdrops on it and a candy-cane ridge, and a stair along
+	the west wall down to a cellar nobody mentions."""
+	g = XMAS_GINGERBREAD
+	x0, x1, z0, z1 = g["x0"], g["x1"], g["z0"], g["z1"]
+	mz = (z0 + z1) // 2
+	wall_top = FLOOR + 2
+	build.box(x0, SURFACE, z0, x1, SURFACE, z1, GINGERBREAD)
+	build.walls(x0, FLOOR, z0, x1, wall_top, z1, GINGERBREAD)
+	for x in (x0, x1):
+		for z in (z0, z1):
+			build.box(x, FLOOR, z, x, wall_top, z, CANDY)
+		build.set(x, FLOOR + 1, mz, GLASS)
+	door = XMAS_GINGERBREAD_DOOR_X
+	build.clear(door, FLOOR, z0, door, FLOOR + 1, z0)
+	# The roof: icing, stepping in from both long sides to a candy-cane ridge,
+	# with a gumdrop on every other node of the lower courses.
+	for k in range(4):
+		y = wall_top + 1 + k
+		lo, hi = z0 - 1 + k, z1 + 1 - k
+		build.box(x0, y, lo, x1, y, hi, CANDY if lo == hi else SNOW)
+		if 0 < k < 3:
+			for x in range(x0, x1 + 1, 2):
+				build.set(x, y, lo, BAUBLES[(x + k) % len(BAUBLES)])
+				build.set(x, y, hi, BAUBLES[(x + k + 1) % len(BAUBLES)])
+	for x in range(x0 + 1, x1, 2):
+		for z in (z0 - 1, z1 + 1):
+			build.set(x, wall_top, z, ICICLE)
+	build.set(door, wall_top, mz, HIDDEN_LIGHT)
+	build.set(x1 - 1, FLOOR, z1 - 1, PRESENTS[0])
+	# The cellar: two stairs down along the west wall, a plank floor,
+	# a tree the size of a sapling, a few presents and the HOA's notice.
+	c = XMAS_CELLAR
+	build.clear(c["x0"], 1, c["z0"], c["x1"], 2, c["z1"])
+	build.box(x0 + 1, 0, c["z0"], c["x1"], 0, c["z1"], PLANKS)
+	# The stairwell is the house's west aisle: the cellar's ceiling is the
+	# house's floor, so the last step down has to be clear of it.
+	sx = x0 + 1
+	for step, z in enumerate(range(c["z0"], c["z1"] + 1)):
+		build.clear(sx, step + 1, z, sx, SURFACE, z)
+		if step:
+			build.set(sx, step, z, PLANK_STAIR, NORTH)
+	build.set(c["x1"], 1, c["z1"], PINE_LEAVES)
+	build.set(c["x1"], 2, c["z1"], STAR)
+	build.set(c["x1"], 1, c["z0"], PRESENTS[3])
+	build.set(c["x1"], 1, c["z0"] + 1, PRESENTS[2])
+	build.set(c["x1"] - 1, 1, c["z1"], PRESENTS[1])
+	build.set(c["x0"], 2, c["z1"], HOA_HOLIDAY_MEMO, NORTH)
+	build.set(c["x0"], 1, c["z1"], PEDESTAL)
+
+
+def build_xmas_carousel(build: Build) -> None:
+	"""A small carousel south of the square: a striped deck flush with the
+	snow, a gold pole, four mounts on poles at two heights, and a striped
+	canopy with lights under its rim and a lantern on top."""
+	cx, cz = XMAS_CAROUSEL
+	r = XMAS_CAROUSEL_RADIUS
+
+	def stripe(x: int, z: int) -> str:
+		wedge = int((math.atan2(z - cz, x - cx) + math.pi) / (math.pi / 4) + 0.5)
+		return wool("red") if wedge % 2 else wool("white")
+
+	for x in range(cx - 4, cx + 5):
+		for z in range(cz - 4, cz + 5):
+			d = math.hypot(x - cx, z - cz)
+			if d <= r:
+				build.set(x, SURFACE, z, stripe(x, z))
+			if d <= r + 0.7:
+				build.set(x, FLOOR + 4, z, stripe(x, z))
+			if d <= 1.5:
+				build.set(x, FLOOR + 5, z, wool("red"))
+	build.box(cx, FLOOR, cz, cx, FLOOR + 5, cz, GOLD)
+	build.set(cx, FLOOR + 6, cz, LANTERN)
+	mounts = ((-2, 0, "white", 1), (0, -2, "brown", 2), (2, 0, "pink", 1), (0, 2, "cyan", 2))
+	for dx, dz, coat, height in mounts:
+		build.box(cx + dx, FLOOR, cz + dz, cx + dx, FLOOR + 3, cz + dz, FENCE)
+		build.set(cx + dx, FLOOR + height, cz + dz, wool(coat))
+	for index, (dx, dz) in enumerate(((-2, -2), (2, -2), (2, 2), (-2, 2))):
+		build.set(cx + dx, FLOOR + 3, cz + dz, BAUBLES[index % len(BAUBLES)])
+
+
+def build_xmas_garlands(build: Build) -> None:
+	"""Swags of pine strung between the square's four lamp posts, a lit bauble
+	on every third node, sagging one node in the middle and still clear of
+	anyone walking under them."""
+	lo, hi = XMAS_GARLAND_POSTS
+	top = FLOOR + 3                      # the posts' lanterns
+	for index in range(1, hi - lo):
+		y = top if min(index, hi - lo - index) <= 2 else top - 1
+		node = BAUBLES[(index // 3) % len(BAUBLES)] if index % 3 == 2 else PINE_LEAVES
+		for x, z in ((lo + index, lo), (lo + index, hi), (lo, lo + index), (hi, lo + index)):
+			# The west swag meets the path's last two lamp posts on its way:
+			# it is tied to them, not strung through their lanterns.
+			if build.get(x, y, z) == AIR:
+				build.set(x, y, z, node)
+
+
+def build_xmas_workshop_details(build: Build) -> None:
+	"""Small things in and on the workshop: icicles between the eaves' lights,
+	two stockings by the fire, and shelves of toys along the east wall."""
+	c = XMAS_CABIN
+	x0, x1, z0, z1 = c["x0"], c["x1"], c["z0"], c["z1"]
+	wall_top = FLOOR + 3
+	for x in range(x0 - 1, x1 + 2):
+		if x % 2:
+			for z in (z0 - 1, z1 + 1):
+				build.set(x, wall_top, z, ICICLE)
+	fx = sum(XMAS_CABIN_DOOR_X) // 2
+	for x in (fx - 1, fx + 2):
+		build.set(x, FLOOR + 1, z1 - 2, wool("red"))
+		build.set(x, FLOOR + 2, z1 - 2, wool("white"))
+	toys = (PRESENTS[4], CANDY, wool("yellow"))
+	upper = (BAUBLES[2], PRESENTS[0], wool("cyan"))
+	for index, z in enumerate(range(z0 + 3, z0 + 6)):
+		build.set(x1 - 1, FLOOR, z, PLANKS)
+		build.set(x1 - 1, FLOOR + 1, z, toys[index])
+		build.set(x1 - 1, FLOOR + 2, z, PLANK_SLAB)
+		build.set(x1 - 1, FLOOR + 3, z, upper[index])
+
+
+def build_xmas_ice_sculptures(build: Build) -> None:
+	"""An ice star on a plinth on the pond's west bank, lit from in front,
+	and an ice swan on the ice."""
+	x, z = XMAS_ICE_STAR
+	build.set(x, FLOOR, z, PACKED_SNOW)
+	build.box(x, FLOOR + 1, z, x, FLOOR + 3, z, ICE)
+	build.set(x, FLOOR + 2, z - 1, ICE)
+	build.set(x, FLOOR + 2, z + 1, ICE)
+	build.set(x + 1, FLOOR, z, UPLIGHT)
+	x, z = XMAS_ICE_SWAN
+	build.box(x, FLOOR, z, x + 1, FLOOR, z, PACKED_ICE)
+	build.set(x - 1, FLOOR, z, ICE)
+	build.box(x + 1, FLOOR + 1, z, x + 1, FLOOR + 2, z, ICE)
+	build.set(x + 2, FLOOR + 2, z, PACKED_ICE)
+
+
 def build_christmas() -> Build:
 	sx, sy, sz = XMAS_SIZE
 	build = Build(sx, sy, sz)
@@ -3595,6 +3901,14 @@ def build_christmas() -> Build:
 	build_xmas_tree(build)
 	build_xmas_cabin(build)
 	build_xmas_sleigh(build)
+	build_xmas_bell_tower(build)
+	build_xmas_train(build)
+	build_xmas_market(build)
+	build_xmas_gingerbread(build)
+	build_xmas_carousel(build)
+	build_xmas_garlands(build)
+	build_xmas_workshop_details(build)
+	build_xmas_ice_sculptures(build)
 	return build
 
 
@@ -3612,7 +3926,7 @@ def build_christmas() -> Build:
 # cabaret stage puts on a Christmas revue: velvet curtain, mirror wings,
 # chasing bulbs, crystal trees and a console that switches the lasers; a
 # mirror ball hangs over the dance floor. Two HOA boards keep the holiday
-# memos.
+# memos, and two more turned up in the second pass (see below).
 #
 # 36 x 22 x 40 is 31,680 cells.
 WOF_XMAS_SIZE = (36, 22, 40)
@@ -3804,6 +4118,238 @@ def build_wof_xmas_stage(build: Build) -> list[tuple[int, int]]:
 	return bulbs
 
 
+# --- The island's second pass, on the flanks either side of the tree and the
+# walk: a neon chapel, an ash-covered HOA checkpoint and a crystal reindeer
+# chorus line to the west; a champagne tower, a melting snowman and a burnt
+# gift shop to the east; a dressing room behind the stage's east wing; and a
+# chimney that is not a stage. All of it stands outside the plaza (so clear of
+# the lasers' coil and the embers), under the sweep track, and off the dance
+# floor's landing strip, and none of it adds a lamp controller.
+
+WOF_XMAS_CHAPEL = dict(x0=2, x1=7, z0=19, z1=25)
+WOF_XMAS_CHAPEL_DOOR_Z = (21, 23)
+WOF_XMAS_CHECKPOINT = dict(x0=2, x1=4, z0=13, z1=15)
+WOF_XMAS_BARRIER = dict(x0=5, x1=8, z=17)
+WOF_XMAS_CHORUS = dict(x0=2, x1=6, z0=27, z1=35)
+WOF_XMAS_CHORUS_Z = (28, 30, 32, 34)
+WOF_XMAS_CHAMPAGNE = (31, 15)
+WOF_XMAS_SNOWMAN = (31, 21)
+WOF_XMAS_GIFT_SHOP = dict(x0=29, x1=34, z0=26, z1=33)
+# The dressing room's west wall is the stage's east wing.
+WOF_XMAS_DRESSING = dict(x0=29, x1=34, z0=3, z1=7)
+WOF_XMAS_CHIMNEY = (3, 6)
+WOF_XMAS_CHIMNEY_TOP = FLOOR + 4
+
+
+def build_wof_xmas_chapel(build: Build) -> None:
+	"""The neon chapel: black walls on mirror corners, a gable outlined in
+	glowing scales, crystal windows, a marquee over a wide door, a steeple
+	with a neon cross, and the HOA's holiday board officiating at the altar."""
+	c = WOF_XMAS_CHAPEL
+	x0, x1, z0, z1 = c["x0"], c["x1"], c["z0"], c["z1"]
+	mz = (z0 + z1) // 2
+	wall_top = FLOOR + 3
+	build.box(x0, SURFACE, z0, x1, SURFACE, z1, wool("black"))
+	build.box(x0 + 1, SURFACE, mz, x1, SURFACE, mz, wool("magenta"))
+	build.walls(x0, FLOOR, z0, x1, wall_top, z1, wool("black"))
+	for x in (x0, x1):
+		for z in (z0, z1):
+			build.box(x, FLOOR, z, x, wall_top, z, MIRROR)
+	for z in (z0, z1):
+		build.box(x0 + 2, FLOOR + 1, z, x0 + 3, FLOOR + 2, z, CRYSTAL)
+	d0, d1 = WOF_XMAS_CHAPEL_DOOR_Z
+	build.clear(x1, FLOOR, d0, x1, FLOOR + 2, d1)
+	build.box(x1, wall_top, d0, x1, wall_top, d1, LANTERN)
+	# The roof: a gable along x, hollow, its two ends outlined in scales.
+	for k in range(5):
+		y = wall_top + 1 + k
+		lo, hi = z0 - 1 + k, z1 + 1 - k
+		build.box(x0 - 1, y, lo, x1 + 1, y, hi, wool("black"))
+		if hi - lo >= 2:
+			build.clear(x0 + 1, y, lo + 1, x1 - 1, y, hi - 1)
+		for x in (x0 - 1, x1 + 1):
+			build.set(x, y, lo, SERPENT_SCALE)
+			build.set(x, y, hi, SERPENT_SCALE)
+	# The steeple, over the door end of the ridge.
+	ridge = wall_top + 5
+	build.box(x1 - 1, ridge + 1, mz, x1 - 1, ridge + 3, mz, wool("black"))
+	build.box(x1 - 1, ridge + 4, mz, x1 - 1, ridge + 6, mz, SERPENT_SCALE)
+	build.set(x1 - 1, ridge + 5, mz - 1, SERPENT_SCALE)
+	build.set(x1 - 1, ridge + 5, mz + 1, SERPENT_SCALE)
+	# Neon either side of the door, on the ground.
+	for z in (z0, z0 + 1, z1 - 1, z1):
+		build.set(x1 + 1, FLOOR, z, NEON, EAST)
+	# Inside: pews facing the altar, crystal candles, and the officiant.
+	for z in (z0 + 1, z0 + 2, z1 - 2, z1 - 1):
+		build.set(x1 - 2, FLOOR, z, PLANK_STAIR, EAST)
+	build.set(x0 + 1, FLOOR, mz, GOLD)
+	build.set(x0 + 1, FLOOR + 1, mz, HOA_HOLIDAY_MEMO, WEST)
+	for z in (z0 + 1, z1 - 1):
+		build.set(x0 + 1, FLOOR, z, PEDESTAL)
+		build.set(x0 + 1, FLOOR + 1, z, CRYSTAL)
+
+
+def build_wof_xmas_checkpoint(build: Build) -> None:
+	"""The HOA's checkpoint, under ash: a booth with a window, a striped
+	barrier lowered across the lane beside it, a red light on its post, and
+	open ground either side of the barrier."""
+	c = WOF_XMAS_CHECKPOINT
+	x0, x1, z0, z1 = c["x0"], c["x1"], c["z0"], c["z1"]
+	mx, mz = (x0 + x1) // 2, (z0 + z1) // 2
+	ash = wool("dark_grey")
+	build.walls(x0, FLOOR, z0, x1, FLOOR + 2, z1, ash)
+	build.set(x1, FLOOR + 1, mz, GLASS)
+	build.clear(mx, FLOOR, z0, mx, FLOOR + 1, z0)
+	build.box(x0 - 1, FLOOR + 3, z0 - 1, x1 + 1, FLOOR + 3, z1 + 1, ash)
+	build.box(x0, FLOOR + 4, mz, x1, FLOOR + 4, mz, ash)
+	build.set(mx, FLOOR + 2, mz, HIDDEN_LIGHT)
+	# Ash drifted against the west wall.
+	build.box(x0 - 1, FLOOR, z0, x0 - 1, FLOOR, z1, ash)
+	build.set(x0 - 1, FLOOR + 1, mz, ash)
+	b = WOF_XMAS_BARRIER
+	build.box(b["x0"], FLOOR, b["z"], b["x0"], FLOOR + 1, b["z"], HOA_BARRIER)
+	build.set(b["x0"], FLOOR + 2, b["z"], BAUBLES[0])
+	build.box(b["x0"] + 1, FLOOR + 1, b["z"], b["x1"], FLOOR + 1, b["z"], HOA_BARRIER)
+	build.set(b["x1"], FLOOR, b["z"], FENCE)
+
+
+def build_wof_xmas_chorus(build: Build) -> None:
+	"""A chorus line of crystal reindeer on a black riser with a gold lip,
+	facing the plaza, every one of them mid-kick, with gold antlers and
+	footlights. The last has a red nose."""
+	c = WOF_XMAS_CHORUS
+	x0, x1 = c["x0"], c["x1"]
+	build.box(x0, FLOOR, c["z0"], x1, FLOOR, c["z1"], wool("black"))
+	build.box(x1, FLOOR, c["z0"], x1, FLOOR, c["z1"], GOLD)
+	for index, z in enumerate(WOF_XMAS_CHORUS_Z):
+		x = x0 + 1
+		build.set(x, FLOOR + 1, z, FENCE)
+		build.set(x + 1, FLOOR + 1, z, FENCE)
+		build.box(x, FLOOR + 2, z, x + 1, FLOOR + 2, z, CRYSTAL)
+		build.set(x + 2, FLOOR + 2, z, FENCE)                # the kick
+		build.set(x + 2, FLOOR + 3, z, CRYSTAL)
+		build.set(x + 2, FLOOR + 4, z, GOLD)
+		if index == len(WOF_XMAS_CHORUS_Z) - 1:
+			build.set(x + 3, FLOOR + 3, z, BAUBLES[0])
+	for z in WOF_XMAS_CHORUS_Z[:-1]:
+		build.set(x1 + 1, FLOOR, z + 1, UPLIGHT)
+
+
+def build_wof_xmas_champagne(build: Build) -> None:
+	"""A champagne tower: three tiers of glass round a column of gold light,
+	a gold cap, two bubbles hung from nothing, and a magnum beside it."""
+	cx, cz = WOF_XMAS_CHAMPAGNE
+	build.box(cx - 2, FLOOR, cz - 2, cx + 2, FLOOR, cz + 2, GLASS)
+	build.box(cx - 1, FLOOR + 1, cz - 1, cx + 1, FLOOR + 2, cz + 1, GLASS)
+	build.box(cx, FLOOR, cz, cx, FLOOR + 4, cz, BAUBLES[1])
+	build.set(cx, FLOOR + 5, cz, GOLD)
+	build.set(cx + 1, FLOOR + 7, cz + 1, BAUBLES[1])
+	build.set(cx - 1, FLOOR + 8, cz - 1, BAUBLES[1])
+	build.box(cx + 3, FLOOR, cz + 2, cx + 3, FLOOR + 1, cz + 2, wool("dark_green"))
+	build.set(cx + 3, FLOOR + 2, cz + 2, GOLD)
+
+
+def build_wof_xmas_snowman(build: Build) -> None:
+	"""A snowman melting into a puddle of ice beside the ember that is doing
+	it, his hat already off, holding the HOA's holiday board out at arm's
+	length."""
+	cx, cz = WOF_XMAS_SNOWMAN
+	for x in range(cx - 2, cx + 3):
+		for z in range(cz - 2, cz + 3):
+			if math.hypot(x - cx, z - cz) <= 2.3:
+				build.set(x, SURFACE, z, ICE)
+	build.box(cx, FLOOR, cz, cx, FLOOR + 1, cz, SNOW)
+	for dx, dz in ((-1, -1), (0, -1), (1, 1)):
+		build.set(cx + dx, FLOOR, cz + dz, SNOW_SLAB)
+	build.set(cx - 1, FLOOR + 1, cz, wool("orange"))
+	build.set(cx, FLOOR + 1, cz - 1, DEAD_WOOD)
+	build.set(cx, FLOOR + 1, cz + 1, DEAD_WOOD)
+	build.set(cx, FLOOR + 1, cz + 2, HOA_HOLIDAY_MEMO, EAST)
+	build.set(cx + 1, FLOOR, cz, EMBER)
+	build.set(cx + 2, FLOOR, cz - 1, wool("black"))
+
+
+def build_wof_xmas_gift_shop(build: Build) -> None:
+	"""The gift shop, after the fire: a scorched floor, ragged basalt walls on
+	charred posts, what is left of the rafters, a counter and a shelf of
+	presents of which half are embers, and a gold present still up on the
+	front beam as its sign."""
+	s = WOF_XMAS_GIFT_SHOP
+	x0, x1, z0, z1 = s["x0"], s["x1"], s["z0"], s["z1"]
+	beam = FLOOR + 4
+	build.box(x0, SURFACE, z0, x1, SURFACE, z1, PACKED_BASALT)
+	for x in range(x0 + 1, x1 + 1):
+		for z in range(z0, z1 + 1):
+			if x == x1 or z in (z0, z1):
+				height = 1 + (x * 5 + z * 3) % 3
+				build.box(x, FLOOR, z, x, FLOOR + height - 1, z, PACKED_BASALT)
+	for x in (x0, x1):
+		for z in (z0, z1):
+			build.box(x, FLOOR, z, x, beam - 1, z, DEAD_WOOD)
+	build.box(x0, beam, z0, x0, beam, z1, DEAD_WOOD)
+	for z in (z0, z0 + 3, z1):
+		build.box(x0, beam, z, x1 - (z % 3), beam, z, DEAD_WOOD)
+	mid = (z0 + z1) // 2
+	build.box(x0, beam + 1, mid, x0, beam + 1, mid + 1, PRESENTS[3])
+	# The counter across the front, with a way in at each end, and the shelf
+	# along the back wall.
+	stock = (PRESENTS[0], EMBER_OFF, EMBER, PRESENTS[4], EMBER_OFF, PRESENTS[1])
+	for index, z in enumerate(range(z0 + 2, z1 - 1)):
+		build.set(x0, FLOOR, z, wool("black"))
+		build.set(x0, FLOOR + 1, z, stock[index % len(stock)])
+	for index, z in enumerate(range(z0 + 1, z1)):
+		build.set(x1 - 1, FLOOR, z, PACKED_BASALT)
+		build.set(x1 - 1, FLOOR + 1, z, stock[(index + 2) % len(stock)])
+	build.set(x0 + 2, FLOOR, z1 - 1, EMBER)
+	build.set(x0 + 2, FLOOR, z0 + 1, EMBER_OFF)
+
+
+def build_wof_xmas_dressing_room(build: Build) -> None:
+	"""The dressing room behind the east wing: a gap in the mirror on stage,
+	a vanity with bulbs round its mirror, costumes on a rack, a fan's present,
+	and a stage door out the back with a red light over it."""
+	r = WOF_XMAS_DRESSING
+	x0, x1, z0, z1 = r["x0"], r["x1"], r["z0"], r["z1"]
+	deck, ceiling = FLOOR, FLOOR + 4
+	build.box(x0 + 1, SURFACE, z0, x1, ceiling, z1, CURTAIN)
+	build.box(x0 + 1, deck, z0 + 1, x1 - 1, deck, z1 - 1, wool("black"))
+	build.clear(x0 + 1, deck + 1, z0 + 1, x1 - 1, ceiling - 1, z1 - 1)
+	mz = (z0 + z1) // 2
+	build.clear(x0, deck + 1, mz, x0, deck + 2, mz)          # from the stage
+	door = x1 - 2
+	build.clear(door, deck + 1, z1, door, deck + 2, z1)      # the stage door
+	build.set(door, deck, z1 + 1, PLANK_STAIR, SOUTH)
+	build.set(door, deck + 3, z1 + 1, BAUBLES[0])
+	# The vanity along the south wall.
+	build.box(x0 + 2, deck + 1, z0 + 1, x0 + 3, deck + 1, z0 + 1, GOLD)
+	build.box(x0 + 2, deck + 2, z0 + 1, x0 + 3, deck + 3, z0 + 1, MIRROR)
+	for x in (x0 + 1, x0 + 4):
+		build.set(x, deck + 2, z0 + 1, LANTERN)
+	# The rack along the north wall, and the present by the door.
+	for x, costume in ((x0 + 1, "red"), (x0 + 2, "magenta")):
+		build.set(x, deck + 1, z1 - 1, FENCE)
+		build.set(x, deck + 2, z1 - 1, wool(costume))
+	build.set(x1 - 1, deck + 1, z1 - 1, PRESENTS[4])
+	build.set(x0 + 2, ceiling - 1, mz, HIDDEN_LIGHT)
+
+
+def build_wof_xmas_chimney(build: Build) -> None:
+	"""A brick chimney standing on its own west of the stage, a fire in it,
+	snow on its rim, a pair of boots coming out of the top, and the HOA's
+	barrier in front. (Holiday memo 10.)"""
+	cx, cz = WOF_XMAS_CHIMNEY
+	top = WOF_XMAS_CHIMNEY_TOP
+	build.box(cx - 1, FLOOR, cz - 1, cx + 1, top, cz + 1, BRICK)
+	build.clear(cx, FLOOR, cz, cx, top, cz)
+	build.set(cx, FLOOR, cz, FIRE)
+	for dx, dz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+		build.set(cx + dx, top + 1, cz + dz, SNOW_SLAB)
+	build.set(cx, top, cz, wool("red"))
+	build.set(cx, top + 1, cz, wool("red"))
+	build.set(cx, top + 2, cz, wool("black"))
+	build.box(cx - 2, FLOOR, cz + 3, cx + 2, FLOOR, cz + 3, HOA_BARRIER)
+
+
 def build_wof_christmas() -> Build:
 	sx, sy, sz = WOF_XMAS_SIZE
 	build = Build(sx, sy, sz)
@@ -3811,6 +4357,14 @@ def build_wof_christmas() -> Build:
 	build_wof_xmas_colonnade(build)
 	build_burning_tree(build)
 	build_wof_xmas_stage(build)
+	build_wof_xmas_chapel(build)
+	build_wof_xmas_checkpoint(build)
+	build_wof_xmas_chorus(build)
+	build_wof_xmas_champagne(build)
+	build_wof_xmas_snowman(build)
+	build_wof_xmas_gift_shop(build)
+	build_wof_xmas_dressing_room(build)
+	build_wof_xmas_chimney(build)
 	return build
 
 

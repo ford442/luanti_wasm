@@ -353,9 +353,9 @@ function maps.causeways(api)
 			gate = {x = 94, z = -7},
 			post = "lw_maps:candy_cane",
 			sign = "East: the Christmas village. A tall tree with a chasing " ..
-				"garland and a star, presents, a workshop cabin with a fire, a " ..
-				"sleigh and reindeer, a frozen pond and snowmen. It is snowing " ..
-				"over there.",
+				"garland and a star, a bell tower to climb, a workshop cabin, a " ..
+				"gingerbread house, a market, a carousel and a toy train. It is " ..
+				"snowing over there.",
 		},
 		{
 			-- A spur off the south side of the laser serpent's field (local
@@ -369,9 +369,9 @@ function maps.causeways(api)
 			gate = {x = -123, z = 21},
 			post = "lw_maps:ember_block",
 			sign = "South: a Weeks on Fire Christmas. A tree on fire and " ..
-				"festive anyway, lasers spiralling up it, a mirror colonnade, " ..
-				"and a cabaret stage set for a holiday revue. Punch the console " ..
-				"on the stage to change the beams.",
+				"festive anyway, lasers spiralling up it, a neon chapel, a " ..
+				"crystal chorus line and a cabaret stage set for a holiday " ..
+				"revue. Punch the console on the stage to change the beams.",
 		},
 		{
 			-- East from the Christmas village, beyond its snowfield.
