@@ -15,6 +15,7 @@ on:
       - 'po/**.po'
       - 'util/buildbot/**'
       - 'misc/*'
+      - 'vcpkg.json'
       - '.github/workflows/windows.yml'
   pull_request:
     paths:
@@ -29,6 +30,7 @@ on:
       - 'po/**.po'
       - 'util/buildbot/**'
       - 'misc/*'
+      - 'vcpkg.json'
       - '.github/workflows/windows.yml'
 
 jobs:
