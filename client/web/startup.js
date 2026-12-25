@@ -225,6 +225,12 @@
 		preRun.push(function() {
 			// preRun precedes runtime initialization; the public Module export
 			// asserts against calls here in assertion-enabled Emscripten builds.
+			// EmscriptenDebug checks every stack access against limits that are
+			// normally set just after preRun; without them this call aborts.
+			if (wasmExports["__set_stack_limits"]) {
+				wasmExports["__set_stack_limits"](wasmExports["emscripten_stack_get_base"](),
+					wasmExports["emscripten_stack_get_end"]());
+			}
 			wasmExports["luanti_set_memory_ceiling"](granted);
 		});
 		window.dispatchEvent(new CustomEvent("luanti:memory-ready"));
