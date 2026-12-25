@@ -743,6 +743,37 @@ cells).
 * **The corners**: a frozen pond (`lw_maps:ice`) with a bench on its bank to
   the south-west, two snowmen with carrot noses, red scarves and top hats to
   the north-west, and snow-capped pines all round the edge.
+* **The bell tower** stands by the causeway, north of the path, and is the
+  first thing you see across the water: stone brick, a pine wreath over the
+  door, slit windows, and a red roof under snow with a gold finial. A plank
+  stair winds round a lantern-lit newel, twelve steps to an open belfry with
+  a gold bell and a rail, level with the middle of the tree.
+* **The toy train** stands on its track along the south edge, facing east: a
+  green engine with a red cab, a gold dome, a headlamp and a puff of smoke
+  (`lw_maps:cloud`), a yellow wagon of presents and a blue one of little
+  trees. The track is dark rails on plank sleepers and ends at a buffer.
+* **The market** is two stalls under striped awnings, each with a lantern
+  under it and goods on the counter: sweets beside the path (red and white),
+  toys east of the square (green and white).
+* **The gingerbread house** is north of the square: gingerbread walls on
+  candy-cane corners, an icing roof with gumdrops on it (lit baubles) and a
+  candy-cane ridge. Its west aisle is a stairwell down to **a cellar** under
+  the floor, which nothing outside gives away. Down there are a plank floor,
+  a tree the size of a sapling with its own star, a few presents, and an HOA
+  holiday board.
+* **The carousel** is south of the square, between the pond and the sleigh:
+  a red and white deck flush with the snow, a gold pole, four mounts on
+  poles at two heights, and a striped canopy with a light under each corner
+  and a lantern on top.
+* **Garlands** of pine hang between the square's four lamp posts, a lit
+  bauble on every third node, sagging one node in the middle. They are two
+  clear nodes above the ground everywhere, and where the west one meets the
+  path's last lamp posts it is tied to them.
+* **Small things**: icicles (`lw_maps:icicle`) hang between the lights under
+  the workshop's eaves, and under the gingerbread house's and the bell
+  tower's; the workshop has two stockings by the fire and shelves of toys
+  along its east wall; an ice star stands on a plinth on the pond's west
+  bank over an uplight; an ice swan sits on the ice.
 * **Snow** falls round whoever is on the island. It is one particle spawner
   attached to the visitor, a box over their head and not over the island,
   like the storms' rain. It is the `snow` kind of `ambient` in the registry,
@@ -789,18 +820,52 @@ crosses the water onto a walk edged with neon. The box is 36 × 22 × 40
   A mirror ball hangs over it on a chain. Crystals and baubles with gold
   caps float round it at different heights, hung from nothing at all. A
   second HOA board stands at its west edge.
+* **The west flank** has three things on it, south to north. **The HOA
+  checkpoint** is a booth under ash with a lit window, and a yellow and
+  black barrier (`lw_maps:hoa_barrier`) lowered across the lane beside it
+  under a red light, with open ground at both ends of it. **The neon
+  chapel** is the island's second landmark: black walls on mirror corners,
+  gables outlined in glowing scales, crystal windows, a marquee of bulbs
+  over a door three wide, and a steeple with a neon cross. Inside are four
+  pews, crystal candles, and an HOA holiday board on a gold altar,
+  officiating. **The chorus line** is four crystal reindeer on a black riser
+  with a gold lip, all of them mid-kick, with gold antlers and footlights;
+  the last has a red nose.
+* **The east flank** has three more. **The champagne tower** is three tiers
+  of glass round a column of gold light, with two bubbles hung from nothing
+  and a magnum beside it. **The snowman** is melting into a puddle of ice
+  beside the ember that is doing it, his hat already off, holding an HOA
+  holiday board out at arm's length. **The gift shop** burnt down: ragged
+  basalt walls on charred posts, what is left of the rafters, and a counter
+  and a shelf of presents of which half are embers. A gold present is still
+  up on the front beam as its sign.
+* **The dressing room** is behind the stage's east wing and is not
+  signposted. There is a gap in the mirror on stage. Through it are a vanity
+  with bulbs round its mirror, costumes on a rack and a fan's present. A
+  stage door at the back lets out onto the snow under a red light.
+* **The chimney** stands on its own west of the stage, with a fire in it,
+  snow on its rim, a pair of boots coming out of the top and the HOA's
+  barrier in front. See holiday memo 10.
 * **Snow** falls round the visitor as on the village, here on ash: the
   ground is snow with patches of dark ash, and the plaza round the tree is
   scorched basalt.
 
+None of the second-pass pieces on either island has a lamp controller: they
+are lit by always-on lanterns, baubles, crystals, scales and embers. On this
+island they all stand outside the plaza (so outside the lasers' coil and the
+embers' box), below the sweep track except for the chapel's steeple, which is
+four nodes inside it, and off the dance floor and the walk.
+`test_wof_christmas_second_pass_stays_out_of_the_show` holds them to that.
+
 **HOA holiday memos.** Both Christmas islands have the HOA's holiday notice
-board, `lw_maps:hoa_holiday_memo`: the memo board with a red and green
+board (two on the village, one of them in the cellar; four on the Weeks on
+Fire Christmas), `lw_maps:hoa_holiday_memo`: the memo board with a red and green
 border. Punch it or right click it for the next of ten holiday memos
 (`lw_maps.HOA_HOLIDAY_MEMOS`). It works like the year-round board, which
 keeps its own twelve.
 
 The lasers run only while someone is on the island, as on the serpent's
-field. The two Christmas islands add fourteen nodes and no textures (see
+field. The two Christmas islands add seventeen nodes and no textures (see
 Nodes the pack adds). Neither one plays a song.
 
 ### Cliff Rim Overlook
@@ -1193,7 +1258,7 @@ that arithmetic once at build time keeps it off the browser's application
 worker, where chunk generation competes with the compositor. `.mts` is the
 committed form because it keeps `param2` (a theater seat still faces the stage,
 a chase controller knows its place in the loop) and compresses all twenty-three
-maps to about 44 KiB.
+maps to about 46 KiB.
 
 Once they are stamped into a world, `/lw_schem place map_halloween` puts the
 committed file back over an existing world, the same as any other piece.
@@ -1294,7 +1359,7 @@ generated map, or an `lw_maps` node from those games.
 
 ## Nodes the pack adds
 
-`lw_maps` registers eighty-nine nodes. They are deliberately **not** in the
+`lw_maps` registers ninety-two nodes. They are deliberately **not** in the
 `lw_palette` group — that group builds the material library's pedestals and the
 room is full — so they appear in the palette inventory (`i`) but not in the
 library. Everything else the maps are built from is a `lw_nodes` tile.
@@ -1339,6 +1404,9 @@ library. Everything else the maps are built from is a `lw_nodes` tile.
 | `bauble_red`, `bauble_gold`, `bauble_blue` and their `_off` twins | the village tree's chasing garland and its twinkling baubles, the cabin's eaves, the floating ornaments |
 | `star` | the stars on the trees and the arches |
 | `hoa_holiday_memo` | a notice board that reads out the next HOA holiday memo when punched |
+| `gingerbread` | the village's gingerbread house |
+| `icicle` | under the village's eaves (thin, not walkable) |
+| `hoa_barrier` | the Weeks on Fire Christmas checkpoint's barrier and the one in front of the chimney |
 
 `lw_cascade` adds five more, for the cascade only: `bike_rack`,
 `geode_red`, `geode_yellow`, `geode_blue` and `geode_spent`.
@@ -1357,9 +1425,10 @@ across: `lw_waterfall.png` (eight animation frames), `lw_glow_shroom.png`,
 `lw_glow_fern.png` and `lw_morning_glory.png` for its plants, and three
 particles, `lw_petal.png`, `lw_bloom.png` and `lw_mist.png`. Its giant
 mushrooms, glowing trees, moss and clouds are palette tiles re-tinted.
-The fourteen Christmas nodes add none either: the presents, the candy cane
-and the holiday board's border are palette tiles re-tinted with ribbons and
-stripes painted on by `[fill`, and the snow and the embers are `lw_mist.png`.
+The seventeen Christmas nodes add none either: the presents, the candy cane,
+the gingerbread's icing, the barrier's bands and the holiday board's border
+are palette tiles re-tinted with ribbons and stripes painted on by `[fill`,
+the icicles are the ice tile on a node box, and the snow and the embers are `lw_mist.png`.
 `lw_cascade` ships four textures of its own (a gem, a geode's crystal, and
 the bicycle's paint and parts) and a low-poly bicycle mesh,
 `lw_bicycle.obj` (24 KiB, 204 faces).
@@ -1409,8 +1478,8 @@ loader under Lua 5.1:
 | fourteen maps kept (with the waterfall cascade) | — | **146 KiB** |
 | waterfall cascade (58,240 cells) | — | 19 KiB |
 | sixteen maps kept (with the two Christmas islands) | — | **168 KiB** |
-| Christmas village (38,400 cells) | — | 11 KiB |
-| Weeks on Fire Christmas (31,680 cells) | — | 11 KiB |
+| Christmas village (38,400 cells), first pass | — | 11 KiB |
+| Weeks on Fire Christmas (31,680 cells), first pass | — | 11 KiB |
 | Cliff Rim Overlook (30,720 cells) | — | 10 KiB |
 | seventeen maps kept (with Cliff Rim Overlook) | — | **179 KiB** |
 | Sky arches (28,224 cells) | — | 9 KiB |
@@ -1425,7 +1494,10 @@ loader under Lua 5.1:
 | twenty-two maps kept (with the crystal tower) | — | **239 KiB** |
 | Alpine ridge (4,662 cells) | — | 3 KiB |
 | twenty-three maps kept (with the alpine ridge) | — | **242 KiB** |
-| load peak, Christmas village | — | 9.4 MiB |
+| Christmas village, second pass (same box) | — | 16 KiB |
+| Weeks on Fire Christmas, second pass (same box) | — | 15 KiB |
+| twenty-three maps kept (after the Christmas islands' second pass) | — | **250 KiB** |
+| load peak, Christmas village | — | 9.5 MiB |
 | load peak, waterfall cascade | — | 13.8 MiB |
 | load peak, snow mountain | 12.6 MiB | 10.9 MiB |
 
@@ -1474,7 +1546,11 @@ to 600,000, with a new measurement in `wasm_porting.md`: the pack is 22 maps,
 595,286 cells and 239 KiB. The other caps did not move. That left 4,714,
 and the alpine ridge did not raise it: it was fitted to them (a 37 × 14 × 9 box
 of 4,662 cells, 3.3 KiB kept, a 1.2 MiB load peak), so the pack is 23 maps,
-599,948 cells and 242 KiB. The next map needs another deliberate raise. The
+599,948 cells and 242 KiB. The Christmas islands' second pass added set pieces
+inside their boxes, which costs runs and no cells: the village went from 10.8
+to 15.8 KiB kept and the Weeks on Fire Christmas from 11.3 to 14.7, so the pack
+is still 599,948 cells and now keeps 250 KiB. The next map needs another
+deliberate raise. The
 cascade is the biggest box in the pack (58,240 cells, under
 `MAX_MAP_VOLUME`), and its 13.8 MiB load peak is the closest any map comes to
 the 16 MiB budget. Raise them on
@@ -1496,7 +1572,7 @@ Two more guards in the same file cover what a map costs the *server*:
   other than always. `/lw_schem place` hands the file to the engine on the web
   build (`core.place_schematic_sliced`), which would roll those where the
   loader above always places. The schematics themselves are about 38 KiB on disk and the twenty-two
-to fit. The schematics themselves are about 44 KiB on disk and the twenty-two
+to fit. The schematics themselves are about 46 KiB on disk and the twenty-two
 textures about 11 KiB. The sounds are the lighthouse horn (4 KiB) and the chapel's three
 thunder rolls (24 KiB). The chapel's organ slot and the cabaret's song slot are
 empty and cost nothing until files are dropped into them (see Thunder chapel

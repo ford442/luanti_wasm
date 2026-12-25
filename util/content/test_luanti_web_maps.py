@@ -366,6 +366,10 @@ def christmas_landmarks() -> dict:
 	d0, _ = maps.XMAS_CABIN_DOOR_X
 	px, pz = maps.XMAS_POND
 	s = maps.XMAS_SLEIGH
+	bt = maps.XMAS_BELL_TOWER
+	stalls = maps.XMAS_STALLS
+	gb = maps.XMAS_GINGERBREAD
+	cellar = maps.XMAS_CELLAR
 	return {
 		"path at the causeway": maps.XMAS_SPAWN,
 		"under the first arch": (maps.XMAS_ARCHES[0], maps.FLOOR, maps.XMAS_PATH_Z[0]),
@@ -379,6 +383,17 @@ def christmas_landmarks() -> dict:
 		"beside the sleigh": (s["x0"] + 2, maps.FLOOR, s["z1"] + 2),
 		"by the snowmen": (maps.XMAS_SNOWMEN[0][0] + 2, maps.FLOOR, maps.XMAS_SNOWMEN[0][1]),
 		"east edge, onto the cliff spur": (39, maps.FLOOR, 20),
+		# The second pass.
+		"in the bell tower's door": (bt["x0"] + 2, maps.FLOOR, bt["z0"]),
+		"in the belfry": (bt["x0"] + 1, maps.XMAS_BELFRY_DECK + 1, bt["z0"] + 2),
+		"beside the toy train": (maps.XMAS_TRAIN_LOCO - 2, maps.FLOOR, maps.XMAS_TRAIN_Z + 2),
+		"at the sweet stall": (stalls[0][0] + 2, maps.FLOOR, stalls[0][1] - stalls[0][2]),
+		"at the toy stall": (stalls[1][0] + 2, maps.FLOOR, stalls[1][1] - stalls[1][2]),
+		"in the gingerbread house": (maps.XMAS_GINGERBREAD_DOOR_X, maps.FLOOR, gb["z0"] + 1),
+		"in the gingerbread cellar": (cellar["x0"] + 1, 1, cellar["z0"] + 1),
+		"on the carousel": (maps.XMAS_CAROUSEL[0] - 1, maps.FLOOR, maps.XMAS_CAROUSEL[1] - 1),
+		"by the toy shelves": (c["x1"] - 2, maps.FLOOR, c["z0"] + 4),
+		"by the ice star": (maps.XMAS_ICE_STAR[0] + 1, maps.FLOOR, maps.XMAS_ICE_STAR[1] + 1),
 	}
 
 
@@ -388,6 +403,11 @@ def wof_christmas_landmarks() -> dict:
 	d = maps.WOF_XMAS_DANCE
 	cx0, cy0, cz0 = maps.WOF_XMAS_CONSOLE
 	mx, _, mz, _ = maps.WOF_XMAS_MEMOS[1]
+	ch = maps.WOF_XMAS_CHAPEL
+	cp = maps.WOF_XMAS_CHECKPOINT
+	co = maps.WOF_XMAS_CHORUS
+	gs = maps.WOF_XMAS_GIFT_SHOP
+	dr = maps.WOF_XMAS_DRESSING
 	return {
 		"walk at the causeway": maps.WOF_XMAS_SPAWN,
 		"under the neon arch": (cx, maps.FLOOR, maps.WOF_XMAS_ARCH_Z),
@@ -399,6 +419,20 @@ def wof_christmas_landmarks() -> dict:
 		"on the stage": ((st["x0"] + st["x1"]) // 2, maps.FLOOR + 1, st["z1"]),
 		"at the console": (cx0, cy0, cz0 + 1),
 		"by the dance floor's memo": (mx + 1, maps.FLOOR, mz),
+		# The second pass.
+		"in the neon chapel": (ch["x1"] - 2, maps.FLOOR, (ch["z0"] + ch["z1"]) // 2),
+		"at the HOA checkpoint": (cp["x0"] + 1, maps.FLOOR, cp["z0"] - 1),
+		"in the checkpoint's booth": (cp["x0"] + 1, maps.FLOOR, cp["z0"] + 1),
+		"before the chorus line": (co["x1"] + 2, maps.FLOOR, (co["z0"] + co["z1"]) // 2),
+		"by the champagne tower": (maps.WOF_XMAS_CHAMPAGNE[0] - 3, maps.FLOOR,
+			maps.WOF_XMAS_CHAMPAGNE[1]),
+		"by the melting snowman": (maps.WOF_XMAS_SNOWMAN[0] - 2, maps.FLOOR,
+			maps.WOF_XMAS_SNOWMAN[1]),
+		"in the burnt gift shop": (gs["x0"] + 2, maps.FLOOR, gs["z0"] + 3),
+		"in the dressing room": (dr["x0"] + 2, maps.FLOOR + 1, (dr["z0"] + dr["z1"]) // 2),
+		"at the stage door": (dr["x1"] - 2, maps.FLOOR, dr["z1"] + 2),
+		"at the chimney's barrier": (maps.WOF_XMAS_CHIMNEY[0], maps.FLOOR,
+			maps.WOF_XMAS_CHIMNEY[1] + 4),
 	}
 
 
@@ -1946,6 +1980,207 @@ def test_wof_christmas_tree_burns() -> None:
 	assert_true(world.at(cx, top + 2, cz) == maps.LASER_BLOCK, "the star has no laser in it")
 	presents = sum(1 for c in schem.content if schem.names[c] in maps.PRESENTS)
 	assert_true(presents >= 20, f"only {presents} presents on the island")
+
+
+def controller_cells(schem) -> list:
+	"""Every chase and flicker controller on a map."""
+	wanted = {schem.names.index(n) for n in (maps.CHASE, maps.FLICKER) if n in schem.names}
+	sx, sy = schem.size[0], schem.size[1]
+	return [(i % sx, (i // sx) % sy, i // (sx * sy))
+		for i, c in enumerate(schem.content) if c in wanted]
+
+
+def test_christmas_bell_tower_climbs_to_the_bell() -> None:
+	"""The bell tower's stair: a plank stair on every step, one node up at a
+	time with three clear above it, from the door to the belfry; and the bell
+	is there, under the roof, with the tree in view over the rail."""
+	world = World(maps.schematics()["map_christmas"])
+	t = maps.XMAS_BELL_TOWER
+	deck = maps.XMAS_BELFRY_DECK
+	steps = deck - maps.SURFACE
+	for k in range(1, steps + 1):
+		x, z, _facing = maps.XMAS_BELL_STAIR[(k - 1) % len(maps.XMAS_BELL_STAIR)]
+		y = maps.SURFACE + k
+		assert_true(world.at(x, y, z) == maps.PLANK_STAIR,
+			f"bell tower: step {k} at {(x, y, z)} is {world.at(x, y, z)}")
+		for up in (1, 2, 3):
+			assert_true(not world.solid(x, y + up, z),
+				f"bell tower: no headroom over step {k}, at {(x, y + up, z)}")
+	mx, mz = (t["x0"] + t["x1"]) // 2, (t["z0"] + t["z1"]) // 2
+	assert_true(world.at(mx, maps.XMAS_BELL_ROOF - 1, mz) == maps.GOLD, "the tower has no bell")
+	walk = world.walk_distances(maps.SPAWNS["map_christmas"])
+	belfry = [cell for cell in walk if cell[1] == deck + 1
+		and t["x0"] < cell[0] < t["x1"] and t["z0"] < cell[2] < t["z1"]]
+	assert_true(len(belfry) >= 5, f"only {len(belfry)} places to stand in the belfry")
+	# Nobody walks off the belfry: the rail is whole, and nothing in the
+	# tower lets a walker out except the door.
+	for x in range(t["x0"], t["x1"] + 1):
+		for z in range(t["z0"], t["z1"] + 1):
+			if x in (t["x0"], t["x1"]) or z in (t["z0"], t["z1"]):
+				assert_true(world.solid(x, deck + 1, z),
+					f"bell tower: a gap in the belfry rail at {(x, deck + 1, z)}")
+
+
+def test_christmas_second_pass_keeps_the_ways_clear() -> None:
+	"""The path in is still three wide with three nodes of headroom; the
+	garlands hang clear of anyone under them; and the pass added no lamp
+	controllers: every one on the island is still on the tree."""
+	schem = maps.schematics()["map_christmas"]
+	world = World(schem)
+	z0, z1 = maps.XMAS_PATH_Z
+	cx, cz = maps.XMAS_TREE
+	for x in range(0, cx - int(maps.XMAS_TREE_RADIUS) - 2):
+		for z in range(z0, z1 + 1):
+			for y in range(maps.FLOOR, maps.FLOOR + 3):
+				assert_true(not world.solid(x, y, z),
+					f"christmas: {world.at(x, y, z)} in the path at {(x, y, z)}")
+	lo, hi = maps.XMAS_GARLAND_POSTS
+	swag = 0
+	for index in range(1, hi - lo):
+		for x, z in ((lo + index, lo), (lo + index, hi), (lo, lo + index), (hi, lo + index)):
+			if world.at(x, maps.FLOOR, z) == maps.COLUMN:
+				swag += 1                    # a lamp post the swag is tied to
+				continue
+			hung = [y for y in range(maps.FLOOR + 1, maps.FLOOR + 5) if world.solid(x, y, z)]
+			assert_true(len(hung) == 1 and hung[0] >= maps.FLOOR + 2,
+				f"christmas: the garland over {(x, z)} is at {hung}, not clear of a walker")
+			assert_true(world.at(x, hung[0], z) in maps.BAUBLES + (maps.PINE_LEAVES,),
+				f"christmas: the garland has {world.at(x, hung[0], z)} in it")
+			swag += 1
+	assert_true(swag == 4 * (hi - lo - 1), "a side of the garland square is short")
+	for x, y, z in controller_cells(schem):
+		assert_true(math.hypot(x - cx, z - cz) <= maps.XMAS_TREE_RADIUS + 1.5,
+			f"christmas: a lamp controller off the tree, at {(x, y, z)}")
+
+
+def test_christmas_cellar_is_a_room() -> None:
+	"""The gingerbread cellar: under the house, two nodes of standing room,
+	reached down the stairwell in the house's west aisle and by nothing else."""
+	world = World(maps.schematics()["map_christmas"])
+	c = maps.XMAS_CELLAR
+	g = maps.XMAS_GINGERBREAD
+	for x in range(c["x0"], c["x1"] + 1):
+		for z in range(c["z0"], c["z1"] + 1):
+			assert_true(world.solid(x, 0, z) and world.solid(x, maps.SURFACE, z),
+				f"christmas: the cellar has no floor or no roof at {(x, z)}")
+	stairs = [(g["x0"] + 1, 1, c["z0"] + 1), (g["x0"] + 1, 2, c["z0"] + 2)]
+	for cell in stairs:
+		assert_true(world.at(*cell) == maps.PLANK_STAIR,
+			f"christmas: the cellar stair at {cell} is {world.at(*cell)}")
+	open_roof = [(x, z) for x in range(g["x0"], c["x1"] + 2) for z in range(g["z0"], g["z1"] + 1)
+		if not world.solid(x, maps.SURFACE, z)]
+	assert_true(sorted(open_roof) == [(g["x0"] + 1, z) for z in range(c["z0"], c["z1"] + 1)],
+		f"christmas: the cellar is open to the sky at {open_roof}")
+
+
+def wof_xmas_second_pass_boxes() -> dict:
+	"""The footprint of everything the second pass put on the island:
+	name -> (x0, z0, x1, z1)."""
+	def box(d, grow=0):
+		return (d["x0"] - grow, d["z0"] - grow, d["x1"] + grow, d["z1"] + grow)
+	b = maps.WOF_XMAS_BARRIER
+	px, pz = maps.WOF_XMAS_CHAMPAGNE
+	sx, sz = maps.WOF_XMAS_SNOWMAN
+	hx, hz = maps.WOF_XMAS_CHIMNEY
+	return {
+		"chapel": box(maps.WOF_XMAS_CHAPEL, 1),
+		"checkpoint": box(maps.WOF_XMAS_CHECKPOINT, 1),
+		"barrier": (b["x0"], b["z"], b["x1"], b["z"]),
+		"chorus line": (maps.WOF_XMAS_CHORUS["x0"], maps.WOF_XMAS_CHORUS["z0"],
+			maps.WOF_XMAS_CHORUS["x1"] + 1, maps.WOF_XMAS_CHORUS["z1"]),
+		"champagne tower": (px - 2, pz - 2, px + 3, pz + 2),
+		"melting snowman": (sx - 2, sz - 2, sx + 2, sz + 2),
+		"gift shop": box(maps.WOF_XMAS_GIFT_SHOP),
+		"dressing room": (maps.WOF_XMAS_DRESSING["x0"] + 1, maps.WOF_XMAS_DRESSING["z0"],
+			maps.WOF_XMAS_DRESSING["x1"], maps.WOF_XMAS_DRESSING["z1"] + 1),
+		"chimney": (hx - 2, hz - 1, hx + 2, hz + 3),
+	}
+
+
+def test_wof_christmas_second_pass_stays_out_of_the_show() -> None:
+	"""The flanks' set pieces keep clear of everything that moves: outside the
+	plaza (so outside the lasers' coil and the embers' box), below the sweep
+	track, off the dance floor where the beams land, and off the walk. They
+	do not overlap each other, and they add no lamp controllers."""
+	schem = maps.schematics()["map_wof_christmas"]
+	world = World(schem)
+	cx, cz = maps.WOF_XMAS_TREE
+	d = maps.WOF_XMAS_DANCE
+	w0, w1 = maps.WOF_XMAS_WALK_X
+	boxes = wof_xmas_second_pass_boxes()
+	claimed = {}
+	for name, (x0, z0, x1, z1) in boxes.items():
+		for x in range(x0, x1 + 1):
+			for z in range(z0, z1 + 1):
+				assert_true((x, z) not in claimed,
+					f"wof_christmas: the {name} and the {claimed.get((x, z))} overlap at {(x, z)}")
+				claimed[(x, z)] = name
+				assert_true(math.hypot(x - cx, z - cz) > maps.WOF_XMAS_PLAZA_RADIUS,
+					f"wof_christmas: the {name} is on the plaza at {(x, z)}")
+				assert_true(not (d["x0"] <= x <= d["x1"] and d["z0"] <= z <= d["z1"]),
+					f"wof_christmas: the {name} is on the dance floor at {(x, z)}")
+				assert_true(not (w0 - 1 <= x <= w1 + 1 and z >= maps.WOF_XMAS_WALK_Z0),
+					f"wof_christmas: the {name} is on the walk at {(x, z)}")
+				for y in range(maps.WOF_XMAS_PYLON_TOP, schem.size[1]):
+					assert_true(world.at(x, y, z) == "air" or name == "chapel",
+						f"wof_christmas: the {name} reaches the sweep track's height at {(x, y, z)}")
+	# The chapel's steeple is the one thing as tall as the track: it stands
+	# well inside it.
+	x0, z0, x1, z1 = boxes["chapel"]
+	pylons_x = sorted({p[0] for p in maps.WOF_XMAS_PYLONS})
+	for x in range(x0, x1 + 1):
+		for z in range(z0, z1 + 1):
+			for y in range(maps.WOF_XMAS_PYLON_TOP, schem.size[1]):
+				if world.at(x, y, z) != "air":
+					assert_true(pylons_x[0] + 3 <= x <= pylons_x[1] - 3,
+						f"wof_christmas: the steeple is too near the sweep track at {(x, y, z)}")
+	# The dance floor, where the beams land, is clear to head height.
+	for x in range(d["x0"], d["x1"] + 1):
+		for z in range(d["z0"], d["z1"] + 1):
+			for y in range(maps.FLOOR, maps.FLOOR + 3):
+				assert_true(not world.solid(x, y, z),
+					f"wof_christmas: {world.at(x, y, z)} on the dance floor at {(x, y, z)}")
+	# The walk in is still three wide with headroom.
+	for x in range(w0, w1 + 1):
+		for z in range(maps.WOF_XMAS_WALK_Z0, schem.size[2]):
+			for y in range(maps.FLOOR, maps.FLOOR + 3):
+				assert_true(not world.solid(x, y, z),
+					f"wof_christmas: {world.at(x, y, z)} in the walk at {(x, y, z)}")
+	for x, y, z in controller_cells(schem):
+		assert_true((x, z) not in claimed,
+			f"wof_christmas: a lamp controller in the {claimed.get((x, z))} at {(x, y, z)}")
+
+
+def test_wof_christmas_dressing_room_has_two_doors() -> None:
+	"""The dressing room is reached from the stage through the east wing, and
+	from outside by the stage door: each way works with the other shut."""
+	schem = maps.schematics()["map_wof_christmas"]
+	r = maps.WOF_XMAS_DRESSING
+	mz = (r["z0"] + r["z1"]) // 2
+	inside = (r["x0"] + 2, maps.FLOOR + 1, mz)
+	doors = {
+		"the wing": (r["x0"], maps.FLOOR + 1, mz),
+		"the stage door": (r["x1"] - 2, maps.FLOOR + 1, r["z1"]),
+	}
+	for name, door in doors.items():
+		world = World(schem)
+		assert_true(world.standable(*door), f"wof_christmas: {name} is not a doorway")
+		shut = dict(doors)
+		del shut[name]
+		(sx_, sy_, sz_), = shut.values()
+		blocked = set(node_index(schem.size[0], schem.size[1], sx_, sy_ + dy, sz_) for dy in (0, 1))
+		solid = schem.names.index(maps.CURTAIN)
+
+		class Shut(World):
+			def at(self, x, y, z):
+				if (0 <= x < self.sx and 0 <= y < self.sy and 0 <= z < self.sz
+						and node_index(self.sx, self.sy, x, y, z) in blocked):
+					return self.names[solid]
+				return World.at(self, x, y, z)
+
+		reach = Shut(schem).reachable(maps.SPAWNS["map_wof_christmas"])
+		assert_true(inside in reach,
+			f"wof_christmas: the dressing room cannot be reached by {name} alone")
 
 
 def test_wof_christmas_lasers_spiral_the_tree() -> None:

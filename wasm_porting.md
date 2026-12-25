@@ -703,7 +703,7 @@ Bundle:
   `lw_world` keeps each loaded schematic run-length encoded, a row at a time,
   in two Lua strings (three bytes per run, three per row), so a map costs its
   runs rather than its box. Measured with `lw_world`'s own loader under Lua 5.1,
-  the twenty-three maps keep **242 KiB** between them (19 KiB for the busiest, the
+  the twenty-three maps keep **250 KiB** between them (19 KiB for the busiest, the
   58,240-cell waterfall cascade; 17 KiB for the Halloween lane; 16 KiB for the 44,800-cell snow
   mountain), where the previous one-slot-per-cell arrays (node and `param2`,
   air included, 16 bytes a slot, rounded to a power of two) kept 10.0 MiB.
