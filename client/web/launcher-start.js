@@ -53,7 +53,7 @@
 		["60", "100", "160"].indexOf(shell.safeStorageGet("luanti.viewDistance")) !== -1;
 	ui.quality.addEventListener("change", function() {
 		viewChosen = true;
-		showMemoryGraphics();
+		showGraphicsNotices();
 	});
 
 	// "Play with a friend" (util/wasm/proxy/README.md, "Rooms"). The host runs
@@ -200,23 +200,37 @@
 			return;
 		softwareDefaultApplied = true;
 		ui.quality.value = "60";
-		showMemoryGraphics();
+		showGraphicsNotices();
 	}
 
-	function showMemoryGraphics() {
-		var range = reducedRange();
-		var notice = document.getElementById("luanti-memory-graphics");
+	/**
+	 * @param {string} id
+	 * @param {string} text  empty hides the notice
+	 */
+	function showNotice(id, text) {
+		var notice = document.getElementById(id);
 		if (!notice)
-			throw new Error("The page has no #luanti-memory-graphics element.");
-		var software = softwareDefaultApplied && !viewChosen && ui.quality.value === "60";
-		notice.hidden = !range && !software;
-		notice.textContent = range ? "Graphics reduced to fit this device (view distance " + range + ")." :
-			software ? "This browser is drawing in software, which is slow, so the view distance starts at 60. " +
-				"Choose a larger one if the game runs well." : "";
+			throw new Error("The page has no #" + id + " element.");
+		notice.hidden = !text;
+		notice.textContent = text;
 	}
-	window.addEventListener("luanti:memory-ready", showMemoryGraphics);
+
+	// Two reasons for lighter graphics, each with its own element: both can hold
+	// at once, and neither explanation replaces the other.
+	function showGraphicsNotices() {
+		var range = reducedRange();
+		showNotice("luanti-memory-graphics",
+			range ? "Graphics reduced to fit this device (view distance " + range + ")." : "");
+		var software = softwareDefaultApplied && !viewChosen && ui.quality.value === "60";
+		// A memory limit caps the distance below 60; its notice gives that number.
+		showNotice("luanti-software-graphics", !software ? "" :
+			range ? "This browser is drawing in software, which is slow." :
+				"This browser is drawing in software, which is slow, so the view distance starts at 60. " +
+					"Choose a larger one if the game runs well.");
+	}
+	window.addEventListener("luanti:memory-ready", showGraphicsNotices);
 	window.addEventListener("luanti:webgl-probed", applySoftwareDefault);
-	showMemoryGraphics();
+	showGraphicsNotices();
 	applySoftwareDefault();
 
 	/** @returns {LuantiSession} */
