@@ -234,6 +234,9 @@ def scenario_restore(browser: Browser, base: str, extra: str,
 		playable.send_chat(page, console, f"/giveme {playable.PLACE_ITEMS['devtest']} 10")
 		playable.send_chat(page, console, f"/giveme {playable.DIG_ITEMS['devtest']}")
 		dig_start = len(console)
+		# Straight down (the engine clamps the pitch): dig_nodes() tilts only a
+		# few degrees, too little to bring flat ground within the pick's reach.
+		playable.look(page, 0, 450)
 		dug = playable.dig_nodes(page, console)
 		# Proxy mode starves the internal server on SwiftShader (steps lag by
 		# tens of seconds; docs/wasm-issues/06-first-playable-gate-results.md),
