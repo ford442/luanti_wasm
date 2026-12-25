@@ -59,9 +59,9 @@ the authority on flags.
 - **Launcher:** a browser shell in `client/web/`, one script per concern, with
   the `Module` contract with C++ declared in `emscripten-module.d.ts`
   (`doc/compiling/wasm-embedding.md`).
-- **CI:** `.github/workflows/wasm.yml` builds with the pinned SDK, runs the
-  Chrome smoke tests and the first-playable gate, and deploys the default
-  branch to Cloudflare Pages.
+- **CI:** `.github/workflows/wasm.yml` builds with the pinned SDK, runs each
+  Chrome test (the first-playable gate among them) as its own job on that
+  build, and deploys the default branch to Cloudflare Pages.
 - **Inherited:** IrrlichtMt already had partial Emscripten support
   (`irr/src/CMakeLists.txt` sets `_IRR_EMSCRIPTEN_PLATFORM_`;
   `CIrrDeviceSDL.cpp` has the pointer-lock and event handling; GLES2 is the

@@ -325,7 +325,7 @@ def scenario_memory(page: Page, base: str, site: Path, repo: Path, echo: Echo) -
 def scenario_software(page: Page, base: str, site: Path, repo: Path, echo: Echo) -> dict:
 	"""A software WebGL renderer lowers the view distance only while the player has not chosen one."""
 	write_config(site)
-	notice = page.locator("#luanti-memory-graphics")
+	notice = page.locator("#luanti-software-graphics")
 
 	def open_with(query: str, probe: dict | None, stored: str | None = None) -> None:
 		page.goto(f"{base}/luanti.html", wait_until="domcontentloaded", timeout=60_000)
@@ -358,6 +358,16 @@ def scenario_software(page: Page, base: str, site: Path, repo: Path, echo: Echo)
 	assert view() == "100" and notice.is_hidden(), view()
 	open_with("?view=100", software)      # the page address chose
 	assert view() == "100" and notice.is_hidden(), view()
+	# A memory limit on a software renderer: both notices, neither overwritten.
+	open_with("", software)
+	page.evaluate("""() => {
+		Module.luantiStartup = {memory: {state: 'reserved', maximum: 1073741824, reduced: true}};
+		window.dispatchEvent(new CustomEvent('luanti:memory-ready'));
+	}""")
+	memory = page.locator("#luanti-memory-graphics")
+	assert "view distance 40" in memory.inner_text(), memory.inner_text()
+	assert "drawing in software" in notice.inner_text(), notice.inner_text()
+	assert "starts at 60" not in notice.inner_text(), notice.inner_text()
 	open_with("", software, stored="160") # an earlier visit chose
 	assert view() == "160" and notice.is_hidden(), view()
 	return {"default": "60", "chosen": ["100 (query)", "160 (stored)"]}

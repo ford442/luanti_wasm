@@ -956,6 +956,11 @@ if(BUILD_CLIENT)
 			# Module.HEAPU8 pointing at the live buffer after a growth instead
 			# of a detached one.
 			-sEXPORTED_RUNTIME_METHODS=callMain,HEAPU8
+			# EMSCRIPTEN_KEEPALIVE puts a function on Module unless a JS library
+			# names it in __deps (heap_ceiling.js.in does), which the pinned SDK
+			# takes to mean only that library needs it. The page's tests read the
+			# ceiling back through Module, so ask for it here.
+			-sEXPORTED_FUNCTIONS=_main,_luanti_get_memory_ceiling
 			# client/web/startup.js hands the glue its WebAssembly.Memory as
 			# Module.wasmMemory. The default INCOMING_MODULE_JS_API of the pinned
 			# 6.0.3 does not list wasmMemory, so the glue ignored that memory
