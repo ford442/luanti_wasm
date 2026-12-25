@@ -326,6 +326,12 @@ protected:
 	void bindClientVertexBuffer(const void *vertices, u32 vertexCount, u32 vertexSize);
 	void bindClientIndexBuffer(const void *indices, u32 indexCount, GLenum indexType);
 	void resetVertexInputState();
+	//! With ?checkdraws=1: log the first draw that needs more data than was uploaded.
+	//! Makes no GL calls, whose waiting would hide a race (as opengl_debug does).
+	void checkDrawBounds(const scene::IVertexBuffer *vb, const SHWBufferLink_opengl *hwvert,
+		const scene::IIndexBuffer *ib, const SHWBufferLink_opengl *hwidx,
+		u32 primitiveCount, scene::E_PRIMITIVE_TYPE primitiveType);
+	bool CheckDraws = false;
 #endif
 
 	COpenGL3CacheHandler *CacheHandler;

@@ -35,6 +35,7 @@ import zipfile
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_first_playable import (CONFIG, DIG_ITEMS, PLACE_ITEMS, WORLDS, databases_on_opfs, digest,
 	dig_nodes, file_size, format_page_error, grab_pointer, send_chat, sync_filesystem,
@@ -286,6 +287,7 @@ def main() -> int:
 			server.shutdown()
 
 	assert not page_errors, {"pageErrors": page_errors}
+	check_draws(console)
 	print(f"world library test passed: {result}")
 	return 0
 

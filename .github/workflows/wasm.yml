@@ -135,9 +135,19 @@ jobs:
 
       # brotli is only used by util/wasm/size_report.py for the Brotli column
       # of the size log; without it the log says so and carries on. Playwright
-      # is for the startup benchmarks of the mimalloc trial below.
-      - name: Install size report and benchmark dependencies
+      # is for the proxied call test and the startup benchmarks of the mimalloc
+      # trial below.
+      - name: Install size report and browser dependencies
         run: python3 -m pip install --user "playwright==$PLAYWRIGHT_VERSION" "brotli==$BROTLI_VERSION"
+
+      # Seconds, and no engine build: does a synchronous call to the browser main
+      # thread wait for its result with this SDK and WasmProxyWaitFix.cmake?
+      # wasm_porting.md, "Proxied calls that returned early".
+      - name: Test synchronous proxied calls
+        shell: bash
+        run: |
+          source "$EMSDK_DIR/emsdk_env.sh"
+          python3 util/wasm/test_proxy_calls.py --browser "$(command -v google-chrome)"
 
       - name: Build libzip for Emscripten
         shell: bash
@@ -400,16 +410,15 @@ jobs:
             artifact: luanti-wasm-proxy-join
             artifact-path: wasm-proxy-join-screenshots/
 
-          # Context creation, loss, the WebGL1 fallback, resize and pointer lock
-          # in both render modes (wasm_porting.md, "Render thread"). Not a gate
-          # until it has run green here: it was developed against Emscripten
-          # 3.1.61.
-          - test: webgl-context
-            title: WebGL context in both render modes (non-gating)
-            non-gating: true
-            run: |
-              python3 util/wasm/test_webgl_context.py --render proxy
-              python3 util/wasm/test_webgl_context.py --render offscreen
+          # Context creation, loss and restore, the WebGL1 fallback, resize and
+          # pointer lock, in each render mode (wasm_porting.md, "Render thread").
+          - test: webgl-context-proxy
+            title: WebGL context, proxied rendering
+            run: python3 util/wasm/test_webgl_context.py --render proxy
+
+          - test: webgl-context-offscreen
+            title: WebGL context, offscreen rendering
+            run: python3 util/wasm/test_webgl_context.py --render offscreen
 
           # Not a gate: SwiftShader numbers only catch large regressions. The
           # report is kept so a commit can be compared with its parent. Compare

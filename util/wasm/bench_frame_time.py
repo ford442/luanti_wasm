@@ -45,6 +45,7 @@ import time
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 
 GAME = "luanti_web"
@@ -405,6 +406,7 @@ def main() -> int:
 		f"GPU {result['gpu'].get('renderer', '?')}")
 	print(f"report: {args.output}")
 	assert not page_errors, page_errors
+	check_draws(console)
 	return 0
 
 

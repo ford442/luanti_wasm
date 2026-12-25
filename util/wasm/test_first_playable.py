@@ -39,6 +39,7 @@ import time
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 
 # The launcher names a singleplayer world after the game it was created with.
@@ -240,8 +241,8 @@ def send_chat(page: Page, console: list[str], command: str,
 def look(page: Page, yaw: int, pitch: int) -> None:
 	"""Turn the view by a relative amount, in pointer-lock movement units.
 
-	Roughly 30 units is a quarter turn, so the pitch clamps to straight down
-	well before 60.
+	The engine turns the view by mouse_sensitivity, 0.2 degrees per unit: 450
+	units are a quarter turn, and the pitch clamps just short of straight down.
 	"""
 	page.evaluate(LOOK, [yaw, pitch])
 	page.wait_for_timeout(300)
@@ -278,16 +279,20 @@ def place_nodes(page: Page, console: list[str]) -> int:
 
 
 def dig_nodes(page: Page, console: list[str]) -> int:
-	"""Dig the ground the player is standing on, with the game's dig tool."""
+	"""Dig the ground around the player, with the game's dig tool."""
 	start = len(console)
 	page.keyboard.press(DIG_SLOT)
 	page.wait_for_timeout(800)
-	look(page, 0, 40)
+	# The ground a step away, half-way down: in reach on flat ground too, which
+	# a few degrees below the horizon is not. Turn after every click, so that
+	# the nodes come from a circle around the player and not from one hole or
+	# from under their feet (the showcase hub's floor is thin).
+	look(page, 0, 225)
 	for attempt in range(40):
 		if count(console, start, "digs ") >= DIG_TARGET:
 			break
-		if attempt and attempt % 8 == 0:
-			look(page, 20, 0)
+		if attempt:
+			look(page, 150, 0)
 		page.mouse.down(button="left")
 		page.wait_for_timeout(600)
 		page.mouse.up(button="left")
@@ -473,8 +478,9 @@ def run(page: Page, url: str, console: list[str], screenshots: Path | None,
 	# works is visible, and pass --require-place once it is fixed.
 	if require_place:
 		assert placed >= PLACE_TARGET, f"placed {placed} of {PLACE_TARGET} nodes"
+	webgl = page.evaluate("Module.luantiWebGLInfo") or {}
 	return {"ticks": ticks, "placed": placed, "dug": dug, "world": before,
-		"stalls": stalls, "render": (page.evaluate("Module.luantiWebGLInfo") or {}).get("render")}
+		"stalls": stalls, "render": webgl.get("render"), "webgl": webgl.get("version")}
 
 
 def main() -> int:
@@ -489,6 +495,8 @@ def main() -> int:
 		help="game id to create the world in (default: %(default)s)")
 	parser.add_argument("--render", choices=("proxy", "offscreen", "auto"),
 		help="render mode (?render=); default: the build default")
+	parser.add_argument("--webgl", type=int, choices=(1, 2),
+		help="use only this WebGL version (?webgl=); default: 2, then 1")
 	parser.add_argument("--scale", choices=("1", "2", "4"),
 		help="pin world undersampling while exercising place and dig")
 	parser.add_argument("--force-slow-scale", action="store_true",
@@ -544,6 +552,7 @@ def main() -> int:
 				url = (f"http://127.0.0.1:{server.server_address[1]}/luanti.html"
 					f"?game={args.game}&view=60"
 					+ (f"&render={args.render}" if args.render else "")
+					+ (f"&webgl={args.webgl}" if args.webgl else "")
 					+ (f"&scale={args.scale}" if args.scale else ""))
 				try:
 					result = run(page, url, console, screenshots,
@@ -560,9 +569,13 @@ def main() -> int:
 			server.shutdown()
 
 	assert not page_errors, {"pageErrors": page_errors, "console": console[-30:]}
+	check_draws(console)
+	assert not args.render or args.render == "auto" or result["render"] == args.render, result
+	assert not args.webgl or result["webgl"] == args.webgl, result
 	assert not websockets, f"singleplayer opened WebSocket(s): {websockets}"
 	print(f"first playable smoke passed on {args.engine} "
-		f"in {args.game} ({result.get('render', '?')} render): {result}")
+		f"in {args.game} ({result.get('render', '?')} render, "
+		f"WebGL{result.get('webgl', '?')}): {result}")
 	if not result["placed"]:
 		print("note: no node could be placed; see issue #32 and "
 			"docs/wasm-issues/06-first-playable-gate-results.md")

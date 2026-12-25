@@ -32,6 +32,7 @@ import threading
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_webgl_context import BASE_QUERY, format_page_error
 
@@ -196,6 +197,7 @@ def main() -> int:
 					if args.scenario in ("pause", "all"):
 						scenario_pause(page)
 					assert not errors, {"pageErrors": errors, "console": console[-30:]}
+					check_draws(console)
 				finally:
 					page.close()
 				browser.close()

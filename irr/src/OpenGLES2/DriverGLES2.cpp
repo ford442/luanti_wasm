@@ -110,6 +110,13 @@ void COpenGLES2Driver::initFeatures()
 			}
 		}
 
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+		// WebGL1's name for OES_depth_texture and OES_packed_depth_stencil.
+		if (queryExtension("GL_WEBGL_depth_texture")) {
+			FeatureAvailable[IRR_GL_OES_depth_texture] = true;
+			FeatureAvailable[IRR_GL_OES_packed_depth_stencil] = true;
+		}
+#endif
 		if (FeatureAvailable[IRR_GL_OES_depth_texture]) {
 			TextureFormats[ECF_D16] = {GL_DEPTH_COMPONENT, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT};
 			// OES_depth_texture includes 32-bit depth texture support.

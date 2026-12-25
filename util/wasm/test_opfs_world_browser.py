@@ -41,6 +41,7 @@ import zipfile
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_first_playable import (DATABASES, READ_WORLD_FILE, WORLDS, digest, format_page_error,
 	wait_for_launcher, wait_for_saves, wait_for_world, wait_until_closed)
@@ -343,6 +344,7 @@ def main() -> int:
 			server.shutdown()
 
 	assert not page_errors, {"pageErrors": page_errors}
+	check_draws(console + second_console)
 	print(f"OPFS world test passed: {result}")
 	return 0
 

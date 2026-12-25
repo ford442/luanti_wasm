@@ -31,6 +31,7 @@ import time
 
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_first_playable import (
 	CONFIG, CONFIG_TEXT, count, format_page_error, send_chat, sync_filesystem,
@@ -365,6 +366,7 @@ def main() -> int:
 						lambda e: errors.append(format_page_error(e))))
 					try:
 						results[name] = runner(context, url, console)
+						check_draws(console)
 					except BaseException:
 						print(f"[{name}] console tail:\n" + "\n".join(
 							line[:200] for line in console[-30:]))

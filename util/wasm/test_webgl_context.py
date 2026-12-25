@@ -47,6 +47,7 @@ import time
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 import test_first_playable as playable
 
@@ -97,6 +98,9 @@ def scenario_lose(browser: Browser, base: str, extra: str) -> None:
 			setInterval(() => window.glTicks++, 20);
 		}""")
 		offscreen = info.get("render") == "offscreen"
+		# Only up to here: the restore below fails on purpose, and a frame drawn
+		# with the dead context's objects has no buffers.
+		check_draws(console)
 		lost = page.evaluate("Module.luantiLauncher.debugLoseContext()")
 		assert lost, "WEBGL_lose_context is unavailable"
 
@@ -234,9 +238,6 @@ def scenario_restore(browser: Browser, base: str, extra: str,
 		playable.send_chat(page, console, f"/giveme {playable.PLACE_ITEMS['devtest']} 10")
 		playable.send_chat(page, console, f"/giveme {playable.DIG_ITEMS['devtest']}")
 		dig_start = len(console)
-		# Straight down (the engine clamps the pitch): dig_nodes() tilts only a
-		# few degrees, too little to bring flat ground within the pick's reach.
-		playable.look(page, 0, 450)
 		dug = playable.dig_nodes(page, console)
 		# Proxy mode starves the internal server on SwiftShader (steps lag by
 		# tens of seconds; docs/wasm-issues/06-first-playable-gate-results.md),
@@ -248,6 +249,7 @@ def scenario_restore(browser: Browser, base: str, extra: str,
 		assert dug >= 1, "no dig reached the server after the restore"
 
 		assert not errors, {"pageErrors": errors, "console": console[-30:]}
+		check_draws(console)
 		print(f"context restore: dug {dug} after the restore")
 	finally:
 		page.close()
@@ -260,8 +262,17 @@ def scenario_webgl1(browser: Browser, base: str, extra: str) -> None:
 	try:
 		info = page.evaluate("Module.luantiWebGLInfo")
 		assert info and info["version"] == 1, info
+		# The engine may only fail once it draws the world, or when it changes
+		# the render scale, and says so in the launcher, not as a page error.
+		page.wait_for_timeout(5000)
+		before = page.evaluate("Module.luantiPerf.cursor()")
 		page.wait_for_timeout(3000)
+		assert page.evaluate("Module.luantiPerf.cursor()") > before, \
+			{"frames": before, "console": console[-30:]}
+		colours = canvas_colours(page)
+		assert colours >= 8, f"canvas looks blank ({colours} colours)"
 		assert not errors, {"pageErrors": errors, "console": console[-30:]}
+		check_draws(console)
 		print("WebGL1 fallback passed:", info)
 	finally:
 		page.close()
@@ -320,6 +331,7 @@ def scenario_render(browser: Browser, base: str, extra: str,
 		page.wait_for_function(
 			"document.pointerLockElement === Module.canvas", timeout=30_000)
 		assert not errors, {"pageErrors": errors, "console": console[-30:]}
+		check_draws(console)
 		print(f"render mode {info['render']}: {colours} colours, "
 			f"{after - before} frames after resize to {size}, pointer lock ok")
 	finally:

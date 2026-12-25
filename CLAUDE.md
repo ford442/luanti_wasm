@@ -62,6 +62,8 @@ node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; i
 node --test util/wasm/test_workshop.mjs       # mod workshop: mod store, import rules, Lua error parsing
 python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"        # mod workshop: write, Run, place, reload; --scenario node|error|shared|cold
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
+python3 util/wasm/test_webgl_context.py --render proxy                                   # context loss/restore, WebGL1, resize, pointer lock; also --render offscreen
+python3 util/wasm/test_proxy_calls.py                                                    # do synchronous proxied calls wait? needs the SDK, no engine build; --without-fix probes a new SDK
 python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"  # 2 GiB refused -> still starts
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
 python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"      # world SQLite on OPFS: IDBFS migration, reload, two-tab refusal, export/import
@@ -116,6 +118,8 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `CMakePresets.json` | "Emscripten" preset (toolchain + flags) |
 | `src/CMakeLists.txt` | `EMSCRIPTEN` branches (~lines 335, 548, 811); link flags and the `luanti_packages` target |
 | `cmake/Modules/WasmWebFiles.cmake` | The one list of the page's files (launcher scripts, copied assets); the build writes `web-files.json` from it and `build_packages.py`/`package_demo.py`/`deploy_1ink.py` read that |
+| `cmake/Modules/WasmProxyWaitFix.cmake` | Backport of an Emscripten fix (6.0.0-6.0.10 let synchronous proxied calls return early, which corrupted memory in `?render=proxy`); delete it once the pinned SDK is 6.0.11 or later |
+| `util/wasm/gl_console.py` | The check every browser test that draws a world ends with: no draw without its data in the console |
 | `util/wasm/packages.json`, `build_packages.py` | Source of truth for the streamed asset packages (core, one per game, songs) → `assets/<name>.<hash>.data` + `asset-manifest.json` |
 | `client/web/packages.js`, `service-worker.js` | Package loader (a `--pre-js`) and the versioned, narrow service worker |
 | `src/porting_emscripten.cpp/h` | IDBFS mount, persistence dirty-mark/service (`emscripten_mark_persistence_dirty()`) |

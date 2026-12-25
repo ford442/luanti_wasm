@@ -547,10 +547,12 @@ interface LuantiModule {
 	luantiUnpauseAudio?: (reason?: string) => number;
 	/** runtime_media.js: fetch media sets on demand for mods (core.web_media_request). */
 	luantiRuntimeMedia?: LuantiRuntimeMedia;
-	/** Render overrides read by CIrrDeviceSDL_web.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`). */
+	/** Render overrides read by CIrrDeviceSDL_web.cpp (`?webgl=`, `?render=`, `?swapsleep=`, `?glrestore=`, `?desync=`) and OpenGL/Driver.cpp (`?checkdraws=`). */
 	luantiWebGL?: {
 		/** Ask for a desynchronized (low-latency) context; `luantiWebGLInfo.desynchronized` says whether it was granted. */
 		desynchronized?: boolean;
+		/** Log the first draw that needs more vertices or indices than its buffer objects hold. */
+		checkDraws?: boolean;
 		major?: 1 | 2;
 		render?: "proxy" | "offscreen" | "auto";
 		swapSleepMs?: number;
@@ -594,7 +596,7 @@ interface LuantiModule {
 		lto: boolean;
 		/** "default" unless configured with -DWASM_MALLOC=. */
 		malloc: string;
-		/** Linked with `-sFULL_ES2` (client-side array emulation); `-DWASM_FULL_ES2=OFF` turns it off. */
+		/** Linked with `-sFULL_ES2` (client-side array emulation); off unless built with `-DWASM_FULL_ES2=ON`. */
 		fullEs2?: boolean;
 		/** Bytes: the -sINITIAL_MEMORY / -sMAXIMUM_MEMORY the binary was linked with. */
 		initialMemory: number;
@@ -647,7 +649,13 @@ interface LuantiModule {
 }
 
 /** Raw Wasm exports are available before Emscripten initializes the runtime. */
-declare var wasmExports: { luanti_set_memory_ceiling(bytes: number): void };
+declare var wasmExports: {
+	luanti_set_memory_ceiling(bytes: number): void;
+	/** Only with `-sSTACK_OVERFLOW_CHECK=2` (EmscriptenDebug). */
+	__set_stack_limits?: (base: number, end: number) => void;
+	emscripten_stack_get_base(): number;
+	emscripten_stack_get_end(): number;
+};
 
 interface LuantiWebConfig {
 	serverListUrl: string;
