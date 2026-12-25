@@ -220,7 +220,12 @@ they live:
 `--engine firefox --browser PATH` drives a Playwright Firefox build instead of
 Chrome. `--game devtest` runs the same gate against the bare engine sandbox
 instead of the showcase, which is the useful comparison when a failure might be
-content-specific.
+content-specific. `--render proxy|offscreen` and `--webgl 1|2` pin the render
+mode and the WebGL version.
+
+Like every browser test that draws a world, it fails when the console says that
+a draw did not have its data (`util/wasm/gl_console.py`). Add `?checkdraws=1` to
+the URL to find out which one.
 
 Every run also prints the engine's stall record for the session
 (`Module.luantiPerf`: the longest server step, and the worst Lua callback batch
@@ -239,6 +244,24 @@ OPFS:
 
 ```bash
 python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"
+```
+
+Context loss and restore, the WebGL1 fallback, resizing and pointer lock have
+their own test, which CI runs in both render modes:
+
+```bash
+python3 util/wasm/test_webgl_context.py --render proxy
+python3 util/wasm/test_webgl_context.py --render offscreen
+```
+
+`test_proxy_calls.py` needs the SDK but no engine build. It checks that a
+synchronous call to the browser main thread waits for its result, which the
+pinned SDK gets wrong without `cmake/Modules/WasmProxyWaitFix.cmake`
+(`wasm_porting.md`, "Proxied calls that returned early"). Run it with
+`--without-fix` when moving to another SDK:
+
+```bash
+python3 util/wasm/test_proxy_calls.py
 ```
 
 What the automation cannot decide stays manual: how the game feels to walk
@@ -392,7 +415,7 @@ pushes, and manual dispatches, in three parts:
   packaging tool tests, and the launcher join flow with a stand-in engine.
 - **Release build:** installs Emscripten 6.0.3, builds the client (and the
   native server for the proxy join test), packages the result, and uploads it
-  as a 14-day artifact.
+  as a 14-day artifact. It first runs the synchronous proxied call test.
 - **One job per browser test** on that build. A failing test does not stop the
   others, and "Re-run failed jobs" repeats only the test (the build artifact is
   kept for 7 days).
@@ -474,6 +497,11 @@ introduced, close old tabs, clear site data, and hard-refresh once.
   either render mode. It is off by default until input-to-photon latency has
   been measured with and without it on real hardware;
   `Module.luantiWebGLInfo.desynchronized` says whether it was granted.
+- `?checkdraws=1` compares every mesh draw with the size of the data uploaded
+  for it and logs the first one that needs more: its buffers, material, texture
+  and call stack (`EmscriptenProfile` keeps the function names). It makes no GL
+  calls. `opengl_debug` waits for `glGetError` all the time in the proxied
+  render mode, which hides timing bugs.
 - On a WebGL2 context, post-processing (`enable_post_processing`) and
   mipmaps (`mip_map`) default to on; on WebGL1 (`?webgl=1`, or a browser
   without WebGL2) they stay off, as on Android. Bloom, volumetric light, auto

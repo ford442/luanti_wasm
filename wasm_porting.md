@@ -72,7 +72,7 @@ the authority on flags.
 - The proxy is hardened for public exposure (connection caps, shared rate limit, Origin and port/server-list allowlists, health and metrics, Docker + Caddy recipe), has an outside-in deployment check (`npm run check`), and the launcher probes it before starting the engine. The public acceptance test and its manual workflow exist. A deployed TLS proxy, the acceptance run against a consenting public server, and the first join-to-first-position / head-of-line measurement (`util/wasm/proxy/README.md`) are still outstanding.
 - Full world persistence acceptance across Chrome/Edge/Firefox is outstanding (the world library test runs in Firefox as a non-gating CI step).
 - Touch-only play and gamepad delivery are checked on Chrome device emulation (`util/wasm/test_touch_input.py`); hit targets and the soft keyboard covering the text field still need a real phone.
-- Some CI steps are non-gating until they have run green there: the WebGL context tests in both render modes, the frame-time benchmark and the allocator trial. The other numbers under "Appendix: Flag Matrix" were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
+- Some CI steps are non-gating: the frame-time benchmark, the allocator trial and the world library in Firefox. The other numbers under "Appendix: Flag Matrix" were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
 - Performance follow-ups are listed under "Not yet done".
 
 ### Upstream base
@@ -1115,7 +1115,8 @@ the CMake file wins; fix this table.
 | `-sUSE_SDL=2` | Emscripten's SDL2 port (compile and link) |
 | `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1` | Emscripten's zlib and Freetype ports (compile and link) |
 | `-sUSE_OGG=1`, `-sUSE_VORBIS=1` | Ogg and Vorbis ports, when sound is enabled (`ENABLE_SOUND=TRUE` in the preset) |
-| `-sFULL_ES2=1` (`WASM_FULL_ES2`, default ON), `-sMAX_WEBGL_VERSION=2` | Client-side array emulation (not needed by the driver, see "FULL_ES2 audit"; `-DWASM_FULL_ES2=OFF` drops it); allow WebGL2 contexts |
+| `-sMAX_WEBGL_VERSION=2` | Allow WebGL2 contexts |
+| `-sFULL_ES2=1` | Only with `-DWASM_FULL_ES2=ON` (default OFF): client-side array emulation, which the driver does not need, see "FULL_ES2 audit" |
 | `-sPROXY_TO_PTHREAD=1` | Run the synchronous application `main` on a worker |
 | `-sOFFSCREEN_FRAMEBUFFER=1` | Intermediate FBO that `emscripten_webgl_commit_frame()` presents |
 | `-sALLOW_MEMORY_GROWTH=1` | Grow the heap dynamically |
@@ -1630,14 +1631,11 @@ behaviour. `?glrestore=fail` makes every rebuild fail, which is how
 `test_webgl_context.py --scenario lose` tests that path. `--scenario restore`
 loses and restores the context, then checks for no reload, a drawn world, no
 stale-object WebGL warnings, a dig the server logs, and the saved world. On
-SwiftShader (2026-11-19) it passed: 170 → 195 colours, 2 digs. The dig was the
-flaky part in proxy mode, because the internal server starved until the world
-databases moved to OPFS (see "Frame-time baseline"); a control run with no
-context loss also once saw no dig. In offscreen mode (2026-12-18, SwiftShader,
-4 cores) the scenario passed: 144 → 170 colours, no stale-object warnings, 1
-dig. In proxy mode the restore part passed but no dig reached the server
-afterwards, at this branch and at `a137e9c` before it, so that dig failure is
-not caused by the restore changes.
+SwiftShader it passes in both modes (2026-12-25). The dig used to fail in
+either mode, with or without a context loss, and it was the test's fault: it
+turned the view down by 40 units, taken for more than a quarter turn, but
+`mouse_sensitivity` makes that 8 degrees, so there was only something to dig
+when the random spawn faced a slope. It now aims at the ground a step away.
 
 ### FULL_ES2 audit
 
@@ -1646,8 +1644,8 @@ arrays, which WebGL does not: `glVertexAttribPointer` with no buffer bound and
 `glDrawElements` with an index pointer. It does so by tracking every attribute
 call in JS, looping over all `MAX_VERTEX_ATTRIBS` slots before and after every
 draw (`GL.preDrawHandleClientVertexAttribBindings` and its post twin), and, for
-a client array, uploading it to a temporary VBO. In proxy render mode this is
-why draw calls are proxied synchronously (see "Render thread").
+a client array, uploading it to a temporary VBO. It does not change how draws
+are proxied: they are asynchronous either way.
 
 **Does anything draw from client memory?** Not in the web build of the GLES2
 driver. Every call site, in `irr/src/OpenGL/Driver.cpp` (the only GLES2 draw
@@ -1656,7 +1654,7 @@ here, and `src/` makes no GL calls of its own):
 
 | Call site | Vertex data | Index data |
 |-----------|-------------|------------|
-| `drawBuffers()` (every mesh; `setMinHardwareBufferVertexCount(1)` puts every buffer on a VBO) | the mesh's VBO, `verticesBase` 0 | its element VBO; if both share one buffer object it falls through to the next row |
+| `drawBuffers()` (every mesh; `setMinHardwareBufferVertexCount(1)` puts every buffer on a VBO) | the mesh's VBO, `verticesBase` 0 | its element VBO |
 | `drawGeneric()` (`drawVertexPrimitiveList`, 2D lists) | `bindClientVertexBuffer()` uploads to `ClientVertexVBO`, then `vertices = nullptr` | `bindClientIndexBuffer()` uploads to `ClientIndexVBO`, then `indexList = nullptr` |
 | `drawArrays()` (2D lines, quads, 3D lines) | `bindClientVertexBuffer()` | none |
 | `drawElements()` (`draw2DImageBatch`) | `bindClientVertexBuffer()` | `bindClientIndexBuffer()` |
@@ -1664,27 +1662,45 @@ here, and `src/` makes no GL calls of its own):
 
 `beginDraw()` is entered with `verticesBase == 0` in every row, so each
 `glVertexAttribPointer` carries an offset into a bound `ARRAY_BUFFER`, and
-`glDrawElements` an offset into a bound `ELEMENT_ARRAY_BUFFER`. The
-`verticesBase != 0` branches in `beginDraw()` are leftovers of the
-client-memory days. The context-restore code (`luanti_offscreen_replace_context`,
+`glDrawElements` an offset into a bound `ELEMENT_ARRAY_BUFFER`. The web
+branches for `verticesBase != 0` in `beginDraw()`, left over from the
+client-memory days, are gone; it asserts 0 there. The context-restore code (`luanti_offscreen_replace_context`,
 `restoreEmscriptenContextState`) already tolerates a build without the
 emulation: it touches `clientBuffers` and `generateTempBuffers` only when they
 exist.
 
-**Status: the flag is still on.** `-DWASM_FULL_ES2=OFF` links without it, and
-`Module.luantiBuild.fullEs2` says which kind of build a page is running. The
-default has not been flipped because a missed path does not fail loudly: WebGL
-raises `INVALID_OPERATION` and the draw is silently skipped, and this port's
-history is full of exactly that kind of rendering bug (black wedges, stale
-buffers). Reading the code is not the verification the change needs, and the
-measurement (frame time with and without) has not been taken. To finish it:
-configure two builds, `-DWASM_FULL_ES2=OFF` and the default, then for each of
-`?webgl=1`, `?webgl=2`, `?render=proxy` and `?render=offscreen` run
-`test_first_playable.py` (it compares screen colours before and after a dig, so
-a black or half-drawn scene fails) and `bench_frame_time.py`. If every cell
-passes and the frame time does not regress, change the default to OFF. The
-flag is a link-time property of the one `luanti.wasm`, so it cannot be kept for
-WebGL1 only: either every cell passes or it stays on.
+**Status: off by default since 2026-12-25.** `-DWASM_FULL_ES2=ON` links with
+it, and `Module.luantiBuild.fullEs2` says which kind of build a page is
+running. A missed path would not fail loudly (WebGL raises
+`INVALID_OPERATION` and skips the draw), so the default waited for this
+matrix: two Release links of the same objects, `test_first_playable.py` (all
+eight cells passed: 8 nodes placed, 6 dug, saved, and entered again after a
+reload) and `bench_frame_time.py` (three runs per cell, ON and OFF
+alternating; SwiftShader, 4 cores; medians, with the range of the runs).
+
+| Cell | first playable, ON / OFF | frame p50 ms, ON | frame p50 ms, OFF | frame p95 ms, ON / OFF |
+|------|--------------------------|------------------|-------------------|------------------------|
+| WebGL2, proxy | pass / pass | 103.8 (100.8-141.2) | 114.3 (98.0-117.5) | 137.7 / 151.5 |
+| WebGL2, offscreen | pass / pass | 90.2 (70.7-100.6) | 78.3 (73.5-101.1) | 116.3 / 108.4 |
+| WebGL1, proxy | pass / pass | 102.0 (88.5-120.3) | 104.6 (90.5-111.4) | 135.9 / 142.9 |
+| WebGL1, offscreen | pass / pass | 66.0 (62.9-78.7) | 70.8 (67.2-74.1) | 91.9 / 99.5 |
+
+The host was noisy: one cell varies more between its own runs than between ON
+and OFF. Over the 12 pairs, the mean frame time OFF / ON is 0.998 (standard
+deviation 0.083), so there is no regression, and no gain to see either. At
+320x180, where drawing pixels costs less, six WebGL2 pairs give 0.968
+(standard deviation 0.058). Not measured on a real GPU.
+
+Neither mode logged a WebGL error about a draw. WebGL1 with proxied GL logs one
+`INVALID_ENUM: texParameter: invalid parameter name`, ON and OFF alike.
+
+The WebGL1 cells first failed in both links with `Failed to create the texture
+"lowres_depth"`: the driver looked for `GL_OES_depth_texture`, which WebGL1
+calls `WEBGL_depth_texture`, so a world drawn at a reduced render scale (the
+default start on a software renderer) could not get its depth buffer.
+`DriverGLES2.cpp` accepts the WebGL name now. The `webgl1` scenario of
+`test_webgl_context.py` had not noticed, because it never checked that frames
+were being drawn; it does now.
 
 ### Thread pool sizing
 
@@ -1745,7 +1761,7 @@ WebGL context; `?render=proxy|offscreen|auto` overrides it per page load, and
 
 | Mode | WebGL owner | GL calls | Presenting a frame |
 |------|-------------|----------|--------------------|
-| `proxy` | browser main thread | proxied from the engine worker (draw calls synchronously under `-sFULL_ES2`) | `emscripten_webgl_commit_frame()` blits the `OFFSCREEN_FRAMEBUFFER` FBO |
+| `proxy` | browser main thread | proxied from the engine worker: draws and state asynchronously, calls that return something synchronously ("Proxied calls that returned early") | `emscripten_webgl_commit_frame()` blits the `OFFSCREEN_FRAMEBUFFER` FBO |
 | `offscreen` | engine worker, on an `OffscreenCanvas` it creates | direct | `transferToImageBitmap()` posted to `client/web/present.js`, shown through a `bitmaprenderer` context on `requestAnimationFrame` |
 | `auto` | `offscreen` if the browser can create the worker context, otherwise `proxy` | | |
 
@@ -1844,16 +1860,133 @@ screenshots every 2.5 s: terrain stays drawn in both modes with
 post-processing alone and with bloom, volumetric light, auto exposure, tone
 mapping and FXAA together (`docs/wasm-issues/images/webgl2-post-processing.jpg`).
 The `RuntimeError: null function` that forced-on post-processing used to
-raise in proxy mode (2026-11-11) did not happen at this revision. The colour
+raise in proxy mode (2026-11-11) was not post-processing's: see "Proxied
+calls that returned early". The colour
 targets are `RGB10_A2` (`post_processing_texture_bits` 10) with a
 `DEPTH_COMPONENT24` depth texture; bloom and exposure use `RGBA16F`, which
 needs `EXT_color_buffer_float` (enabled by Emscripten's `GL.initExtensions()`
 whenever the browser offers it; without it the engine skips bloom and
 exposure with a warning). Frame times are in "Frame-time baseline".
 
-Proxy mode logs a few `glDrawElements: Insufficient buffer size` WebGL
-warnings per session with post-processing on or off (offscreen: none). Its
-source is not found yet.
+The few `glDrawElements: Insufficient buffer size` WebGL warnings per session
+that proxy mode logged (offscreen: none) had the same cause, and are gone.
+
+### Proxied calls that returned early
+
+Fixed 2026-12-25. This was the memory corruption of the proxied render mode:
+the `EmscriptenProfile` build that aborted within seconds, the
+`glDrawElements: Insufficient buffer size` warnings, and the occasional
+`RuntimeError: function signature mismatch` or `null function`.
+
+**Cause.** A bug in Emscripten 6.0.0 to 6.0.10; the pinned SDK is 6.0.3. A
+synchronous proxied call goes through
+`emscripten_sync_run_in_main_runtime_thread()`
+(`system/lib/pthread/proxying_legacy.c`), which puts the call record
+(function, arguments, result) on the caller's **stack** and then sleeps on a
+futex in that record until the main thread sets `operationDone`. In those
+releases the sleep is
+
+	do { r = emscripten_futex_wait(&call->operationDone, 0, timeout); }
+	while (r == EINTR && timeoutMSecs > 0);
+
+so any wake-up ends it, whether or not `operationDone` is set. A stray one is
+always on its way: the main thread first sets `operationDone` and then wakes
+the futex. A caller that sees the flag before the wake returns, makes its next
+synchronous call with the record at the same stack address, and that sleep is
+ended by the wake that was meant for the previous one. The caller then
+
+- goes on without its result. `glGenBuffers` leaves the name 0, so
+  `OGLBufferObject::upload()` returns without uploading, while the hardware
+  buffer is marked up to date. The mesh is drawn from buffer 0: `Insufficient
+  buffer size` on Release, and on an ASSERTIONS build with `-sFULL_ES2` the
+  assertion `must use array buffers when using element buffer`, which aborts.
+- reuses the stack the record is in. The main thread reads the record later:
+  another function pointer (`function signature mismatch`, `null function`,
+  `table index is out of bounds`) or another result address, which it writes
+  to. That is the corruption that ended in `abort()`.
+
+Upstream introduced it in
+[emscripten#26849](https://github.com/emscripten-core/emscripten/pull/26849)
+(6.0.0) and fixed it in
+[emscripten#27755](https://github.com/emscripten-core/emscripten/pull/27755)
+(6.0.11) by looping until `operationDone` is set. 3.1.61, on which much of
+this port was developed, and 5.0.7 have a correct loop. In offscreen mode GL
+does not go through this function. Native builds have no such call, so the fix
+is not in shared driver code. The project's own futex users
+(`sqlite_vfs_opfs.cpp`, `library_opfs_vfs.js`) check their condition again
+after every wake.
+
+**Evidence** (SwiftShader, headless Chrome 159, 4 cores, the 30 s benchmark
+path with `?render=proxy`). The race is narrow, so the engine was also linked
+with the SDK's own `proxying_legacy.c` plus a 50 µs pause between "set
+`operationDone`" and "wake", and a counter of sleeps that ended early:
+
+| Build | Runs | Early returns | Result |
+|-------|------|---------------|--------|
+| Profile, SDK as is | 1 | not counted | clean (the race did not hit) |
+| Profile, SDK as is, counted | 2 | 0 and 2, both in `glGenBuffers` | ran to the end |
+| Profile, SDK, widened race | 3 | 40 or more each (the counter's log limit) | all died: the `FULL_ES2` assertion, `function signature mismatch` then `abort()`, `abort()` |
+| Release, SDK, widened race | 3 | 40 or more each | all died with `function signature mismatch`; two also logged `Insufficient buffer size` |
+| Profile, widened race **and the fix** | 1 | 0 | clean |
+| Release, widened race **and the fix** | 2 | 0 | clean |
+| Profile, the fix, no `FULL_ES2` (as committed) | 5 | not counted | clean; the only WebGL console lines are Chrome's "GPU stall due to ReadPixels" performance notes |
+
+With `?checkdraws=1`, the first bad draw of a widened Release run was
+`Vertices: VBO 0 holds 0 of 320 bytes; indices: VBO 31010 holds 24 of 24
+bytes`: the vertex buffer's `glGenBuffers` had returned early.
+`function signature mismatch` came in the same frame and `Insufficient buffer
+size` within two seconds. With `opengl_debug` on instead, the same build ran to the end:
+its `glGetError` after every step waits for the main thread, which hides the
+race.
+
+Outside the engine, a loop of synchronous calls on the untouched SDK returned
+early once in 1.2 million calls on an idle page. With stray wakes sent on
+purpose, two calls in five or more returned early without the fix, and none
+of 3,774 with it (`util/wasm/test_proxy_calls.py`).
+
+**Fix.** `cmake/Modules/WasmProxyWaitFix.cmake` compiles the SDK's own
+`proxying_legacy.c` with upstream's corrected loop and links it into the
+engine in place of the archive's copy. It does nothing on an SDK without the
+bug, and stops the configure if an affected SDK's source is not what it
+expects. Moving the pinned SDK to 6.0.11 or later makes it unnecessary; delete
+it then. `test_proxy_calls.py` (CI: "Test synchronous proxied calls") builds a
+small probe through the module, and `--without-fix` shows whether an SDK still
+needs it.
+
+**What was ruled out.** Which GL calls the 6.0.3 glue proxies asynchronously
+with a pointer argument (`system/lib/gl/webgl1.c`, `webgl2.c`), since the
+caller may have freed the memory by the time the main thread reads it:
+
+| Calls | Pointer | Safe? |
+|-------|---------|-------|
+| `glVertexAttribPointer`, `glVertexAttribIPointer`, `glDrawElements`, `glDrawRangeElements`, `glDrawElementsInstanced` | passed through | yes: always an offset into a bound buffer here ("FULL_ES2 audit") |
+| `glBufferData`, `glBufferSubData`, `glTexImage2D`, `glTexSubImage2D`, `glUniform{1,2,3,4}{f,i}v`, `glUniformMatrix{2,3,4}fv` | copied to the heap below 256 KiB, freed after the call; a larger one makes the call synchronous | yes |
+| every other call with a pointer (`glGen*`, `glDelete*`, `glTexImage3D`, `glCompressedTex*`, `glDrawBuffers`, ...) | passed through, synchronous | only if synchronous calls wait, which was the bug |
+
+Draws are asynchronous with or without `-sFULL_ES2`: libGL is not built in a
+`FULL_ES2` variant. Two other leads were not it either: "vertex and index
+data share one buffer object" was never logged, and `drawBuffers()` ignoring
+the result of `updateHardwareBuffer()` only matters when an upload fails,
+which none did.
+
+**Watching for it.** The browser tests that enter a world fail on
+`Insufficient buffer size`, `no ARRAY_BUFFER is bound` and the `?checkdraws=1`
+report (`util/wasm/gl_console.py`).
+
+**AddressSanitizer is not practical here** (tried 2026-12-25, SDK 6.0.3, so
+there is no preset for it). With `-fsanitize=address` on every target,
+`luanti.wasm` is 160 MB, and the renderer process grew past 5 GB and crashed
+while the page loaded; V8's lazy and baseline-only compilation did not help.
+With the checks turned into calls (`-mllvm
+-asan-instrumentation-with-call-threshold=0`) it loads, but a devtest world took
+three minutes to enter and the page was still at "Entering world…" 200 s
+later, too slow to hit a race. `EmscriptenDebug` (`SAFE_HEAP`) enters the same
+world in 35 s. It reported nothing, with or without the fix, and is not
+expected to: it checks that an address is in the heap and aligned, not whose
+memory it is, and a reused stack record is valid memory. It did not start at all
+before: `startup.js` publishes the memory ceiling before the runtime sets the
+stack limits that `-sSTACK_OVERFLOW_CHECK=2` compares with, so it now sets them
+first.
 
 ### AudioWorklet investigation (#138)
 
@@ -1968,13 +2101,10 @@ Changes measured in these rows besides the render mode:
 
 The 2026-12-12 rows are two runs each, on a 4-core host, so compare them
 with each other and not with the 8-core rows. They use the Release build.
-The `EmscriptenProfile` build now aborts within seconds in proxy mode once
-the server keeps up: "glDrawElements: Insufficient buffer size", then
-`abort()`. It does that with the dummy backend too, which does no SQLite
-I/O, so this is heap corruption in the proxied-GL path that the ASSERTIONS
-allocator catches, not the database. On Release, one dummy run failed once
-with `RuntimeError: function signature mismatch` and passed on retry; the
-cause is not known.
+The `EmscriptenProfile` build aborted within seconds in proxy mode at the
+time, and one Release run with the dummy backend failed with `RuntimeError:
+function signature mismatch`. That was the SDK bug in "Proxied calls that
+returned early", fixed since.
 
 - **Before** (`c6d39a5`, IDBFS), the server starved as in the first rows:
   0.77 and 4.63 steps/s, with gaps of 5.0 and 3.3 s. The camera stayed near
