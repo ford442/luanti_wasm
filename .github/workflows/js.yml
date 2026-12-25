@@ -14,6 +14,10 @@ on:
       # util/wasm/check_module_contract.mjs reads the C++ side of the Module contract.
       - 'src/**'
       - 'irr/src/**'
+      # Read by the unit tests and util/wasm/test_demo_tools.py.
+      - 'irr/include/**'
+      - 'cmake/Modules/WasmWebFiles.cmake'
+      - 'doc/lua_api.md'
       - 'eslint.config.js'
       - 'package.json'
       - 'package-lock.json'
@@ -26,6 +30,10 @@ on:
       # util/wasm/check_module_contract.mjs reads the C++ side of the Module contract.
       - 'src/**'
       - 'irr/src/**'
+      # Read by the unit tests and util/wasm/test_demo_tools.py.
+      - 'irr/include/**'
+      - 'cmake/Modules/WasmWebFiles.cmake'
+      - 'doc/lua_api.md'
       - 'eslint.config.js'
       - 'package.json'
       - 'package-lock.json'
@@ -40,7 +48,7 @@ concurrency:
 
 jobs:
   check:
-    name: ESLint, tsc and proxy tests
+    name: ESLint, tsc and unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -74,6 +82,13 @@ jobs:
 
       - name: Proxy tests
         run: npm test
+
+      # Every util/wasm/test_*.mjs: the browser scripts' logic, without a build.
+      - name: Web client unit tests
+        run: npm run test:web
+
+      - name: Packaging and deployment tool tests
+        run: python3 util/wasm/test_demo_tools.py
 
       # Catches a broken Compose file (bad interpolation, a missing required
       # variable, invalid YAML) without a public host. It does not start Caddy
