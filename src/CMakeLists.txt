@@ -854,11 +854,10 @@ if(BUILD_CLIENT)
 		# -sFULL_ES2 emulates client-memory vertex and index arrays: every draw
 		# loops over all 16 attribute slots before and after, and every attribute
 		# call is mirrored in JS. The GLES2 driver on the web never draws from
-		# client memory (it uploads to its own VBOs first: wasm_porting.md, "FULL_ES2
-		# audit"), so the emulation should be dead weight. Still ON by default
-		# until a build without it has passed the browser gates in both WebGL
-		# versions and both render modes; OFF is -DWASM_FULL_ES2=OFF.
-		option(WASM_FULL_ES2 "Link with -sFULL_ES2=1 (client-side array emulation)" ON)
+		# client memory (it uploads to its own VBOs first), and a build without the
+		# emulation passes in both WebGL versions and both render modes
+		# (wasm_porting.md, "FULL_ES2 audit").
+		option(WASM_FULL_ES2 "Link with -sFULL_ES2=1 (client-side array emulation)" OFF)
 		if(WASM_FULL_ES2)
 			set(WASM_BUILD_FULL_ES2 true)
 		else()
