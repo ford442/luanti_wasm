@@ -21,6 +21,7 @@ on:
       - 'games/spire_tunnel/**'
       - 'irr/**'
       - 'lib/**'
+      - 'package.json'
       - 'src/**'
       - 'textures/**'
       - 'util/wasm/**'
@@ -42,6 +43,7 @@ on:
       - 'games/spire_tunnel/**'
       - 'irr/**'
       - 'lib/**'
+      - 'package.json'
       - 'src/**'
       - 'textures/**'
       - 'util/wasm/**'
@@ -62,8 +64,48 @@ env:
   BROTLI_VERSION: '1.1.0'
 
 jobs:
+  # Everything that needs no engine build, so it reports in minutes and a
+  # failure here does not stop the build and the browser tests.
+  checks:
+    name: Checks without a build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out Luanti
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: util/wasm/proxy/package-lock.json
+
+      - name: Install browser and size report dependencies
+        run: python3 -m pip install --user "playwright==$PLAYWRIGHT_VERSION" "brotli==$BROTLI_VERSION"
+
+      - name: Test deployment tools
+        run: python3 util/wasm/test_demo_tools.py
+
+      # Every util/wasm/test_*.mjs: the world library and its archive
+      # validation, the mod workshop, the startup checks, the WebGL context
+      # report, the performance sampler, audio unlock and persistence.
+      - name: Web client unit tests
+        run: npm run test:web
+
+      - name: Install the proxy's dependencies
+        run: npm ci --prefix util/wasm/proxy
+
+      # The launcher's join flow in Chrome without the engine: the real shell
+      # page, launcher scripts and network.js against the real proxy (hosted
+      # region shown, proxy probed before the engine starts, refused origin /
+      # dead proxy / refused target / proxy lost mid-session, expired or missing
+      # proxy config).
+      - name: Launcher join flow in Chrome (stand-in engine)
+        run: python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"
+
   release:
-    name: Release build and browser smoke
+    name: Release build
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -92,27 +134,10 @@ jobs:
           emcc --version
 
       # brotli is only used by util/wasm/size_report.py for the Brotli column
-      # of the size log; without it the log says so and carries on.
-      - name: Install browser smoke dependency
+      # of the size log; without it the log says so and carries on. Playwright
+      # is for the startup benchmarks of the mimalloc trial below.
+      - name: Install size report and benchmark dependencies
         run: python3 -m pip install --user "playwright==$PLAYWRIGHT_VERSION" "brotli==$BROTLI_VERSION"
-
-      - name: Test deployment tools
-        run: python3 util/wasm/test_demo_tools.py
-
-      - name: Test the world library and archive validation
-        run: node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs
-
-      - name: Test the mod workshop's mod store and error reports
-        run: node --test util/wasm/test_workshop.mjs
-
-      - name: Test the startup checks (SIMD, shared-memory ceiling)
-        run: node --test util/wasm/test_startup.mjs
-
-      - name: Test the WebGL context report (read-back attributes, software renderer)
-        run: node --test util/wasm/test_webgl_info.mjs
-
-      - name: Test the performance sampler and adaptive render scale
-        run: node --test util/wasm/test_perf.mjs
 
       - name: Build libzip for Emscripten
         shell: bash
@@ -149,30 +174,12 @@ jobs:
           fi
           cmake --preset Emscripten "${extra[@]}"
 
-      # The proxy join test (below) needs a native luantiserver and the proxy's
-      # one dependency. The server is a Release, server-only, RUN_IN_PLACE build
-      # of this commit's sources, cached on everything that goes into the binary
-      # (builtin/ and the games are read from the checkout at run time). It is
-      # built here, before the long WebAssembly build, so a broken server build
-      # fails fast. A cache hit skips the apt install and the build.
-      - name: Set up Node.js for the proxy
-        uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: util/wasm/proxy/package-lock.json
-
-      - name: Install the proxy's dependencies
-        run: npm ci --prefix util/wasm/proxy
-
-      # The launcher's join flow in Chrome without the engine: the real shell
-      # page, launcher scripts and network.js against the real proxy (hosted
-      # region shown, proxy probed before the engine starts, refused origin /
-      # dead proxy / refused target / proxy lost mid-session, expired or missing
-      # proxy config). Seconds, so it runs before the long build.
-      - name: Launcher join flow in Chrome (stand-in engine)
-        run: python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"
-
+      # The proxy join test needs a native luantiserver. It is a Release,
+      # server-only, RUN_IN_PLACE build of this commit's sources, cached on
+      # everything that goes into the binary (builtin/ and the games are read
+      # from the checkout at run time). It is built here, before the long
+      # WebAssembly build, so a broken server build fails fast. A cache hit
+      # skips the apt install and the build.
       - name: Cache the native server
         id: native-server
         uses: actions/cache@v5
@@ -202,133 +209,19 @@ jobs:
           source "$EMSDK_DIR/emsdk_env.sh"
           cmake --build build-wasm --parallel 2
 
-      - name: Service worker regression tests in Chrome
-        run: python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)"
+      # What the browser-test jobs run. A tar keeps the server's executable bit.
+      # Kept long enough that a failed test job can be re-run without building
+      # the engine again.
+      - name: Pack the build for the browser tests
+        run: tar -cf wasm-build.tar build-wasm/bin bin/luantiserver
 
-      - name: Smoke generated client in Chrome
-        run: python3 util/wasm/test_client_browser.py --browser "$(command -v google-chrome)"
-
-      - name: Streamed asset packages and offline start in Chrome
-        run: python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"
-
-      # The showcase songs are runtime media: nothing is downloaded until a
-      # listener needs it, one download at a time, and the audio context
-      # survives hide/show and pause. wasm_porting.md, "Runtime media".
-      - name: Runtime media (song fetch path) and audio unlock in Chrome
-        run: python3 util/wasm/test_runtime_media_browser.py --browser "$(command -v google-chrome)"
-
-      # A browser that refuses the 2 GiB shared-memory ceiling must still
-      # reach the launcher (and a world) on the same luanti.wasm, and one that
-      # grants nothing must say why. wasm_porting.md, "Heap ceiling probe".
-      - name: Shared-memory ceiling fallback in Chrome
-        run: python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"
-
-      - name: World library (create, export, delete, import, share link) in Chrome
-        run: python3 util/wasm/test_worlds_browser.py --browser "$(command -v google-chrome)"
-
-      # Write a mod, Run it, place its node, reload; Lua errors at their line;
-      # ?mod= links; nothing of it downloaded before it is opened.
-      - name: Mod workshop in Chrome
-        run: python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
-
-      # World databases on OPFS: the one-time move from IDBFS (backup and
-      # verified copies), a node that survives a reload, two tabs on one
-      # world refused without harm, and export/import on OPFS.
-      # wasm_porting.md, "World databases on OPFS".
-      - name: World databases on OPFS (migration, reload, two tabs) in Chrome
-        run: python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"
-
-      # Firefox covers the library flow without entering a world (headless
-      # Firefox on the runner has no WebGL). Not a gate until it has run
-      # green here.
-      - name: World library in Firefox (non-gating)
-        continue-on-error: true
-        run: |
-          python3 -m playwright install firefox
-          python3 util/wasm/test_worlds_browser.py --engine firefox --no-play
-
-      - name: Run the first playable gate in Chrome
-        run: |
-          python3 util/wasm/test_first_playable.py \
-            --browser "$(command -v google-chrome)" \
-            --screenshot-dir wasm-gate-screenshots
-
-      # Touch-only play (HUD dig/place, drag to look, chat through the page
-      # text field), fine-pointer pointer lock, and a synthetic gamepad.
-      - name: Run the touch, soft-keyboard and gamepad check in Chrome
-        run: python3 util/wasm/test_touch_input.py --browser "$(command -v google-chrome)"
-
-      - name: Upload first playable gate screenshots
-        if: always()
+      - name: Upload the build for the browser tests
         uses: actions/upload-artifact@v7
         with:
-          name: luanti-wasm-gate-${{ github.sha }}
-          path: wasm-gate-screenshots/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # The browser leg of Phase 4's public-server acceptance, on 127.0.0.1:
-      # the built client joins the native server through util/wasm/proxy (the
-      # PROXY OK handshake, TOCLIENT_HELLO, the world, a chat line arriving in
-      # the server log, the join timeline), then a refused origin, a dead proxy,
-      # a refused target and a proxy lost mid-join each say so in the launcher.
-      # It is not a claim that the proxy is safe to publish
-      # (util/wasm/proxy/README.md). The deployed proxy has its own manual job:
-      # .github/workflows/wasm-public-proxy.yml.
-      - name: Join a native server through the proxy in Chrome
-        run: |
-          python3 util/wasm/test_proxy_join.py \
-            --browser "$(command -v google-chrome)" \
-            --screenshot-dir wasm-proxy-join-screenshots \
-            --report wasm-proxy-join-screenshots/results.json
-
-      - name: Upload proxy join screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: luanti-wasm-proxy-join-${{ github.sha }}
-          path: wasm-proxy-join-screenshots/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # Context creation, loss, the WebGL1 fallback, resize and pointer lock
-      # in both render modes (wasm_porting.md, "Render thread"). Not a gate
-      # until it has run green here: it was developed against Emscripten
-      # 3.1.61.
-      - name: WebGL context in both render modes (non-gating)
-        continue-on-error: true
-        run: |
-          python3 util/wasm/test_webgl_context.py --render proxy
-          python3 util/wasm/test_webgl_context.py --render offscreen
-
-      # Not a gate: SwiftShader numbers only catch large regressions. The
-      # report is kept so a commit can be compared with its parent. Compare
-      # the "server" entries before the frame times: a starved server leaves
-      # the camera parked (doc/compiling/wasm.md, "Frame-time benchmark").
-      - name: Benchmark frame time (non-gating)
-        continue-on-error: true
-        run: |
-          python3 util/wasm/bench_frame_time.py \
-            --browser "$(command -v google-chrome)" \
-            --query "&render=proxy" \
-            --label "ci-swiftshader" \
-            --output wasm-bench/frame-time.json \
-            --screenshot wasm-bench/path-end.png
-          python3 util/wasm/bench_frame_time.py \
-            --browser "$(command -v google-chrome)" \
-            --query "&render=offscreen" \
-            --label "ci-swiftshader-offscreen" \
-            --output wasm-bench/frame-time-offscreen.json \
-            --screenshot wasm-bench/path-end-offscreen.png
-
-      - name: Upload frame-time report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: luanti-wasm-bench-${{ github.sha }}
-          path: wasm-bench/
-          if-no-files-found: ignore
-          retention-days: 30
+          name: luanti-wasm-build-${{ github.sha }}
+          path: wasm-build.tar
+          if-no-files-found: error
+          retention-days: 7
 
       # Prints raw / gzip / Brotli bytes for luanti.wasm, luanti.js and the core
       # package, plus a wasm-opt re-run on a copy of luanti.wasm (the release is
@@ -417,9 +310,182 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # One job per test, on the build above: a failing test does not hide the
+  # others, and "Re-run failed jobs" repeats only the test.
+  browser:
+    name: ${{ matrix.title }}
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: service-worker
+            title: Service worker regressions
+            run: python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)"
+
+          - test: client
+            title: Client smoke
+            run: python3 util/wasm/test_client_browser.py --browser "$(command -v google-chrome)"
+
+          - test: packages
+            title: Streamed asset packages and offline start
+            run: python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"
+
+          # The showcase songs are runtime media: nothing is downloaded until a
+          # listener needs it, one download at a time, and the audio context
+          # survives hide/show and pause. wasm_porting.md, "Runtime media".
+          - test: runtime-media
+            title: Runtime media and audio unlock
+            run: python3 util/wasm/test_runtime_media_browser.py --browser "$(command -v google-chrome)"
+
+          # A browser that refuses the 2 GiB shared-memory ceiling must still
+          # reach the launcher (and a world) on the same luanti.wasm, and one
+          # that grants nothing must say why. wasm_porting.md, "Heap ceiling
+          # probe".
+          - test: memory-probe
+            title: Shared-memory ceiling fallback
+            run: python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"
+
+          - test: worlds
+            title: World library
+            run: python3 util/wasm/test_worlds_browser.py --browser "$(command -v google-chrome)"
+
+          # Write a mod, Run it, place its node, reload; Lua errors at their
+          # line; ?mod= links; nothing of it downloaded before it is opened.
+          - test: workshop
+            title: Mod workshop
+            run: python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
+
+          # World databases on OPFS: the one-time move from IDBFS (backup and
+          # verified copies), a node that survives a reload, two tabs on one
+          # world refused without harm, and export/import on OPFS.
+          # wasm_porting.md, "World databases on OPFS".
+          - test: opfs
+            title: World databases on OPFS
+            run: python3 util/wasm/test_opfs_world_browser.py --browser "$(command -v google-chrome)"
+
+          - test: first-playable
+            title: First playable gate
+            run: |
+              python3 util/wasm/test_first_playable.py \
+                --browser "$(command -v google-chrome)" \
+                --screenshot-dir wasm-gate-screenshots
+            artifact: luanti-wasm-gate
+            artifact-path: wasm-gate-screenshots/
+
+          # Touch-only play (HUD dig/place, drag to look, chat through the page
+          # text field), fine-pointer pointer lock, and a synthetic gamepad.
+          - test: touch
+            title: Touch, soft keyboard and gamepad
+            run: python3 util/wasm/test_touch_input.py --browser "$(command -v google-chrome)"
+
+          # The browser leg of Phase 4's public-server acceptance, on 127.0.0.1:
+          # the built client joins the native server through util/wasm/proxy
+          # (the PROXY OK handshake, TOCLIENT_HELLO, the world, a chat line
+          # arriving in the server log, the join timeline), then a refused
+          # origin, a dead proxy, a refused target and a proxy lost mid-join
+          # each say so in the launcher. It is not a claim that the proxy is
+          # safe to publish (util/wasm/proxy/README.md). The deployed proxy has
+          # its own manual job: .github/workflows/wasm-public-proxy.yml.
+          - test: proxy-join
+            title: Join a native server through the proxy
+            proxy: true
+            run: |
+              python3 util/wasm/test_proxy_join.py \
+                --browser "$(command -v google-chrome)" \
+                --screenshot-dir wasm-proxy-join-screenshots \
+                --report wasm-proxy-join-screenshots/results.json
+            artifact: luanti-wasm-proxy-join
+            artifact-path: wasm-proxy-join-screenshots/
+
+          # Context creation, loss, the WebGL1 fallback, resize and pointer lock
+          # in both render modes (wasm_porting.md, "Render thread"). Not a gate
+          # until it has run green here: it was developed against Emscripten
+          # 3.1.61.
+          - test: webgl-context
+            title: WebGL context in both render modes (non-gating)
+            non-gating: true
+            run: |
+              python3 util/wasm/test_webgl_context.py --render proxy
+              python3 util/wasm/test_webgl_context.py --render offscreen
+
+          # Not a gate: SwiftShader numbers only catch large regressions. The
+          # report is kept so a commit can be compared with its parent. Compare
+          # the "server" entries before the frame times: a starved server leaves
+          # the camera parked (doc/compiling/wasm.md, "Frame-time benchmark").
+          - test: bench
+            title: Frame-time benchmark (non-gating)
+            non-gating: true
+            run: |
+              python3 util/wasm/bench_frame_time.py \
+                --browser "$(command -v google-chrome)" \
+                --query "&render=proxy" \
+                --label "ci-swiftshader" \
+                --output wasm-bench/frame-time.json \
+                --screenshot wasm-bench/path-end.png
+              python3 util/wasm/bench_frame_time.py \
+                --browser "$(command -v google-chrome)" \
+                --query "&render=offscreen" \
+                --label "ci-swiftshader-offscreen" \
+                --output wasm-bench/frame-time-offscreen.json \
+                --screenshot wasm-bench/path-end-offscreen.png
+            artifact: luanti-wasm-bench
+            artifact-path: wasm-bench/
+    steps:
+      - name: Check out Luanti
+        uses: actions/checkout@v7
+
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: luanti-wasm-build-${{ github.sha }}
+
+      - name: Unpack the build
+        run: tar -xf wasm-build.tar
+
+      - name: Install browser test dependency
+        run: python3 -m pip install --user "playwright==$PLAYWRIGHT_VERSION"
+
+      - name: Set up Node.js for the proxy
+        if: matrix.proxy
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: util/wasm/proxy/package-lock.json
+
+      - name: Install the proxy's dependencies
+        if: matrix.proxy
+        run: npm ci --prefix util/wasm/proxy
+
+      - name: Run the test
+        continue-on-error: ${{ matrix.non-gating == true }}
+        run: ${{ matrix.run }}
+
+      # Firefox covers the library flow without entering a world (headless
+      # Firefox on the runner has no WebGL). Not a gate until it has run
+      # green here.
+      - name: World library in Firefox (non-gating)
+        if: matrix.test == 'worlds'
+        continue-on-error: true
+        run: |
+          python3 -m playwright install firefox
+          python3 util/wasm/test_worlds_browser.py --engine firefox --no-play
+
+      - name: Upload screenshots or report
+        if: always() && matrix.artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}-${{ github.sha }}
+          path: ${{ matrix.artifact-path }}
+          if-no-files-found: ignore
+          retention-days: ${{ matrix.test == 'bench' && 30 || 14 }}
+
   deploy:
     name: Deploy default branch to Cloudflare Pages
-    needs: release
+    needs: [checks, release, browser]
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') &&

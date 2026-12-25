@@ -385,14 +385,23 @@ Results and decisions: `wasm_porting.md` ("Allocator trial", "Download sizes").
 
 ## CI and demo deployment
 
-`.github/workflows/wasm.yml` runs one Release build on relevant pull requests,
-default-branch pushes, and manual dispatches. It installs Emscripten 6.0.3,
-runs the browser smoke, packages the result, and uploads a 14-day artifact.
-It also uploads the size log (`luanti-wasm-size-<sha>`, and in the job summary)
+`.github/workflows/wasm.yml` runs on relevant pull requests, default-branch
+pushes, and manual dispatches, in three parts:
+
+- **Checks without a build:** the `util/wasm/test_*.mjs` unit tests, the
+  packaging tool tests, and the launcher join flow with a stand-in engine.
+- **Release build:** installs Emscripten 6.0.3, builds the client (and the
+  native server for the proxy join test), packages the result, and uploads it
+  as a 14-day artifact.
+- **One job per browser test** on that build. A failing test does not stop the
+  others, and "Re-run failed jobs" repeats only the test (the build artifact is
+  kept for 7 days).
+
+The build job also uploads the size log (`luanti-wasm-size-<sha>`, and in the job summary)
 and, on pushes and manual runs, relinks with mimalloc as a separate
 non-gating trial artifact; the default build is never replaced by it.
-Once stable, make the `wasm / Release build and browser smoke` check required
-in branch protection.
+The deploy job needs all three parts. Once stable, make the `wasm` checks
+required in branch protection.
 
 Production deploys use a pre-created Cloudflare Pages Direct Upload project.
 Set that project's production branch to this repository's default branch.
