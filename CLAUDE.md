@@ -58,6 +58,8 @@ python3 util/wasm/test_proxy_join.py --scenario public --report public.json     
 npm run check --prefix util/wasm/proxy -- wss://proxy.example.org/ --origin https://demo.example.org   # outside-in check of a deployed proxy
 python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size report, startup compare
 node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives
+node --test util/wasm/test_workshop.mjs       # mod workshop: mod store, import rules, Lua error parsing
+python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"        # mod workshop: write, Run, place, reload; --scenario node|error|shared|cold
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
 python3 util/wasm/test_memory_probe_browser.py --browser "$(command -v google-chrome)"  # 2 GiB refused -> still starts
 python3 util/wasm/test_packages_browser.py --browser "$(command -v google-chrome)"        # streamed packages + offline
@@ -127,6 +129,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `client/web/launcher-config.js`, `util/wasm/write_launcher_config.py` | Hosted proxy regions. The repo file stays empty; a deployment builds with `-DLUANTI_WEB_LAUNCHER_CONFIG=<file>` (never rewrite it after the build: the service worker verifies it) |
 | `client/web/emscripten-module.d.ts`, `launcher-shell.d.ts` | The `Module` contract with C++ (declare every new `Module.luanti*` here), and the launcher-internal shared state |
 | `client/web/startup.js`, `build-info.js.in` | First `--pre-js`: SIMD check and shared-memory ceiling probe (hands the engine its `WebAssembly.Memory`); CMake generates the build-info half |
+| `client/web/workshop/`, `launcher-workshop.js`, `util/wasm/workshop/` | Mod workshop (ES modules, downloaded only when opened) and the build of its vendored CodeMirror bundle; never edit `codemirror.js` by hand |
 | `client/web/theater.js` / `videotexture.js` | Showcase theater: `<video>` overlay (Tier B) / video-to-texture spike (Tier C) |
 | `.github/workflows/wasm.yml` | WASM CI: build, browser smoke, first-playable gate, Cloudflare Pages deploy |
 | `util/wasm/package_demo.py` | Packages a versioned, cache-safe deploy directory |

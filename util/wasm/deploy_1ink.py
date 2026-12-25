@@ -91,6 +91,7 @@ def stage_deploy_tree(source: Path) -> Path:
 	staging = Path(tempfile.mkdtemp(prefix="luanti-deploy-"))
 	try:
 		for name in required:
+			(staging / name).parent.mkdir(exist_ok=True)
 			shutil.copy2(source / name, staging / name)
 		for name in web.shell_optional:
 			src = source / name

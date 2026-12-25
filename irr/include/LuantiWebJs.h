@@ -67,6 +67,8 @@ int luanti_js_media_request(const char *id);
 int luanti_js_media_release(const char *id);
 int luanti_js_input_probe();
 int luanti_js_webgl_version();
+void luanti_js_lua_error(const char *mod, const char *message);
+void luanti_js_chat_message(const char *text);
 
 // ---- other engine code ----------------------------------------------------
 

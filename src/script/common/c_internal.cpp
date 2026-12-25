@@ -10,6 +10,9 @@
 #include "settings.h"
 #include <algorithm> // std::find
 #include "common/c_types.h" // LuaError
+#ifdef __EMSCRIPTEN__
+#include "porting_emscripten.h"
+#endif
 
 std::string script_get_backtrace(lua_State *L)
 {
@@ -104,6 +107,10 @@ void script_error(lua_State *L, int pcall_result, const char *mod, const char *f
 		err_msg += "\nCurrent Lua memory usage: "
 			+ std::to_string(lua_gc(L, LUA_GCCOUNT, 0) >> 10) + " MB";
 	}
+
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_report_lua_error(mod, err_msg);
+#endif
 
 	throw LuaError(err_msg);
 }

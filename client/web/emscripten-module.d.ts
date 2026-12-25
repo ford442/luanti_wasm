@@ -260,7 +260,46 @@ interface LuantiWorldLibrary {
 		Promise<{ blob: Blob; url: string; host: string; fileName: string; plan: LuantiWorldArchivePlan }>;
 	storage(): Promise<{ usage: number | null; quota: number | null; persisted: boolean | null }>;
 	requestPersistence(): Promise<boolean>;
+	/** Filesystem, .conf and zip helpers, for client/web/workshop/mods.js alone. */
+	_files: LuantiLibraryFiles;
 	[key: string]: any;
+}
+
+/** `luantiWorlds._files` (worlds.js). Paths are absolute, on the Emscripten filesystem. */
+interface LuantiLibraryFiles {
+	/** path_user: the persistent tree. */
+	root: string;
+	/** The zip codec (zip.js). */
+	zip: any;
+	exists(path: string): boolean;
+	isDir(path: string): boolean;
+	children(path: string): string[];
+	mkdirs(path: string): void;
+	removeTree(path: string): void;
+	walk(dir: string, prefix: string): Array<{ rel: string; path: string; size: number; mtime: number }>;
+	readRange(path: string, position: number, length: number): Uint8Array<ArrayBuffer>;
+	/** null when there is no such file; throws when it is larger than `maxBytes`. */
+	readText(path: string, maxBytes?: number): string | null;
+	write(path: string, data: string | Uint8Array): void;
+	rename(from: string, to: string): void;
+	parseConf(text: string | null): Record<string, string>;
+	setConfValue(text: string | null, key: string, value: string): string;
+	/** Downloads (HTTPS or same-origin only) up to the archive cap; `noun` names it in messages. */
+	download(url: string, options: { onProgress?: (done: number, total: number) => void } | undefined, noun: string):
+		Promise<{ blob: Blob; url: string; host: string; fileName: string }>;
+	save(reason?: string): Promise<unknown>;
+}
+
+/** An error in a mod's Lua code (`Module.luantiOnLuaError`). */
+interface LuantiLuaError {
+	/** The mod the engine was loading or calling; "" or "??" when it does not know. */
+	mod: string;
+	/** As Lua names it: long paths start with "...". "" when the message has no location. */
+	file: string;
+	/** 1-based; 0 when the message has no location. */
+	line: number;
+	/** The whole message, with the stack traceback if there is one. */
+	message: string;
 }
 
 /** One entry of asset-manifest.json (written by util/wasm/build_packages.py). */
@@ -440,6 +479,8 @@ interface LuantiModule {
 	/** launcher.js: the embedder pause flag (an atomic in shared memory). */
 	_luanti_set_paused?: (paused: number) => void;
 	_luanti_is_paused?: () => number;
+	/** workshop.js: leave the world and end the engine as quitting does; it reports phase "menu" once the world is saved. */
+	_luanti_request_shutdown?: () => void;
 	/** launcher.js: frames counted by the engine loop and its latest dtime, in ms. */
 	_luanti_frame_clock_count?: () => number;
 	_luanti_frame_clock_last_dtime_ms?: () => number;
@@ -474,6 +515,17 @@ interface LuantiModule {
 	luantiWorldLimits?: Partial<Record<"archiveBytes" | "uncompressedBytes" | "entries" | "pathDepth" | "nameBytes", number>>;
 	_luanti_engine_version?: () => number;
 	luantiLauncher?: LuantiLauncher;
+	/**
+	 * Called by the engine for every Lua error that stops a script: a mod that does not
+	 * load, or a callback that fails. Set by the mod workshop or an embedder.
+	 */
+	luantiOnLuaError?: (error: LuantiLuaError) => void;
+	/** The latest of those errors, oldest first, whether or not the hook was set. */
+	luantiLuaErrors?: LuantiLuaError[];
+	/** Called for every line added to the in-game chat, as plain text. */
+	luantiOnChatMessage?: (line: string) => void;
+	/** The latest of those lines, oldest first, whether or not the hook was set. */
+	luantiChatLog?: string[];
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
 	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL_web.cpp). */

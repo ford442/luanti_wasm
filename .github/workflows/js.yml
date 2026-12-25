@@ -55,6 +55,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             util/wasm/proxy/package-lock.json
+            util/wasm/workshop/package-lock.json
 
       - name: Install tooling
         run: npm ci
@@ -67,6 +68,9 @@ jobs:
 
       - name: Type-check
         run: npm run typecheck
+
+      - name: The vendored CodeMirror bundle matches its lockfile
+        run: npm ci --prefix util/wasm/workshop && npm run check --prefix util/wasm/workshop
 
       - name: Proxy tests
         run: npm test

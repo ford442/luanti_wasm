@@ -873,8 +873,26 @@
 		return thumbnail.pending;
 	};
 
+	/** @param {string} name */
+	function openInList(name) {
+		return refreshWorlds().then(function() {
+			var world = worlds.find(function(entry) { return entry.name === name; });
+			if (!world)
+				throw new Error("There is no world called " + name + ".");
+			ui.game.value = world.game;
+			selectedWorld = name;
+			renderWorlds();
+		});
+	}
+
 	shell.library = {
 		refresh: refreshWorlds,
+		select: openInList,
+		dialog: openDialog,
+		make: make,
+		field: field,
+		sizeText: sizeText,
+		download: downloadBlob,
 		selectedWorld: function() { return selectedWorld; },
 		prepareWorld: prepareWorld
 	};

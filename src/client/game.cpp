@@ -2628,6 +2628,9 @@ void Game::updateChat(f32 dtime)
 	// Get new messages from error log buffer
 	std::vector<LogEntry> entries = m_chat_log_buf.take();
 	for (const auto& entry : entries) {
+#ifdef __EMSCRIPTEN__
+		porting::emscripten_report_chat_message(entry.combined);
+#endif
 		std::string line;
 		line.append(color_for(entry.level)).append(entry.combined);
 		chat_backend->addMessage(L"", utf8_to_wide(line));
@@ -2636,6 +2639,9 @@ void Game::updateChat(f32 dtime)
 	// Get new messages from client
 	std::wstring message;
 	while (client->getChatMessage(message)) {
+#ifdef __EMSCRIPTEN__
+		porting::emscripten_report_chat_message(wide_to_utf8(unescape_enriched(message)));
+#endif
 		chat_backend->addUnparsedMessage(message);
 	}
 

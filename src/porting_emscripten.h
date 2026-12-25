@@ -56,6 +56,11 @@ bool emscripten_engine_paused();
 // stable machine-readable value such as "engine", "loading", or "playing".
 void emscripten_report_status(const std::string &message, int percent = -1,
 		const char *phase = nullptr);
+// The mod workshop in the page: a Lua error that stops a script (`message` with
+// its traceback, `mod` as far as the engine knows it), and one line of the
+// in-game chat without colour codes. Any thread; both wait for the page.
+void emscripten_report_lua_error(const std::string &mod, const std::string &message);
+void emscripten_report_chat_message(const std::string &line);
 
 // Browser video overlay (theater Tier B). The page owns an HTML <video>; the
 // engine only asks for a clip by name. `clip` is a bare file name, never a

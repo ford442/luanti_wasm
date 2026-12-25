@@ -102,6 +102,9 @@ jobs:
       - name: Test the world library and archive validation
         run: node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs
 
+      - name: Test the mod workshop's mod store and error reports
+        run: node --test util/wasm/test_workshop.mjs
+
       - name: Test the startup checks (SIMD, shared-memory ceiling)
         run: node --test util/wasm/test_startup.mjs
 
@@ -222,6 +225,11 @@ jobs:
 
       - name: World library (create, export, delete, import, share link) in Chrome
         run: python3 util/wasm/test_worlds_browser.py --browser "$(command -v google-chrome)"
+
+      # Write a mod, Run it, place its node, reload; Lua errors at their line;
+      # ?mod= links; nothing of it downloaded before it is opened.
+      - name: Mod workshop in Chrome
+        run: python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
 
       # World databases on OPFS: the one-time move from IDBFS (backup and
       # verified copies), a node that survives a reload, two tabs on one

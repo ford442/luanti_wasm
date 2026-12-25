@@ -30,13 +30,16 @@ class WebFiles:
 	shell: tuple[str, ...]
 	#: Present on some builds only.
 	shell_optional: tuple[str, ...]
+	#: Downloaded by the page when the player asks for it (the mod workshop):
+	#: shipped, but neither precached nor in asset-manifest.json.
+	on_demand: tuple[str, ...]
 	#: The service worker, stamped with the build id by build_packages.py.
 	service_worker: str
 
 	@property
 	def required_outputs(self) -> tuple[str, ...]:
-		"""The per-release files: the shell and the service worker."""
-		return (*self.shell, self.service_worker)
+		"""The per-release files: the shell, the on-demand files and the service worker."""
+		return (*self.shell, *self.on_demand, self.service_worker)
 
 
 def load(directory: Path) -> WebFiles:
@@ -56,6 +59,7 @@ def load(directory: Path) -> WebFiles:
 			launcher_scripts=tuple(data["launcherScripts"]),
 			shell=tuple(data["shell"]),
 			shell_optional=tuple(data["shellOptional"]),
+			on_demand=tuple(data["onDemand"]),
 			service_worker=str(data["serviceWorker"]),
 		)
 	except KeyError as error:

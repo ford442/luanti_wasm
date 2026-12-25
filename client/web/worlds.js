@@ -1372,44 +1372,46 @@
 
 	// ----------------------------------------------------------- share links
 
-	// Downloads a shared .luantiworld for inspection. Only HTTPS (or this
-	// page's own origin) is accepted, credentials are never sent, and the
-	// download stops at the archive cap whatever Content-Length claims.
+	// Downloads a shared archive for inspection: a .luantiworld, or a mod for
+	// the workshop (`noun` names it in messages). Only HTTPS (or this page's own
+	// origin) is accepted, credentials are never sent, and the download stops
+	// at the archive cap whatever Content-Length claims.
 	/**
 	 * @param {string} rawUrl
-	 * @param {FetchOptions} [options]
-	 * @returns {Promise<{blob: Blob, url: string, host: string, fileName: string, plan: LuantiWorldArchivePlan}>}
+	 * @param {FetchOptions | undefined} options
+	 * @param {string} noun
+	 * @returns {Promise<{blob: Blob, url: string, host: string, fileName: string}>}
 	 */
-	async function fetchShared(rawUrl, options) {
+	async function downloadShared(rawUrl, options, noun) {
 		options = options || {};
 		var url;
 		try {
 			url = new URL(String(rawUrl || ""), location.href);
 		} catch (_) {
-			throw LibraryError("The shared world link is not a valid URL.", "invalid-url");
+			throw LibraryError("The shared " + noun + " link is not a valid URL.", "invalid-url");
 		}
 		/** @param {URL} candidate */
 		var allowed = function(candidate) {
 			return candidate.protocol === "https:" || candidate.origin === location.origin;
 		};
 		if (!allowed(url))
-			throw LibraryError("Shared worlds must be served over HTTPS.", "invalid-url");
+			throw LibraryError("Shared " + noun + "s must be served over HTTPS.", "invalid-url");
 		if (url.username || url.password)
-			throw LibraryError("Shared world links cannot contain a user name or password.", "invalid-url");
+			throw LibraryError("Shared " + noun + " links cannot contain a user name or password.", "invalid-url");
 		var response = await fetch(url.href, {"mode": "cors", "credentials": "omit",
 			"redirect": "follow", "signal": options["signal"]});
 		if (response.url && !allowed(new URL(response.url)))
-			throw LibraryError("The shared world link redirected away from HTTPS.", "invalid-url");
+			throw LibraryError("The shared " + noun + " link redirected away from HTTPS.", "invalid-url");
 		if (!response.ok)
-			throw LibraryError("The shared world could not be downloaded (HTTP " + response.status + ").", "download");
+			throw LibraryError("The shared " + noun + " could not be downloaded (HTTP " + response.status + ").", "download");
 		var declared = Number(response.headers.get("Content-Length")) || 0;
 		if (declared > limits["archiveBytes"])
-			throw LibraryError("The shared world is " + megabytes(declared) + "; the limit is " +
+			throw LibraryError("The shared " + noun + " is " + megabytes(declared) + "; the limit is " +
 				megabytes(limits["archiveBytes"]) + ".", "too-large");
 		var parts = [];
 		var received = 0;
 		if (!response.body)
-			throw LibraryError("The shared world could not be downloaded (empty response).", "download");
+			throw LibraryError("The shared " + noun + " could not be downloaded (empty response).", "download");
 		var reader = response.body.getReader();
 		for (;;) {
 			var next = await reader.read();
@@ -1418,7 +1420,7 @@
 			received += next.value.length;
 			if (received > limits["archiveBytes"]) {
 				reader.cancel().catch(function() {});
-				throw LibraryError("The shared world is larger than the " +
+				throw LibraryError("The shared " + noun + " is larger than the " +
 					megabytes(limits["archiveBytes"]) + " limit.", "too-large");
 			}
 			parts.push(next.value);
@@ -1427,8 +1429,18 @@
 		}
 		var blob = new Blob(parts, {"type": "application/zip"});
 		var fileName = decodeURIComponent(url.pathname.split("/").pop() || "");
-		var plan = await inspect(blob, {"fileName": fileName});
-		return {"blob": blob, "url": url.href, "host": url.host, "fileName": fileName, "plan": publicPlan(plan)};
+		return {"blob": blob, "url": url.href, "host": url.host, "fileName": fileName};
+	}
+
+	/**
+	 * @param {string} rawUrl
+	 * @param {FetchOptions} [options]
+	 * @returns {Promise<{blob: Blob, url: string, host: string, fileName: string, plan: LuantiWorldArchivePlan}>}
+	 */
+	async function fetchShared(rawUrl, options) {
+		var shared = await downloadShared(rawUrl, options, "world");
+		var plan = await inspect(shared.blob, {"fileName": shared.fileName});
+		return Object.assign(shared, {"plan": publicPlan(plan)});
 	}
 
 	// ------------------------------------------------------------ library API
@@ -1681,6 +1693,34 @@
 		"importArchive": importArchive,
 		"fetchShared": fetchShared,
 		"_prepareStorage": prepareStorage,
+		// The filesystem, .conf and zip helpers above, for the mod workshop
+		// (client/web/workshop/mods.js), which is loaded only when it opens.
+		"_files": {
+			"root": ROOT,
+			"zip": LuantiZip,
+			"exists": exists,
+			"isDir": isDir,
+			"children": children,
+			"mkdirs": mkdirs,
+			"removeTree": removeTree,
+			"walk": walk,
+			"readRange": readRange,
+			"readText": readText,
+			/**
+			 * @param {string} path
+			 * @param {string | Uint8Array} data
+			 */
+			"write": function(path, data) { FS.writeFile(path, data); },
+			/**
+			 * @param {string} from
+			 * @param {string} to
+			 */
+			"rename": function(from, to) { FS.rename(from, to); },
+			"parseConf": parseConf,
+			"setConfValue": setConfValue,
+			"download": downloadShared,
+			"save": save
+		},
 		"storage": storageInfo,
 		"requestPersistence": function() {
 			persistRequested = false;

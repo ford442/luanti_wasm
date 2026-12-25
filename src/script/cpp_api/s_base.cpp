@@ -305,6 +305,9 @@ void ScriptApiBase::loadScript(const std::string &script_path)
 		const char *error_msg = lua_tostring(L, -1);
 		if (!error_msg)
 			error_msg = "(error object is not a string)";
+#ifdef __EMSCRIPTEN__
+		porting::emscripten_report_lua_error(getCurrentModNameInsecure(L), error_msg);
+#endif
 		lua_pop(L, 2); // Pop error message and error handler
 		throw ModError("Failed to load and run script from " +
 				script_path + ":\n" + error_msg);

@@ -676,6 +676,7 @@ pays before the first frame, and what one game costs when it is chosen.
 | First frame of the default game: `core` + `luanti_web` | follows from the two rows | 10.1 MB, down from the 39.1 MB `luanti.data` it replaced (about 4.7 MB gzipped) |
 | **Per game**: one game's package | small demo games under ~100 KB; `luanti_web` under ~1 MB; `devtest` is the exception at 1.5 MB | `luanti_web` 0.77 MB, `devtest` 1.50 MB, the four demos 14–38 KB each |
 | **Runtime media**: the showcase songs | under 30 MiB in total, under 6 MiB per set; none of it in the startup download or any package (`test_luanti_web_amps.py`) | 27.5 MB in 7 sets (about 3.5 MiB a pair), fetched one set at a time, only when a listener comes into range |
+| **Mod workshop** (`client/web/workshop/`) | nothing before it is opened: not a shell file, not precached (`test_demo_tools.py`, `test_workshop_browser.py --scenario cold`) | 0.56 MB, about 0.16 MB as Brotli, on first opening. What every visitor pays for it is the launcher stub and the hooks: about 7 KB, 2.4 KB as Brotli |
 | Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 10,641,925 + 467,558 bytes; 2,690,745 + 88,105 as Brotli 11 ("Download sizes") |
 | Heap | 256 MiB initial; 2 GiB + 64 KiB maximum, or 1 GiB / 512 MiB on a browser that refuses it | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY`, then the probe ("Heap ceiling probe"). The showcase world stays within the initial 256 MiB |
 | Texture size | 16 or 32 px tiles; no single texture over 2048 px | GLES2 limits and atlas pressure |

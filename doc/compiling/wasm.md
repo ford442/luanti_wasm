@@ -159,6 +159,11 @@ python3 util/wasm/test_runtime_media_browser.py --browser "$(command -v google-c
 # corrupt build must never be answered with an old binary or a mix of builds).
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_demo_tools.py    # packager, package format, first-visit budget, size report
+
+# The mod workshop: its mod store without a browser, then the real thing (write a
+# mod, Run, place its node, reload; Lua errors at their line; ?mod= links).
+node --test util/wasm/test_workshop.mjs
+python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
 ```
 
 The startup checks in `client/web/startup.js` (SIMD detection and the
