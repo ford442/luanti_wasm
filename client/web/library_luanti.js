@@ -212,6 +212,21 @@ mergeInto(LibraryManager.library, {
 		return r === "fail" ? 2 : 1;
 	},
 
+	luanti_js_webgl_check_draws__proxy: "sync",
+	luanti_js_webgl_check_draws__sig: "i",
+	luanti_js_webgl_check_draws: function() {
+		var o = Module["luantiWebGL"];
+		return o && o["checkDraws"] ? 1 : 0;
+	},
+
+	// The engine found a draw without its data. Runs on the thread that drew,
+	// so the stack is the draw's (with function names in EmscriptenProfile).
+	luanti_js_webgl_report_draw__sig: "vp",
+	/** @param {number} message */
+	luanti_js_webgl_report_draw: function(message) {
+		console.error(UTF8ToString(message) + "\n" + new Error().stack);
+	},
+
 	// ---- WebGL context: proxied mode and both modes ----------------------
 
 	luanti_js_webgl_publish_info__proxy: "sync",

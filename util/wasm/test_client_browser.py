@@ -13,6 +13,7 @@ import threading
 
 from playwright.sync_api import sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 
 
@@ -155,6 +156,7 @@ def main() -> int:
 			server.shutdown()
 
 	assert not page_errors, {"pageErrors": page_errors, "console": messages[-30:]}
+	check_draws(messages)
 	assert prelaunch["launcher"]["runtimeReady"], prelaunch
 	assert not prelaunch["launcher"]["started"], prelaunch
 	assert not prelaunch["buttonDisabled"], prelaunch

@@ -29,6 +29,10 @@
 
 #include "mt_opengl.h"
 
+#ifdef __EMSCRIPTEN__
+#include <LuantiWebJs.h>
+#endif
+
 namespace video
 {
 
@@ -169,6 +173,9 @@ COpenGL3DriverBase::COpenGL3DriverBase(const SIrrlichtCreationParameters &params
 	ExposedData = ContextManager->getContext();
 	ContextManager->activateContext(ExposedData, false);
 	GL.LoadAllProcedures(ContextManager);
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	CheckDraws = luanti_js_webgl_check_draws() != 0;
+#endif
 
 	TEST_GL_ERROR(this);
 }
@@ -658,16 +665,14 @@ void COpenGL3DriverBase::drawBuffers(const scene::IVertexBuffer *vb,
 	const void *indexList = ib->getData();
 	if (hwidx) {
 		assert(hwidx->Vbo.exists());
-		if (hwvert && hwvert->Vbo.getName() == hwidx->Vbo.getName()) {
-			os::Printer::log(
-				"WebGL: vertex and index data share one buffer object; "
-				"drawing without ELEMENT_ARRAY VBO", ELL_WARNING);
-			indexList = ib->getData();
-		} else {
-			GL.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, hwidx->Vbo.getName());
-			indexList = nullptr;
-		}
+		GL.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, hwidx->Vbo.getName());
+		indexList = nullptr;
 	}
+
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+	if (CheckDraws)
+		checkDrawBounds(vb, hwvert, ib, hwidx, PrimitiveCount, PrimitiveType);
+#endif
 
 	const bool prev_lock = LockRenderStateMode;
 	LockRenderStateMode = true;
@@ -1132,6 +1137,42 @@ static u32 indexCountFromPrimitive(scene::E_PRIMITIVE_TYPE pType, u32 primitiveC
 	}
 }
 
+#ifdef _IRR_EMSCRIPTEN_PLATFORM_
+void COpenGL3DriverBase::checkDrawBounds(
+		const scene::IVertexBuffer *vb, const SHWBufferLink_opengl *hwvert,
+		const scene::IIndexBuffer *ib, const SHWBufferLink_opengl *hwidx,
+		u32 primitiveCount, scene::E_PRIMITIVE_TYPE primitiveType)
+{
+	const size_t vertexBytes = static_cast<size_t>(vb->getCount()) * vb->getElementSize();
+	// drawGeneric() draws points without indices.
+	const bool indexed = primitiveType != scene::EPT_POINTS &&
+			primitiveType != scene::EPT_POINT_SPRITES;
+	const size_t indexBytes = !indexed ? 0 : static_cast<size_t>(ib->getElementSize()) *
+			indexCountFromPrimitive(primitiveType, primitiveCount);
+	if ((!hwvert || hwvert->Vbo.getSize() >= vertexBytes) &&
+			(!hwidx || hwidx->Vbo.getSize() >= indexBytes))
+		return;
+
+	CheckDraws = false; // only the first
+	const auto describe = [] (const SHWBufferLink_opengl *link, size_t needed) {
+		if (!link)
+			return std::string("client memory");
+		return "VBO " + std::to_string(link->Vbo.getName()) + " holds " +
+				std::to_string(link->Vbo.getSize()) + " of " +
+				std::to_string(needed) + " bytes";
+	};
+	const ITexture *texture = Material.getTexture(0);
+	const std::string message = "drawBuffers: draw past the end of a buffer. "
+			"Vertices: " + describe(hwvert, vertexBytes) +
+			"; indices: " + describe(hwidx, indexBytes) +
+			"; " + std::to_string(primitiveCount) + " primitives of type " +
+			std::to_string(primitiveType) +
+			", material " + std::to_string(Material.MaterialType) +
+			", texture " + (texture ? texture->getName().getPath().c_str() : "none");
+	luanti_js_webgl_report_draw(message.c_str());
+}
+#endif
+
 void COpenGL3DriverBase::drawGeneric(const void *vertices, u32 vertexCount, const void *indexList,
 		u32 primitiveCount,
 		E_VERTEX_TYPE vType, scene::E_PRIMITIVE_TYPE pType, E_INDEX_TYPE iType)
@@ -1197,11 +1238,8 @@ void COpenGL3DriverBase::drawGeneric(const void *vertices, u32 vertexCount, cons
 void COpenGL3DriverBase::beginDraw(const VertexType &vertexType, uintptr_t verticesBase)
 {
 #ifdef _IRR_EMSCRIPTEN_PLATFORM_
-	// CPU pointers are illegal as attrib offsets unless ARRAY_BUFFER is 0.
-	// Emscripten's FULL_ES2 path then uploads them; a leftover VBO would
-	// treat the pointer as a huge offset and emit screen-covering triangles.
-	if (verticesBase != 0)
-		GL.BindBuffer(GL_ARRAY_BUFFER, 0);
+	// WebGL has no client-memory arrays: the callers have bound a VBO.
+	assert(verticesBase == 0);
 	bool enabled[EVA_COUNT] = {};
 #endif
 	for (auto &attr : vertexType) {
@@ -1223,17 +1261,6 @@ void COpenGL3DriverBase::beginDraw(const VertexType &vertexType, uintptr_t verti
 			GL.VertexAttribPointer(attr.Index, attr.ComponentCount, attr.ComponentType, GL_TRUE, vertexType.VertexSize, reinterpret_cast<void *>(verticesBase + attr.Offset));
 			break;
 		case VertexAttribute::Mode::Integer:
-#ifdef _IRR_EMSCRIPTEN_PLATFORM_
-			// WebGL forbids vertexAttribIPointer without ARRAY_BUFFER when
-			// the offset is non-zero. Client-memory draws pass a CPU pointer
-			// as the "base"; skip integer attribs (shader default is 0).
-			if (verticesBase != 0) {
-				GL.DisableVertexAttribArray(attr.Index);
-				if (attr.Index < EVA_COUNT)
-					enabled[attr.Index] = false;
-				break;
-			}
-#endif
 			GL.VertexAttribIPointer(attr.Index, attr.ComponentCount, attr.ComponentType, vertexType.VertexSize, reinterpret_cast<void *>(verticesBase + attr.Offset));
 			break;
 		}

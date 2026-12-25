@@ -39,6 +39,7 @@ import time
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_first_playable import grab_pointer, send_chat
 from test_webgl_context import BASE_QUERY, format_page_error
@@ -249,6 +250,7 @@ def scenario_showcase(browser: Browser, base: str) -> None:
 			assert not page.evaluate("FS.analyzePath('%s/%s').exists" % (SONG_DIR, name)), \
 				f"{name} was not given back"
 		assert not errors, {"pageErrors": errors, "console": console[-30:]}
+		check_draws(console)
 		print(f"showcase: the concert arena fetched {len(songs)} files "
 			f"(and nothing else), the engine found and played the song, "
 			f"AudioContext running")
@@ -293,6 +295,7 @@ def main() -> int:
 					scenario_visibility(page, console)
 					scenario_pause(page)
 					assert not errors, {"pageErrors": errors, "console": console[-30:]}
+					check_draws(console)
 				finally:
 					page.close()
 				if not args.no_showcase:

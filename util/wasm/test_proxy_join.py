@@ -78,6 +78,7 @@ import uuid
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 
 PLAYER = "ProxyJoin"
@@ -863,6 +864,7 @@ def main() -> int:
 				context.close()
 			assert not page_errors, {"scenario": name, "pageErrors": page_errors,
 				"console": console[-30:]}
+			check_draws(console)
 			print(f"proxy {name}: passed {json.dumps(results[name], default=str)}")
 
 	with sync_playwright() as playwright:

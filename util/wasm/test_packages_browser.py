@@ -31,6 +31,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 
+from gl_console import check_draws
 from package_demo import package_demo
 from serve import create_server
 
@@ -114,10 +115,12 @@ def run(playwright, args, site: Path, port: int) -> None:
 	recorder = Recorder(context)
 	url = f"http://127.0.0.1:{port}/releases/{VERSION}/luanti.html?view=60&name=Pkg_Player"
 	errors: list[str] = []
+	console: list[str] = []
 
 	def new_page() -> Page:
 		page = context.new_page()
 		page.on("pageerror", lambda error: errors.append(str(error)))
+		page.on("console", lambda message: console.append(message.text))
 		return page
 
 	manifest = json.loads((site / "releases" / VERSION / "asset-manifest.json").read_text())
@@ -194,6 +197,7 @@ def run(playwright, args, site: Path, port: int) -> None:
 		page.close()
 
 		assert not errors, errors
+		check_draws(console)
 	finally:
 		context.close()
 		browser.close()

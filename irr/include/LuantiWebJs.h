@@ -32,6 +32,7 @@ int luanti_js_webgl_desynchronized();
 int luanti_js_webgl_render_mode(int fallback);
 int luanti_js_webgl_swap_sleep_ms();
 int luanti_js_webgl_restore_mode();
+int luanti_js_webgl_check_draws();
 void luanti_js_webgl_publish_info(int handle, const char *described_json,
 		const char *render, int attempt, int explicit_swap,
 		const char *name, int log);
@@ -50,6 +51,10 @@ void luanti_js_offscreen_destroy_context(int handle);
 int luanti_js_offscreen_context_lost();
 void luanti_js_offscreen_lose_context();
 int luanti_js_offscreen_replace_context(int handle, int width, int height);
+
+// ---- irr/src/OpenGL/Driver.cpp ---------------------------------------------
+
+void luanti_js_webgl_report_draw(const char *message);
 
 // ---- src/porting_emscripten.cpp -------------------------------------------
 

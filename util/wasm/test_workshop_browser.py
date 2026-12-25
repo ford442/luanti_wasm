@@ -30,6 +30,7 @@ import zipfile
 
 from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 from test_first_playable import (format_page_error, look, send_chat, wait_for_launcher, wait_for_saves,
 	WORLDS)
@@ -348,6 +349,7 @@ def main() -> int:
 					started = time.monotonic()
 					try:
 						result = SCENARIOS[name](context, base, args.screenshots)
+						check_draws(console)
 					except BaseException:
 						print(f"scenario {name} failed; console tail:\n" +
 							"\n".join(line[:300] for line in console[-40:]))

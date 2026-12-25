@@ -27,6 +27,7 @@ import threading
 
 from playwright.sync_api import Page, sync_playwright
 
+from gl_console import check_draws
 from serve import create_server
 
 MIB = 1048576
@@ -178,6 +179,7 @@ def check_fallback(browser, base: str, args, limit_mib: int, forced: bool = Fals
 		assert launch_args[launch_args.index("--viewing-range") + 1] == str(expected_range), launch_args
 		aborted = [line for line in console if "Aborted(" in line or "out of memory" in line.lower()]
 		assert not aborted, aborted
+		check_draws(console)
 		assert not [line for line in console if "growMemory: Attempted to grow heap" in line], console
 		print(f"limit {limit_mib} MiB: world entered, heap {heap // MIB} MiB of "
 			f"{playing['startup']['memory']['maximum'] // MIB} MiB")
