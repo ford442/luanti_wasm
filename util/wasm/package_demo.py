@@ -72,7 +72,7 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 
 	# The service worker precaches exactly the manifest's shell, so a file it
 	# lists that the release does not ship would make every install fail.
-	unshipped = [name for name in source_manifest["shell"] if name not in required]
+	unshipped = [name for name in source_manifest["shell"] if name not in web.shell]
 	if unshipped:
 		raise ValueError("asset-manifest.json lists shell files the release does not "
 			"ship: " + ", ".join(unshipped))
@@ -82,6 +82,7 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 	files: dict[str, dict[str, object]] = {}
 	for name in required:
 		target = release / name
+		target.parent.mkdir(exist_ok=True)
 		shutil.copy2(source / name, target)
 		files[name] = {"bytes": target.stat().st_size, "sha256": digest(target)}
 
@@ -147,7 +148,7 @@ def package_demo(source: Path, destination: Path, version: str) -> dict[str, obj
 	# be cached for good; only the manifest and the service worker are revalidated.
 	shell_headers = "".join(
 		f"/releases/:version/{name}\n  Cache-Control: public, max-age=31536000, immutable\n\n"
-		for name in web.shell)
+		for name in (*web.shell, *web.on_demand))
 	(destination / "_headers").write_text(f"""/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp

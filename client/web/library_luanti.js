@@ -766,6 +766,56 @@ mergeInto(LibraryManager.library, {
 			network["_send"](handle, data, size, UTF8ToString(address), port) : 0;
 	},
 
+	// ---- mod workshop (client/web/workshop/) ------------------------------
+
+	// Both keep a short history as well, for a page that starts to listen
+	// after the fact.
+	luanti_js_lua_error__proxy: "sync",
+	luanti_js_lua_error__deps: ["$UTF8ToString"],
+	luanti_js_lua_error__sig: "vpp",
+	/**
+	 * @param {number} mod
+	 * @param {number} message
+	 */
+	luanti_js_lua_error: function(mod, message) {
+		var name = UTF8ToString(mod);
+		var text = UTF8ToString(message);
+		// The message starts at the raise and goes on with the traceback. The
+		// line to show is the innermost one in the mod itself: a bad argument
+		// is often raised further in, by the engine's builtin. Lua shortens
+		// long paths from the front ("...me/web_user/.luanti/mods/x/init.lua").
+		var pattern = /([^\n\t:"']*\.lua):(\d+):/g;
+		/** @type {Array<{file: string, line: number}>} */
+		var places = [];
+		var match;
+		while ((match = pattern.exec(text)))
+			places.push({file: match[1].trim(), line: Number(match[2])});
+		var place = places.find(function(entry) { return entry.file.includes("/" + name + "/"); }) ||
+			places.find(function(entry) { return entry.file.includes("/mods/"); }) ||
+			places[0] || {file: "", line: 0};
+		var error = {mod: name, file: place.file, line: place.line, message: text};
+		var log = Module["luantiLuaErrors"] || (Module["luantiLuaErrors"] = []);
+		log.push(error);
+		if (log.length > 20)
+			log.shift();
+		if (Module["luantiOnLuaError"])
+			Module["luantiOnLuaError"](error);
+	},
+
+	luanti_js_chat_message__proxy: "sync",
+	luanti_js_chat_message__deps: ["$UTF8ToString"],
+	luanti_js_chat_message__sig: "vp",
+	/** @param {number} text */
+	luanti_js_chat_message: function(text) {
+		var line = UTF8ToString(text);
+		var log = Module["luantiChatLog"] || (Module["luantiChatLog"] = []);
+		log.push(line);
+		if (log.length > 200)
+			log.shift();
+		if (Module["luantiOnChatMessage"])
+			Module["luantiOnChatMessage"](line);
+	},
+
 	// ---- other engine code -----------------------------------------------
 
 	luanti_js_perf_toggle__proxy: "async",

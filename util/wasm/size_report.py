@@ -115,6 +115,9 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 	for path in sorted(release.iterdir()):
 		if path.is_file():
 			files[path.name] = compress(path.read_bytes(), quality)
+	# The mod workshop: no part of a visit until somebody opens it.
+	on_demand = [compress(path.read_bytes(), quality)
+		for path in sorted((release / "workshop").glob("*")) if path.is_file()]
 	packages: dict[str, dict] = {}
 	manifest_path = release / "asset-manifest.json"
 	if manifest_path.is_file():
@@ -145,6 +148,8 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 		"packages": packages,
 		"firstVisit": {key: total(first_visit, key) for key in ("raw", "gzip", "brotli")},
 	}
+	if on_demand:
+		report["workshop"] = {key: total(on_demand, key) for key in ("raw", "gzip", "brotli")}
 	if trial:
 		tool = find_wasm_opt()
 		wasm = release / "luanti.wasm"
@@ -180,6 +185,8 @@ def render(report: dict) -> str:
 	for name, sizes in report["packages"].items():
 		row(f"package {name}" + (" (core)" if sizes.get("eager") else ""), sizes)
 	row("first visit (shell + core)", report["firstVisit"])
+	if "workshop" in report:
+		row("mod workshop (when opened)", report["workshop"])
 	opt = report.get("wasmOpt")
 	if opt:
 		lines.append("")

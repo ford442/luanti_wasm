@@ -430,7 +430,7 @@ var LuantiZip = (function() {
 				throw readError("\"" + name + "\" uses an unsupported compression method.");
 			total += uncompressed;
 			if (total > limits["uncompressedBytes"])
-				throw archiveError("The world unpacks to more than " +
+				throw archiveError("The archive unpacks to more than " +
 					megabytes(limits["uncompressedBytes"]) + ", the import limit.", "too-large");
 			entries.push({"name": name, "method": method, "flags": flags, "crc": crc,
 				"compressed": compressed, "size": uncompressed, "offset": offset,

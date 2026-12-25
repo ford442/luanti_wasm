@@ -256,6 +256,13 @@ EMSCRIPTEN_KEEPALIVE void luanti_set_paused(int paused)
 	g_engine_paused.store(paused ? 1 : 0, std::memory_order_release);
 }
 
+// The page asks the engine to quit as a signal would: leave the world, which
+// saves it, and end. The page sees phase "menu" once the world is closed.
+EMSCRIPTEN_KEEPALIVE void luanti_request_shutdown()
+{
+	*porting::signal_handler_killstatus() = 1;
+}
+
 EMSCRIPTEN_KEEPALIVE int luanti_is_paused()
 {
 	return g_engine_paused.load(std::memory_order_acquire);
@@ -405,6 +412,16 @@ void emscripten_report_status(const std::string &message, int percent,
 
 	luanti_js_report_status(message.c_str(), percent,
 			phase_string.empty() ? nullptr : phase_string.c_str());
+}
+
+void emscripten_report_lua_error(const std::string &mod, const std::string &message)
+{
+	luanti_js_lua_error(mod.c_str(), message.c_str());
+}
+
+void emscripten_report_chat_message(const std::string &line)
+{
+	luanti_js_chat_message(line.c_str());
 }
 
 void emscripten_mark_persistence_dirty(EmscriptenPersistenceReason reason,

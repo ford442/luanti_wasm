@@ -12,7 +12,8 @@ import globals from "globals";
 
 export default [
 	{
-		ignores: ["node_modules/**", "**/node_modules/**", "build*/**", "irr/**", "lib/**"],
+		ignores: ["node_modules/**", "**/node_modules/**", "build*/**", "irr/**", "lib/**",
+			"client/web/workshop/codemirror.js"],
 	},
 	js.configs.recommended,
 	{
@@ -56,6 +57,11 @@ export default [
 				HEAPF64: "readonly",
 			},
 		},
+	},
+	{
+		// The mod workshop: modules, imported when it opens.
+		files: ["client/web/workshop/*.js"],
+		languageOptions: { sourceType: "module" },
 	},
 	{
 		// Runs in the service-worker scope, not a window.

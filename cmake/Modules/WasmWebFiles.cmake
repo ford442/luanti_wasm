@@ -21,6 +21,7 @@ set(WASM_LAUNCHER_SCRIPT_NAMES
 	launcher-input.js
 	launcher-glloss.js
 	launcher-update.js
+	launcher-workshop.js
 	launcher-start.js
 )
 
@@ -42,6 +43,20 @@ set(WASM_SHELL_FILE_NAMES
 	launcher.css launcher-config.js theater.js videotexture.js
 	manifest.webmanifest luanti-web.svg
 )
+# The mod workshop: copied from client/web/ like the static files, except for
+# lua-api.json, which build_lua_api.py makes from doc/lua_api.md. The page
+# downloads these when the workshop opens, never at startup, so they are not
+# shell files: a release ships them, but neither the manifest nor the service
+# worker's precache lists them.
+set(WASM_WORKSHOP_STATIC_NAMES
+	workshop/workshop.js
+	workshop/workshop.css
+	workshop/editor.js
+	workshop/mods.js
+	workshop/templates.js
+	workshop/codemirror.js
+)
+set(WASM_WORKSHOP_API_NAME workshop/lua-api.json)
 # Present on some builds only.
 set(WASM_SHELL_OPTIONAL_NAMES luanti.worker.js)
 # Stamped with the build id by build_packages.py; the page's service worker.
@@ -62,11 +77,13 @@ function(wasm_web_files_json out)
 	_wasm_json_array(launcher ${WASM_LAUNCHER_SCRIPT_NAMES})
 	_wasm_json_array(shell ${WASM_SHELL_FILE_NAMES})
 	_wasm_json_array(optional ${WASM_SHELL_OPTIONAL_NAMES})
+	_wasm_json_array(on_demand ${WASM_WORKSHOP_STATIC_NAMES} ${WASM_WORKSHOP_API_NAME})
 	set(${out} "{
 	\"schema\": 1,
 	\"launcherScripts\": ${launcher},
 	\"shell\": ${shell},
 	\"shellOptional\": ${optional},
+	\"onDemand\": ${on_demand},
 	\"serviceWorker\": \"${WASM_SERVICE_WORKER_NAME}\"
 }
 " PARENT_SCOPE)

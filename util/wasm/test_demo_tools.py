@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -76,6 +77,7 @@ def make_build(root: Path, media: bool = False) -> Path:
 	source.mkdir()
 	(source / web_files.FILE_NAME).write_text(generated_web_files(), encoding="utf-8")
 	for index, name in enumerate(web_files_of_the_build().required_outputs):
+		(source / name).parent.mkdir(exist_ok=True)
 		(source / name).write_bytes(f"artifact {index}\n".encode())
 	config = {
 		"schema": 1,
@@ -204,6 +206,49 @@ class DemoToolsTest(unittest.TestCase):
 			self.assertIn("package core (core)", table)
 			self.assertIn("first visit", table)
 			json.dumps(report)  # the CI artifact is this, serialised
+
+	def test_the_workshop_ships_but_is_no_part_of_a_first_visit(self) -> None:
+		web = web_files_of_the_build()
+		self.assertTrue(web.on_demand)
+		self.assertFalse(set(web.on_demand) & set(web.shell), "the service worker precaches the shell")
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = make_build(root)
+			self.assertFalse(set(web.on_demand) & set(json.loads(
+				(source / "asset-manifest.json").read_text())["shell"]))
+			sizes = []
+			for scale in (1, 1000):
+				for name in web.on_demand:
+					(source / name).write_bytes(b"x" * scale)
+				site = root / f"site{scale}"
+				package_demo(source, site, "abc123")
+				report = size_report.collect(site / "releases/abc123", site / "assets", quality=1)
+				self.assertEqual(report["workshop"]["raw"], scale * len(web.on_demand))
+				sizes.append(report["firstVisit"])
+			self.assertEqual(sizes[0], sizes[1], "the workshop's size changed the first visit")
+			self.assertIn("mod workshop (when opened)", size_report.render(report))
+			headers = (site / "_headers").read_text()
+			for name in web.on_demand:
+				self.assertTrue((site / "releases/abc123" / name).is_file(), name)
+				self.assertIn(f"/releases/:version/{name}\n  Cache-Control: public, max-age=31536000, immutable", headers)
+		# Every file a workshop module imports is on the list.
+		for name in web.on_demand:
+			path = REPO / "client/web" / name
+			if name.endswith(".js") and not name.endswith("codemirror.js"):
+				text = path.read_text()
+				for used in re.findall(r'(?:from |new URL\()"(?:\./)?([\w.-]+)"', text):
+					self.assertIn("workshop/" + used, web.on_demand, f"{name} needs {used}")
+
+	def test_lua_api_index_covers_the_core_functions(self) -> None:
+		with tempfile.TemporaryDirectory() as temporary:
+			output = Path(temporary) / "lua-api.json"
+			subprocess.run([sys.executable, str(REPO / "util/wasm/build_lua_api.py"), "--output", str(output)],
+				check=True, capture_output=True)
+			functions = {entry["name"]: entry for entry in json.loads(output.read_text())["functions"]}
+		self.assertGreater(len(functions), 300)
+		self.assertEqual(functions["core.set_node"]["signature"], "core.set_node(pos, node)")
+		for name in ("core.register_node", "core.register_abm", "core.chat_send_player", "vector.new"):
+			self.assertIn(name, functions)
 
 	def test_size_report_skips_only_large_optional_packages(self) -> None:
 		with tempfile.TemporaryDirectory() as temporary:

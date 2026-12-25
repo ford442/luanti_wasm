@@ -55,6 +55,7 @@ Copyright (C) 2026 The Luanti Contributors
 						<span class="world-heading-actions">
 							<button id="luanti-new-world" class="text-button" type="button">New world</button>
 							<button id="luanti-import-world" class="text-button" type="button">Import…</button>
+							<button id="luanti-workshop-button" class="text-button" type="button">Mod workshop</button>
 						</span>
 					</div>
 					<div id="luanti-world-list" class="world-list" role="radiogroup"
@@ -180,6 +181,7 @@ Copyright (C) 2026 The Luanti Contributors
 			<button id="luanti-share-button" type="button" hidden>Copy invite link</button>
 			<button id="luanti-fullscreen-button" type="button">Fullscreen</button>
 			<button id="luanti-console-button" type="button" aria-expanded="false">Console</button>
+			<button id="luanti-workshop-game-button" type="button" hidden>Workshop</button>
 		</nav>
 		<details id="luanti-console" class="console-panel">
 			<summary>Runtime log</summary>
@@ -200,13 +202,14 @@ Copyright (C) 2026 The Luanti Contributors
 	<script src="videotexture.js"></script>
 	<!-- The launcher is one script per concern. Order matters: launcher.js creates
 	window.luantiShell and the scripts after it extend it; launcher-start.js
-	needs the three before it. See doc/compiling/wasm-embedding.md. -->
+	needs the ones before it. See doc/compiling/wasm-embedding.md. -->
 	<script src="launcher.js"></script>
 	<script src="launcher-connect.js"></script>
 	<script src="launcher-library.js"></script>
 	<script src="launcher-input.js"></script>
 	<script src="launcher-glloss.js"></script>
 	<script src="launcher-update.js"></script>
+	<script src="launcher-workshop.js"></script>
 	<script src="launcher-start.js"></script>
 	{{{ SCRIPT }}}
 </body>

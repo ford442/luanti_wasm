@@ -1,0 +1,61 @@
+/* Luanti
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * Copyright (C) 2026 The Luanti Contributors
+ *
+ * The mod workshop. Uses the variables of ../launcher.css. Above the game shell
+ * (whose panels stop at z-index 7), below the update toast (20).
+ */
+
+.workshop {
+	--dock: min(50vw, 52rem);
+	position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: auto auto minmax(0, 1fr) minmax(5rem, 24%);
+	background: var(--panel-solid); color: var(--ink); font-size: .85rem;
+}
+.workshop[hidden], .workshop [hidden] { display: none; }
+.workshop.is-dropping { outline: 3px dashed var(--leaf); outline-offset: -6px; }
+.workshop button { min-height: 32px; padding: 0 .7rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(7, 13, 9, .5); color: var(--ink); }
+.workshop button:hover:not(:disabled) { border-color: var(--leaf); }
+.workshop button:disabled, .workshop select:disabled { opacity: .5; cursor: not-allowed; }
+.workshop .primary-button { border: 0; background: var(--leaf); color: #142016; }
+.workshop select { width: auto; max-width: 14rem; min-height: 32px; padding: 0 .5rem; }
+.workshop-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line); }
+.workshop-bar label { margin: 0; }
+.workshop-close { margin-left: auto; }
+.workshop-status { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.workshop-status.is-error { color: var(--danger); }
+.workshop-body { display: grid; grid-template-columns: 12rem minmax(0, 1fr); min-height: 0; }
+.workshop-body aside { display: flex; flex-direction: column; gap: .5rem; min-height: 0; padding: .5rem; border-right: 1px solid var(--line); }
+.workshop-files { flex: 1; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.workshop-files button { width: 100%; border-color: transparent; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.workshop-files button[aria-current] { background: rgba(166, 216, 95, .14); }
+.workshop-file-actions { display: grid; gap: .3rem; }
+.workshop-editor { min-width: 0; min-height: 0; overflow: hidden; }
+.workshop-preview, .workshop-empty { display: grid; place-content: center; justify-items: center; gap: .8rem; padding: 1rem; color: var(--muted); text-align: center; }
+.workshop-preview img { width: 192px; image-rendering: pixelated; background: repeating-conic-gradient(#26352b 0 25%, #1a271f 0 50%) 0 0 / 24px 24px; }
+.workshop footer { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+.workshop-tabs { display: flex; gap: .35rem; padding: .35rem .7rem; }
+.workshop-tabs button { min-height: 28px; }
+.workshop-tabs button[aria-pressed="true"] { background: var(--leaf-dark); }
+.workshop-problems, .workshop-chat { flex: 1; min-height: 0; margin: 0; padding: .2rem .7rem .7rem; overflow: auto; }
+.workshop-problems { list-style: none; }
+.workshop-problems button { width: 100%; height: auto; padding: .35rem .5rem; color: var(--danger); text-align: left; overflow-wrap: anywhere; }
+.workshop-problems button:disabled { opacity: 1; cursor: default; }
+.workshop-problems pre, .workshop-chat { font: .75rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workshop-problems summary { color: var(--muted); font-size: .75rem; }
+.workshop-gallery { display: grid; gap: .4rem; }
+.workshop-gallery label { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; margin: 0; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.workshop-gallery label:has(:checked) { border-color: var(--leaf); background: rgba(166, 216, 95, .08); }
+.workshop-gallery input { grid-row: span 2; width: 1rem; min-height: 0; accent-color: var(--leaf); }
+.workshop-gallery span { color: var(--muted); font-weight: 500; }
+.workshop-file-table { max-height: 12rem; overflow: auto; }
+
+/* Beside a running game, which follows the canvas's new size. */
+.workshop-docked .workshop { left: auto; width: var(--dock); border-left: 1px solid var(--line); }
+.workshop-docked .game-shell { right: min(50vw, 52rem); }
+.workshop-docked .workshop-bar strong { display: none; }
+.workshop-docked .workshop-body { grid-template-columns: 9.5rem minmax(0, 1fr); }
+@media (max-width: 860px) {
+	.workshop-docked .workshop { left: 0; width: auto; }
+	.workshop-docked .game-shell { right: 0; }
+	.workshop-body, .workshop-docked .workshop-body { grid-template-columns: 7.5rem minmax(0, 1fr); }
+}

@@ -80,7 +80,7 @@ def deploy(site: Path, work: Path, version: str, *, corrupt_wasm: bool = False,
 	# The build's web-files.json, reduced to the three files this fake site has.
 	(build / "web-files.json").write_text(json.dumps({
 		"schema": 1, "launcherScripts": [], "shell": ["luanti.html", "luanti.js", "luanti.wasm"],
-		"shellOptional": [], "serviceWorker": "service-worker.js"}), encoding="utf-8")
+		"shellOptional": [], "onDemand": [], "serviceWorker": "service-worker.js"}), encoding="utf-8")
 	manifest = build_all(root, make_config(version), build, shell_dir=build)
 
 	for path in site.iterdir():

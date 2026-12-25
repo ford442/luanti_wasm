@@ -21,6 +21,7 @@
 //   launcher-input.js     pointer lock, audio unlock, canvas size, touch probe
 //   launcher-glloss.js    WebGL context-loss overlay
 //   launcher-update.js    service worker and "new version" toast
+//   launcher-workshop.js  loads the mod workshop (workshop/) when it is wanted
 //   launcher-start.js     the launch form (needs all of the above)
 //
 // These are classic scripts, not modules: the engine's --pre-js files share
@@ -57,7 +58,9 @@
 	var proxyStatus = {state: "disabled", url: null, message: "", reason: null, closeCode: null};
 
 	/** @type {Record<LuantiLauncherEvent, Array<() => void>>} */
-	var listeners = {"playing": [], "framepresented": []};
+	var listeners = {"ready": [], "playing": [], "stopped": [], "framepresented": []};
+	// The engine reports "menu" once before it enters a world, too.
+	var worldEntered = false;
 
 	/**
 	 * The launcher markup is fixed (client/web/shell.html) and typed in
@@ -122,6 +125,8 @@
 		newWorld: element("luanti-new-world"),
 		importWorld: element("luanti-import-world"),
 		importFile: element("luanti-import-file"),
+		workshopButton: element("luanti-workshop-button"),
+		workshopGameButton: element("luanti-workshop-game-button"),
 		libraryStatus: element("luanti-library-status"),
 		storageNote: element("luanti-storage-note"),
 		dialog: element("luanti-dialog"),
@@ -289,6 +294,10 @@
 			ui.loadingStatus.textContent = message;
 			showError(message);
 		}
+		if (state.activePhase === "loading")
+			worldEntered = true;
+		else if (worldEntered && (state.activePhase === "menu" || state.activePhase === "error"))
+			emit("stopped");
 		if (state.activePhase === "playing") {
 			startBackgroundContent();
 			emit("playing");
@@ -448,9 +457,10 @@
 		ui.play.disabled = false;
 		ui.playLabel.textContent = state.activeMode === "remote" ? "Join server" : "Start world";
 		reportStatus("Ready to launch", 100, "engine");
+		emit("ready");
 		// A shared world link, and a friend's room, always wait for the player
 		// to confirm them.
-		if (query.get("autostart") === "1" && !query.get("world") && !query.get("room"))
+		if (query.get("autostart") === "1" && !query.get("world") && !query.get("room") && !shell.holdAutostart)
 			ui.form.requestSubmit();
 	}
 
@@ -586,6 +596,7 @@
 		reportStatus: reportStatus,
 		safeStorageGet: safeStorageGet,
 		safeStorageSet: safeStorageSet,
+		holdAutostart: false,
 		on: function(name, handler) {
 			listeners[name].push(handler);
 		},

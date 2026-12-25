@@ -86,6 +86,8 @@ interface LuantiLauncherUi {
 	newWorld: HTMLButtonElement;
 	importWorld: HTMLButtonElement;
 	importFile: HTMLInputElement;
+	workshopButton: HTMLButtonElement;
+	workshopGameButton: HTMLButtonElement;
 	libraryStatus: HTMLElement;
 	storageNote: HTMLElement;
 	dialog: HTMLDialogElement;
@@ -118,8 +120,11 @@ interface LuantiLauncherState {
 	startupFailure: { code?: string; message?: string } | null;
 }
 
-/** Moments launcher.js announces to the scripts that load after it. */
-type LuantiLauncherEvent = "playing" | "framepresented";
+/**
+ * Moments launcher.js announces to the scripts that load after it. "ready": Start world
+ * works; "stopped": the engine left the world, cleanly or with an error (its last phase).
+ */
+type LuantiLauncherEvent = "ready" | "playing" | "stopped" | "framepresented";
 
 /** The world-library panel (launcher-library.js), which renders `Module.luantiWorlds`. */
 interface LuantiLauncherLibrary {
@@ -127,6 +132,16 @@ interface LuantiLauncherLibrary {
 	refresh(): Promise<void>;
 	/** The selected world's name, or null for the game's default world. */
 	selectedWorld(): string | null;
+	/** Show the world's game and select the world. */
+	select(name: string): Promise<void>;
+	/** The launcher's modal; resolves with `accept`'s result, or null when cancelled. */
+	dialog(options: { title: string; body: any; confirm?: string | null; cancel?: string; danger?: boolean;
+		accept?: () => any }): Promise<any>;
+	make(tag: string, attributes?: Record<string, any>, content?: Array<Node | string> | Node | string): any;
+	field(label: string, control: { id: string }): any[];
+	sizeText(bytes: number | null | undefined): string;
+	/** Hand a file to the browser's downloads. */
+	download(blob: Blob, fileName: string): void;
 	/** Create the session's world if it does not exist yet, and mark it played. */
 	prepareWorld(session: LuantiSession): Promise<void>;
 }
@@ -156,6 +171,26 @@ interface LuantiLauncherInput {
 	setTextField(show: boolean): void;
 }
 
+/** What the workshop keeps in sessionStorage ("luanti.workshop") across a reload of the tab. */
+interface LuantiWorkshopState {
+	open: boolean;
+	mod: string | null;
+	file: string | null;
+	world: string;
+	panel: "problems" | "chat";
+	/** The editor's cursor, undo history and scroll position (workshop/editor.js). */
+	editor?: any;
+	/** The world to start once the page is back. */
+	run?: string;
+}
+
+/** The mod workshop (workshop/workshop.js), once loaded. */
+interface LuantiWorkshop {
+	toggle(open?: boolean): void;
+	/** Continue after a reload, and offer the mod of a `?mod=` link. */
+	resume(saved: LuantiWorkshopState | null, shared: string | null): Promise<void>;
+}
+
 /** `window.luantiShell`: created by launcher.js, extended by each launcher script after it. */
 interface LuantiLauncherShell {
 	config: Partial<LuantiWebConfig>;
@@ -177,6 +212,8 @@ interface LuantiLauncherShell {
 	 * waits to capture a world thumbnail.
 	 */
 	frameHookWanted(): boolean;
+	/** launcher-workshop.js: `?autostart=1` must not start a world now. */
+	holdAutostart: boolean;
 
 	library?: LuantiLauncherLibrary;
 	connect?: LuantiLauncherConnect;
