@@ -983,6 +983,9 @@ if(BUILD_CLIENT)
 			# growing `core`. Runtime media (theater clips, songs) stays in
 			# client/web/media and is fetched on demand (runtime_media.js).
 		)
+		# Synchronous calls to the browser main thread must not return early.
+		include(WasmProxyWaitFix)
+		wasm_fix_proxy_wait(${PROJECT_NAME})
 		# Build-type specific profile. See "Appendix: Flag Matrix" in
 		# wasm_porting.md before changing any of these.
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
