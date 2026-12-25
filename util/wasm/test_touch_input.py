@@ -66,7 +66,7 @@ GAMEPAD_INIT = """
 """
 
 
-def start_world(page: Page, url: str, console: list[str]) -> None:
+def start_world(page: Page, url: str, console: list[str], tap: bool = False) -> None:
 	page.goto(url, wait_until="domcontentloaded", timeout=120_000)
 	wait_for_launcher(page)
 	# Seed the config (privs for /giveme) and reload so the engine reads it.
@@ -74,7 +74,7 @@ def start_world(page: Page, url: str, console: list[str]) -> None:
 	sync_filesystem(page)
 	page.reload(wait_until="domcontentloaded", timeout=120_000)
 	wait_for_launcher(page)
-	page.click("#luanti-play-button")
+	(page.tap if tap else page.click)("#luanti-play-button")
 	wait_for_world(page, console)
 	page.wait_for_timeout(5000)
 
@@ -194,7 +194,7 @@ def run_touch(context: BrowserContext, url: str, console: list[str]) -> dict:
 			addEventListener(type, e => { if (e.isTrusted && !(e.sourceCapabilities
 				&& e.sourceCapabilities.firesTouchEvents)) __hardware.push(type); }, true);
 	""")
-	start_world(page, url, console)
+	start_world(page, url, console, tap=True)
 	probe = page.evaluate("Module.luantiInput")
 	assert probe and probe["maxTouchPoints"] > 0 and probe["coarsePointer"], probe
 	assert wait_line(page, console, 0, HUD_LINE, 30), \
@@ -221,16 +221,19 @@ def run_touch(context: BrowserContext, url: str, console: list[str]) -> dict:
 		# direction alternates so a wrong guess about the sign cannot starve
 		# the test.
 		finger.drag(1, look_x, look_y, 0, 120 if attempt % 6 < 3 else -120)
-		if not dug:
-			finger.press(2, *buttons["hud:dig"])
-			page.wait_for_timeout(2500)
-			finger.release(2)
-			page.wait_for_timeout(500)
-			dug = count(console, start, "digs ")
+		# Place first, and let go of dig at the first node: the showcase hand
+		# digs several nodes a second, and the hub's floor is only a few nodes
+		# thick, so a held button drops the player out of the world.
 		if not placed:
 			finger.tap(*buttons["hud:place"], ms=150)
 			page.wait_for_timeout(600)
 			placed = count(console, start, "places node")
+		if placed and not dug:
+			finger.press(2, *buttons["hud:dig"])
+			wait_line(page, console, start, "digs ", 2.5)
+			finger.release(2)
+			page.wait_for_timeout(500)
+			dug = count(console, start, "digs ")
 		if dug and placed:
 			break
 	assert count(console, start, "Touch button dig down"), \
@@ -284,8 +287,15 @@ def run_gamepad(context: BrowserContext, url: str, console: list[str]) -> dict:
 	assert mapping, "SDL never opened the browser gamepad:\n" + "\n".join(
 		l[:200] for l in console if "amepad" in l)
 	print("gamepad mapping:", mapping[-1][:300])
+	# The game's starting items are usable, and the trigger uses a usable item
+	# instead of digging with it; dig with an empty hand.
+	send_chat(page, console, "/clearinv", "clears singleplayer's inventory")
 	start = len(console)
-	# Left stick forward: walk.
+	# Left stick forward: walk. Through half travel first, as a real stick moves:
+	# SDL takes a first reading at full deflection that goes straight back to
+	# the centre for the axis's resting state, and sends no event for either.
+	set_pad(page, axes=[0, -0.5, 0, 0])
+	page.wait_for_timeout(300)
 	set_pad(page, axes=[0, -1, 0, 0])
 	page.wait_for_timeout(1500)
 	set_pad(page, axes=[0, 0, 0, 0])
