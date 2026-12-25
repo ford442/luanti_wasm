@@ -34,7 +34,7 @@ struct Lcg {
 	}
 };
 
-constexpr v3s16 SIZE(37, 21, 29); // crosses several mapblocks on every axis
+constexpr v3s16 SCHEM_SIZE(37, 21, 29); // crosses several mapblocks on every axis
 constexpr v3s16 ORIGIN(-11, 5, 7); // and starts mid-block
 
 }
@@ -71,11 +71,11 @@ std::unique_ptr<Schematic> TestSchematicSliced::makeSchematic(const NodeDefManag
 		CONTENT_AIR, t_CONTENT_STONE, t_CONTENT_TORCH, t_CONTENT_WATER, CONTENT_IGNORE,
 	};
 	auto schem = std::make_unique<ResolvedSchematic>();
-	const u32 volume = SIZE.X * SIZE.Y * SIZE.Z;
+	const u32 volume = SCHEM_SIZE.X * SCHEM_SIZE.Y * SCHEM_SIZE.Z;
 	schem->flags = 0;
-	schem->size = SIZE;
+	schem->size = SCHEM_SIZE;
 	schem->schemdata = new MapNode[volume];
-	schem->slice_probs = new u8[SIZE.Y];
+	schem->slice_probs = new u8[SCHEM_SIZE.Y];
 	Lcg rng{12345};
 	for (u32 i = 0; i != volume; i++) {
 		const u32 r = rng.next();
@@ -86,7 +86,7 @@ std::unique_ptr<Schematic> TestSchematicSliced::makeSchematic(const NodeDefManag
 			param1 = MTSCHEM_PROB_ALWAYS | MTSCHEM_FORCE_PLACE;
 		schem->schemdata[i] = MapNode(palette[(r >> 4) % 5], param1, (r >> 12) & 0xff);
 	}
-	for (s16 y = 0; y != SIZE.Y; y++)
+	for (s16 y = 0; y != SCHEM_SIZE.Y; y++)
 		schem->slice_probs[y] = MTSCHEM_PROB_ALWAYS;
 	// A slice that is never placed, and one that cannot be missed.
 	schem->slice_probs[3] = 0;
@@ -125,7 +125,7 @@ void TestSchematicSliced::testSlicesAreBounded(IGameDef *gamedef)
 		const VoxelArea area = placement.getArea();
 		UASSERT(area.MinEdge == ORIGIN);
 		// One slice is never placed, and the layers above it close the gap.
-		UASSERT(area.MaxEdge == ORIGIN + SIZE - v3s16(1, 2, 1));
+		UASSERT(area.MaxEdge == ORIGIN + SCHEM_SIZE - v3s16(1, 2, 1));
 
 		std::vector<u32> seen(area.getVolume(), 0);
 		u32 slices = 0;
@@ -165,7 +165,7 @@ void TestSchematicSliced::testSlicesAreBounded(IGameDef *gamedef)
 void TestSchematicSliced::testSameEndStateAsOneShot(IGameDef *gamedef)
 {
 	const NodeDefManager *ndef = gamedef->ndef();
-	const v3s16 end = ORIGIN + SIZE - v3s16(1, 1, 1);
+	const v3s16 end = ORIGIN + SCHEM_SIZE - v3s16(1, 1, 1);
 	// A block of margin all round, so lighting has somewhere to spread into.
 	const v3s16 bpmin = getNodeBlockPos(ORIGIN) - v3s16(1, 1, 1);
 	const v3s16 bpmax = getNodeBlockPos(end) + v3s16(1, 1, 1);
@@ -192,7 +192,7 @@ void TestSchematicSliced::testSameEndStateAsOneShot(IGameDef *gamedef)
 		{
 			std::unique_ptr<Schematic> schem = makeSchematic(ndef);
 			const v3s16 s = (rot == ROTATE_90 || rot == ROTATE_270) ?
-				v3s16(SIZE.Z, SIZE.Y, SIZE.X) : SIZE;
+				v3s16(SCHEM_SIZE.Z, SCHEM_SIZE.Y, SCHEM_SIZE.X) : SCHEM_SIZE;
 			std::map<v3s16, MapBlock *> modified;
 			MMVManip vm(&one_shot);
 			vm.initialEmerge(getNodeBlockPos(ORIGIN),
@@ -238,7 +238,7 @@ void TestSchematicSliced::testStepsFinish(IGameDef *gamedef)
 {
 	const NodeDefManager *ndef = gamedef->ndef();
 	const v3s16 bpmin = getNodeBlockPos(ORIGIN) - v3s16(1, 1, 1);
-	const v3s16 bpmax = getNodeBlockPos(ORIGIN + SIZE) + v3s16(1, 1, 1);
+	const v3s16 bpmax = getNodeBlockPos(ORIGIN + SCHEM_SIZE) + v3s16(1, 1, 1);
 	DummyMap map(gamedef, bpmin, bpmax);
 	map.fill(bpmin, bpmax, MapNode(CONTENT_AIR));
 
@@ -246,9 +246,9 @@ void TestSchematicSliced::testStepsFinish(IGameDef *gamedef)
 	SlicedSchematicPlacement placement(makeSchematic(ndef), ORIGIN,
 		DECO_PLACE_CENTER_X | DECO_PLACE_CENTER_Z, ROTATE_0, true);
 	// Centering moves the area, as it moves placeOnMap's.
-	UASSERT(placement.getArea().MinEdge.X == ORIGIN.X - (SIZE.X - 1) / 2);
+	UASSERT(placement.getArea().MinEdge.X == ORIGIN.X - (SCHEM_SIZE.X - 1) / 2);
 	UASSERT(placement.getArea().MinEdge.Y == ORIGIN.Y);
-	UASSERT(placement.getArea().MinEdge.Z == ORIGIN.Z - (SIZE.Z - 1) / 2);
+	UASSERT(placement.getArea().MinEdge.Z == ORIGIN.Z - (SCHEM_SIZE.Z - 1) / 2);
 
 	u32 guard = 0;
 	while (placement.step(&map, 4096))
