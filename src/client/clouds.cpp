@@ -433,6 +433,11 @@ void Clouds::step(float dtime)
 	m_origin = m_origin + dtime * BS * m_params.speed;
 }
 
+#if defined(__EMSCRIPTEN__) && defined(__wasm_simd128__)
+// clang 23 (Emscripten 6.0.3) crashes on the vector instructions it makes of the
+// three clamps below. The function runs once per frame.
+__attribute__((optnone))
+#endif
 void Clouds::update(const v3f &camera_p, const video::SColorf &color_diffuse)
 {
 	video::SColorf ambient(m_params.color_ambient);
