@@ -15,11 +15,15 @@ its catch blocks are never reached. So, for the build directory given:
 3. the linked client has the model's glue and none of the other's: JavaScript
    exceptions are invoke_* wrappers in luanti.js, native ones are a tag
    section in luanti.wasm;
-4. native only: no catch handler or cleanup makes a call that the backend
-   would discard. A call inside a Wasm funclet must say which funclet it is in;
-   one that does not becomes `unreachable`, silently, and traps when reached.
-   clang 23 (Emscripten 6.0.3) leaves that out of the call that initializes a
-   thread_local, so this compiles every C++ source again, to LLVM IR.
+4. native only, two things clang 23 (Emscripten 6.0.3) gets wrong without a
+   warning, found by compiling every C++ source again, to LLVM IR:
+   - a call in a catch handler or cleanup that the backend would discard. A
+     call inside a Wasm funclet must say which funclet it is in; one that does
+     not becomes `unreachable` and traps when reached. clang leaves that out of
+     the call that initializes a thread_local;
+   - destructors in a function that calls setjmp. A longjmp is a Wasm
+     exception there, so the function's own cleanups run on the way past and
+     again when it returns, which frees things twice.
 
 Run after a build:
 
@@ -65,6 +69,9 @@ IR_PAD = re.compile(rf"^(%{IR_NAME}) = (catchswitch|catchpad|cleanuppad) within 
 IR_RETURN = re.compile(rf"^(?:catchret|cleanupret) from (%{IR_NAME})")
 IR_CALL = re.compile(rf"^(?:%{IR_NAME} = )?(?:tail |musttail |notail )?(?:call|invoke)\b")
 IR_CALLEE = re.compile(rf"([@%]{IR_NAME})\(")
+IR_UNWIND = re.compile(rf"unwind label %({IR_NAME})")
+IR_CONSTRUCTOR = re.compile(r'^@"?_ZN.*C[12]E')
+IR_SETJMP = re.compile(r"\b(?:call|invoke)\b[^@]*@(?:_|sig|__sig)?setjmp\(")
 
 
 def cache_entries(build: Path) -> dict[str, str]:
@@ -197,23 +204,22 @@ def _discarded_in(blocks: dict[str, list[str]], entry: str) -> list[str]:
 	return discarded
 
 
-def discarded_calls(ir: str) -> list[tuple[str, str]]:
-	"""(function, callee) of every call that would become `unreachable`."""
-	found = []
+def functions(ir: str):
+	"""(define line, name, instructions by block label, entry label) of each."""
 	function = None
 	blocks: dict[str, list[str]] = {}
-	label = ""
+	define = label = ""
 	for line in ir.splitlines():
 		if line.startswith("define "):
 			name = IR_CALLEE.search(line)
-			function = name.group(1) if name and "__gxx_wasm_personality_v0" in line else None
-			blocks, label = {"": []}, ""
+			function = name.group(1) if name else None
+			define, blocks, label = line, {"": []}, ""
 		elif function is None:
 			continue
 		elif line == "}":
 			# The entry block has a label only if it has a name.
 			entry = "" if blocks[""] else next(name for name in blocks if name)
-			found.extend((function, callee) for callee in _discarded_in(blocks, entry))
+			yield define, function, blocks, entry
 			function = None
 		elif IR_LABEL.match(line):
 			label = IR_LABEL.match(line).group(1)
@@ -223,17 +229,57 @@ def discarded_calls(ir: str) -> list[tuple[str, str]]:
 			blocks[label][-1] += " " + line.strip()
 		elif line.startswith("  ") and not line.startswith("  #"):
 			blocks[label].append(line.strip())
-	return found
 
 
-def check_handlers(build: Path) -> list[str]:
+def discarded_calls(ir: str) -> list[tuple[str, str]]:
+	"""(function, callee) of every call that would become `unreachable`."""
+	return [(function, callee)
+		for define, function, blocks, entry in functions(ir)
+		if "__gxx_wasm_personality_v0" in define
+		for callee in _discarded_in(blocks, entry)]
+
+
+def _unwinds_into_cleanup(blocks: dict[str, list[str]]) -> bool:
+	"""Whether a call that could longjmp has a destructor run on its way out."""
+	cleanups: set[str] = set()
+	# catchswitch block -> where an exception that it does not catch goes next
+	passed_on: dict[str, str] = {}
+	invokes: list[tuple[str, str]] = []
+	for label, instructions in blocks.items():
+		for instruction in instructions:
+			pad = IR_PAD.match(instruction)
+			unwind = IR_UNWIND.search(instruction)
+			if pad and pad.group(2) == "cleanuppad":
+				cleanups.add(label)
+			elif pad and pad.group(2) == "catchswitch" and unwind:
+				passed_on[label] = unwind.group(1)
+			elif unwind and IR_CALL.match(instruction):
+				callee = IR_CALLEE.search(instruction)
+				invokes.append((callee.group(1) if callee else "?", unwind.group(1)))
+	for callee, label in invokes:
+		while label in passed_on:
+			label = passed_on[label]
+		# A constructor cannot longjmp; its cleanup only undoes a `new`.
+		if label in cleanups and not IR_CONSTRUCTOR.match(callee):
+			return True
+	return False
+
+
+def setjmp_with_cleanups(ir: str) -> list[str]:
+	"""Functions that call setjmp and run destructors when it returns by longjmp."""
+	return [function for _, function, blocks, _ in functions(ir)
+		if any(IR_SETJMP.search(instruction) for block in blocks.values() for instruction in block)
+		and _unwinds_into_cleanup(blocks)]
+
+
+def check_ir(build: Path) -> list[str]:
 	jobs = []
 	for command in json.loads((build / "compile_commands.json").read_text()):
 		arguments = command.get("arguments") or shlex.split(command["command"])
 		if arguments[0].endswith("++"):
 			jobs.append((command["file"], command["directory"], arguments))
 
-	def scan(job: tuple[str, str, list[str]]) -> list[tuple[str, str, str]]:
+	def scan(job: tuple[str, str, list[str]]) -> tuple[list[str], list[str]]:
 		source, directory, arguments = job
 		arguments = [argument for argument in arguments if argument != "-c"]
 		with tempfile.TemporaryDirectory() as temporary:
@@ -241,13 +287,20 @@ def check_handlers(build: Path) -> list[str]:
 			arguments[arguments.index("-o") + 1] = str(output)
 			subprocess.run(arguments + ["-emit-llvm", "-S"], cwd=directory, check=True,
 				capture_output=True)
-			return [(source, *found) for found in discarded_calls(output.read_text(errors="replace"))]
+			ir = output.read_text(errors="replace")
+		return (
+			[f"{source}: {function} calls {callee} inside a handler without its funclet"
+				for function, callee in discarded_calls(ir)],
+			[f"{source}: {function} calls setjmp and has destructors, which would run twice"
+				for function in setjmp_with_cleanups(ir)])
 
 	with ThreadPoolExecutor(os.cpu_count()) as pool:
-		found = [item for items in pool.map(scan, jobs) for item in items]
-	print(f"  {len(jobs)} C++ sources compiled to IR: {len(found)} calls in a handler would be discarded")
-	return [f"{source}: {function} calls {callee} inside a handler without its funclet"
-		for source, function, callee in found]
+		results = list(pool.map(scan, jobs))
+	discarded = [problem for result in results for problem in result[0]]
+	twice = [problem for result in results for problem in result[1]]
+	print(f"  {len(jobs)} C++ sources compiled to IR: {len(discarded)} calls in a handler would be "
+		f"discarded, {len(twice)} setjmp functions have destructors")
+	return discarded + twice
 
 
 def main() -> int:
@@ -265,7 +318,7 @@ def main() -> int:
 		+ check_libraries(cache, commands[0][1][0], model) \
 		+ check_linked(args.build, model)
 	if model == "native":
-		problems += check_handlers(args.build)
+		problems += check_ir(args.build)
 	for problem in problems[:20]:
 		print(f"check_exception_model: {problem}", file=sys.stderr)
 	if problems:

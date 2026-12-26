@@ -41,7 +41,7 @@ struct irr_jpeg_error_mgr
 	jmp_buf setjmp_buffer;
 
 	// for having access to the filename when printing the error messages
-	core::stringc *filename;
+	const io::path *filename;
 };
 
 void CImageLoaderJPG::error_exit(j_common_ptr cinfo)
@@ -87,7 +87,10 @@ IImage *CImageLoaderJPG::loadImage(io::IReadFile *file) const
 	if (!file)
 		return 0;
 
-	core::stringc filename = file->getFileName();
+	// Not a copy: loadImage may hold nothing with a destructor. In a web build
+	// with WebAssembly exceptions it would run during the longjmp below and
+	// again when the function returns.
+	const io::path &filename = file->getFileName();
 
 	const size_t inputSize = file->getSize();
 	u8 *input = new u8[inputSize];

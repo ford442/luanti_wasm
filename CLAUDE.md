@@ -167,7 +167,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 ### WASM Change Discipline
 - Guard every WASM-specific change with `#ifdef __EMSCRIPTEN__` (C++) or `if(EMSCRIPTEN)` (CMake).
 - Keep native builds working — changes to shared code must not break Linux/Windows/macOS.
-- Exceptions are native Wasm (`WASM_EXCEPTIONS=native`). Inside a `catch` handler clang (Emscripten 6.0.3) turns the call that initializes a namespace-scope `thread_local` into `unreachable`, so reach one with a constructor through a function (see `ThreadLogStream` in `src/log.h`); `util/wasm/check_exception_model.py` finds these.
+- Exceptions are native Wasm (`WASM_EXCEPTIONS=native`). Inside a `catch` handler clang (Emscripten 6.0.3) turns the call that initializes a namespace-scope `thread_local` into `unreachable`, so reach one with a constructor through a function (see `ThreadLogStream` in `src/log.h`). A function that calls `setjmp` must hold no object with a destructor: it would run twice. `util/wasm/check_exception_model.py` finds both.
 - No new `EM_ASM`/`EM_JS`: declare a `luanti_js_*` function in `irr/include/LuantiWebJs.h` and implement it in `client/web/library_luanti.js`. `__proxy: "sync"` waits for the browser main thread, `"async"` does not (pass no pointers), none runs on the calling thread.
 - After a write under `path_user` (world save, settings, player data), call `porting::emscripten_mark_persistence_dirty(reason)`; pass `urgent = true` to skip the 10 s batching interval. It only records the write. The application worker's `emscripten_service_persistence()`, run while it pumps frames, then syncs IDBFS; before exit, also call `emscripten_wait_for_persistence()` (see `main.cpp`).
 

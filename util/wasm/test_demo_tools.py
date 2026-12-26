@@ -682,6 +682,50 @@ ENTRY  invoke void @_Z7throwerv()
 """
 
 
+# What clang makes of three functions that call setjmp, cut down to the lines
+# that matter: one with a local std::string, one that only has a `new` to undo,
+# and one where a handler for something else stands before the destructor.
+SETJMP_IR = """
+define hidden noundef ptr @_Z4copyv() {
+  %call9 = invoke i32 @setjmp(ptr noundef nonnull %env) #9
+          to label %invoke.cont unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden noundef ptr @_Z4makev() {
+entry:
+  %call = call i32 @setjmp(ptr noundef nonnull %env) #9
+  %image = invoke noundef ptr @_ZN5video6CImageC1Ev(ptr noundef nonnull %call1)
+          to label %invoke.cont unwind label %lpad
+lpad:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden void @_Z6guardsv() {
+entry:
+  %call = call i32 @_setjmp(ptr noundef nonnull %env) #9
+  invoke void @png_read_image(ptr noundef %png, ptr noundef %rows)
+          to label %invoke.cont unwind label %catch.dispatch
+catch.dispatch:
+  %0 = catchswitch within none [label %catch.start] unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden void @_Z7no_jumpv() {
+  invoke void @log()
+          to label %invoke.cont unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+"""
+
+
 class ExceptionModelTest(unittest.TestCase):
 	def test_call_without_a_funclet_is_found(self) -> None:
 		for entry in ("", "entry:\n"):
@@ -692,6 +736,10 @@ class ExceptionModelTest(unittest.TestCase):
 	def test_functions_without_wasm_exceptions_are_left_alone(self) -> None:
 		ir = HANDLER_IR.replace("ENTRY", "").replace("__gxx_wasm_personality_v0", "__gxx_personality_v0")
 		self.assertEqual(check_exception_model.discarded_calls(ir), [])
+
+	def test_setjmp_next_to_destructors_is_found(self) -> None:
+		self.assertEqual(check_exception_model.setjmp_with_cleanups(SETJMP_IR),
+			["@_Z4copyv", "@_Z6guardsv"])
 
 
 if __name__ == "__main__":
