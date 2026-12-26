@@ -104,15 +104,16 @@ if(EMSCRIPTEN)
 	add_compile_options(-pthread)
 	# C++ exceptions, and with them C setjmp/longjmp, come in two models that
 	# must not be mixed, so this reaches every compile and the link:
-	#   js      -fexceptions: thrown and caught through JavaScript
 	#   native  WebAssembly exception handling, in the legacy encoding
 	#           (Chrome 95, Firefox 100, Safari 15.2; the standard one needs
-	#           Chrome 137, Firefox 131, Safari 18.4)
+	#           Chrome 137, Firefox 131, Safari 18.4). The default: smaller,
+	#           and pcall and error are about twice as fast.
+	#   js      -fexceptions: thrown and caught through JavaScript
 	# The SDK picks its own libraries to match. The ports we link by path are
 	# chosen in cmake/Modules/EmscriptenDependencies.cmake, and
 	# util/wasm/check_exception_model.py checks a finished build. See
 	# "Exception model" in wasm_porting.md.
-	set(WASM_EXCEPTIONS "js" CACHE STRING "C++ exception model: js or native")
+	set(WASM_EXCEPTIONS "native" CACHE STRING "C++ exception model: native or js")
 	set_property(CACHE WASM_EXCEPTIONS PROPERTY STRINGS js native)
 	if(WASM_EXCEPTIONS STREQUAL "native")
 		# SUPPORT_LONGJMP is passed because C sources need it at compile time.

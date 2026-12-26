@@ -59,9 +59,9 @@ For diagnosing crashes or profiling use `cmake --preset EmscriptenDebug`
 (`build-wasm-profile`, optimised with source maps). The per-profile flag
 matrix is in `wasm_porting.md` (Appendix: Flag Matrix).
 
-`-DWASM_EXCEPTIONS=js|native` picks the C++ exception model for every target
-(`wasm_porting.md`, "Exception model"). Use a build directory of its own for
-each, and check a finished build with:
+C++ exceptions are native WebAssembly ones. `-DWASM_EXCEPTIONS=js` switches
+every target back to JavaScript exceptions (`wasm_porting.md`, "Exception
+model"). Check a finished build with:
 
 ```bash
 python3 util/wasm/check_exception_model.py build-wasm
