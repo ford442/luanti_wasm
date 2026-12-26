@@ -679,7 +679,7 @@ pays before the first frame, and what one game costs when it is chosen.
 | **Per game**: one game's package | small demo games under ~100 KB; `luanti_web` under ~1 MB; `devtest` is the exception at 1.5 MB | `luanti_web` 0.77 MB, `devtest` 1.50 MB, the four demos 14–38 KB each |
 | **Runtime media**: the showcase songs | under 30 MiB in total, under 6 MiB per set; none of it in the startup download or any package (`test_luanti_web_amps.py`) | 27.5 MB in 7 sets (about 3.5 MiB a pair), fetched one set at a time, only when a listener comes into range |
 | **Mod workshop** (`client/web/workshop/`) | nothing before it is opened: not a shell file, not precached (`test_demo_tools.py`, `test_workshop_browser.py --scenario cold`) | 0.56 MB, about 0.16 MB as Brotli, on first opening. What every visitor pays for it is the launcher stub and the hooks: about 7 KB, 2.4 KB as Brotli |
-| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 9,134,130 + 466,203 bytes; 2,410,957 + 92,850 as Brotli 11 ("Download sizes") |
+| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 9,133,870 + 466,203 bytes; 2,411,438 + 92,850 as Brotli 11 ("Download sizes") |
 | Heap | 256 MiB initial; 2 GiB + 64 KiB maximum, or 1 GiB / 512 MiB on a browser that refuses it | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY`, then the probe ("Heap ceiling probe"). The showcase world stays within the initial 256 MiB |
 | Texture size | 16 or 32 px tiles; no single texture over 2048 px | GLES2 limits and atlas pressure |
 | Runtime media | unbounded, but fetched on demand | `client/web/media/`, never packaged |
@@ -1161,7 +1161,7 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | `-sMALLOC` | default (dlmalloc). `-DWASM_MALLOC=mimalloc` was trialled and **rejected** (larger binary, about twice the heap, startup no different; see "Allocator trial") | same | same |
 | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY` | 256 MiB / 2 GiB + 64 KiB, from `WASM_INITIAL_MEMORY` / `WASM_MAXIMUM_MEMORY` in `src/CMakeLists.txt`, also written into `Module.luantiBuild` | same | same |
 | Memory ceiling actually granted | 2 GiB + 64 KiB, else 1 GiB, else 512 MiB: `client/web/startup.js`. **Measured:** reserved in 0.7-3.1 ms; with 2 GiB refused the same `luanti.wasm` reached the launcher and a world on 1 GiB and on 512 MiB (committed heap 256 MiB); with everything refused the launcher says why and the engine does not start ("Heap ceiling probe") | same | same |
-| Packed size, Brotli 11 (raw) | **Measured (6.0.3):** `luanti.wasm` 2,410,957 B (9,134,130), `luanti.js` 92,850 B (466,203), `core` 3,148,568 B (9,350,957) ("Download sizes") | not measured | not measured |
+| Packed size, Brotli 11 (raw) | **Measured (6.0.3):** `luanti.wasm` 2,411,438 B (9,133,870), `luanti.js` 92,850 B (466,203), `core` 3,148,568 B (9,350,957) ("Download sizes") | not measured | not measured |
 | `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
 **Which SDK the numbers come from.** CI builds with the pinned Emscripten
@@ -1533,10 +1533,10 @@ default allocator, native exceptions, Emscripten 6.0.3, bytes:
 
 | File | Raw | gzip -9 | Brotli 11 |
 |------|-----|---------|-----------|
-| `luanti.wasm` | 9,134,130 | 3,315,388 | 2,410,957 |
+| `luanti.wasm` | 9,133,870 | 3,314,491 | 2,411,438 |
 | `luanti.js` | 466,203 | 109,541 | 92,850 |
 | `core` package | 9,350,957 | 4,377,066 | 3,148,568 |
-| First visit (every shell file + `core`) | 19,103,010 | 7,853,007 | 5,695,579 |
+| First visit (every shell file + `core`) | 19,102,750 | 7,852,107 | 5,696,051 |
 
 Engine files by themselves: 9.6 MB raw, 2.5 MB as Brotli. These are the bytes
 the budget check in #86 should compare; nothing here fails a build.
@@ -1548,8 +1548,8 @@ and reports the difference without changing the release:
 
 | Second pass | Raw | gzip -9 | Brotli 11 |
 |-------------|-----|---------|-----------|
-| `-O3` | 9,130,532 (-0.0%) | 3,310,862 (-0.1%) | 2,408,474 (-0.1%) |
-| `-Os` | 9,121,749 (-0.1%) | 3,313,095 (-0.1%) | 2,408,975 (-0.1%) |
+| `-O3` | 9,130,272 (-0.0%) | 3,310,017 (-0.1%) | 2,407,866 (-0.1%) |
+| `-Os` | 9,121,492 (-0.1%) | 3,312,266 (-0.1%) | 2,408,760 (-0.1%) |
 
 It is **not shipped**: on 6.0.3 it saves next to nothing. (On 3.1.61, with
 JavaScript exceptions, it saved 5% of the Brotli size.)
