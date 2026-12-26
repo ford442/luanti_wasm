@@ -59,13 +59,18 @@ For diagnosing crashes or profiling use `cmake --preset EmscriptenDebug`
 (`build-wasm-profile`, optimised with source maps). The per-profile flag
 matrix is in `wasm_porting.md` (Appendix: Flag Matrix).
 
-`-DWASM_EXCEPTIONS=native|js` chooses how C++ exceptions (Lua errors among
-them) are compiled: Wasm exception instructions, the default, which need Chrome
-or Edge 95, Firefox 100 or Safari 15.2, or JavaScript trampolines. It applies to
-every target; `python3 util/wasm/check_exception_model.py
-build-wasm/bin/luanti.js` confirms a build did not mix them, and
-`python3 util/wasm/test_wasm_exceptions.py` checks both against the active SDK
-in seconds. Measurements and the choice: `wasm_porting.md`, "Exception model".
+C++ exceptions are native WebAssembly ones. `-DWASM_EXCEPTIONS=js` switches
+every target back to JavaScript exceptions (`wasm_porting.md`, "Exception
+model"). Check a finished build with:
+
+```bash
+python3 util/wasm/check_exception_model.py build-wasm
+```
+The exception model's CMake probe can also be run against the active SDK:
+
+```bash
+python3 util/wasm/test_wasm_exceptions.py
+```
 
 `util/wasm/packages.json` is the source of truth for the read-only assets:
 nothing is preloaded into the engine any more. The `luanti_packages` build
@@ -167,6 +172,11 @@ python3 util/wasm/test_runtime_media_browser.py --browser "$(command -v google-c
 # corrupt build must never be answered with an old binary or a mix of builds).
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_demo_tools.py    # packager, package format, first-visit budget, size report
+
+# Real engine: C++ exceptions raised and caught on the server, async and mapgen
+# threads, libpng, libjpeg and Freetype leaving through longjmp, and a stopped
+# world saying why (ModError at load, LuaError from each thread).
+python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chrome)"
 
 # The mod workshop: its mod store without a browser, then the real thing (write a
 # mod, Run, place its node, reload; Lua errors at their line; ?mod= links).

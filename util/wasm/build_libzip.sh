@@ -5,6 +5,10 @@
 #
 # Required since the engine's client reads zip archives via libzip.
 #
+# One build serves both exception models (-DWASM_EXCEPTIONS): libzip is C and
+# calls neither setjmp nor longjmp. util/wasm/check_exception_model.py would
+# report it if a later version did.
+#
 # Usage: source /path/to/emsdk/emsdk_env.sh && util/wasm/build_libzip.sh [version]
 
 version=${1:-1.11.4}

@@ -10,6 +10,7 @@
       "displayName": "Debug",
       "binaryDir": "${sourceDir}/build-debug",
       "description": "Debug preset with debug symbols and no optimizations",
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -19,6 +20,7 @@
       "displayName": "Release",
       "binaryDir": "${sourceDir}/build-release",
       "description": "Release preset with optimizations and no debug symbols",
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -28,6 +30,7 @@
       "displayName": "RelWithDebInfo",
       "binaryDir": "${sourceDir}/build-relwithdebinfo",
       "description": "Release with debug symbols",
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
@@ -37,6 +40,7 @@
       "displayName": "MinSizeRel",
       "binaryDir": "${sourceDir}/build-minsizerel",
       "description": "Release with minimal code size",
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel"
       }
@@ -72,7 +76,6 @@
       "displayName": "Emscripten (WebAssembly)",
       "description": "Client-only Release WASM build via pinned Emscripten. Run after sourcing emsdk_env.sh: cmake --preset Emscripten",
       "inherits": "EmscriptenBase",
-      "binaryDir": "${sourceDir}/build-wasm",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }

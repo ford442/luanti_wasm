@@ -56,6 +56,8 @@ python3 util/wasm/test_proxy_join.py --browser "$(command -v google-chrome)"    
 python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"          # the same launcher contracts with a stand-in engine: seconds, no WASM build
 python3 util/wasm/test_proxy_join.py --scenario public --report public.json              # the DEPLOYED page + proxy + a consenting server (LUANTI_PUBLIC_*; CI: wasm-public-proxy.yml, manual)
 npm run check --prefix util/wasm/proxy -- wss://proxy.example.org/ --origin https://demo.example.org   # outside-in check of a deployed proxy
+python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chrome)"    # C++ exceptions and longjmp on every engine thread; --scenario caught|load|async|mapgen
+python3 util/wasm/check_exception_model.py build-wasm   # one exception model everywhere; native: no call in a catch handler gets dropped
 python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size report, startup compare
 npm run test:web                              # every util/wasm/test_*.mjs (no build needed; js.yml runs it)
 node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives
@@ -167,6 +169,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 ### WASM Change Discipline
 - Guard every WASM-specific change with `#ifdef __EMSCRIPTEN__` (C++) or `if(EMSCRIPTEN)` (CMake).
 - Keep native builds working — changes to shared code must not break Linux/Windows/macOS.
+- Exceptions are native Wasm (`WASM_EXCEPTIONS=native`). Inside a `catch` handler clang (Emscripten 6.0.3) turns the call that initializes a namespace-scope `thread_local` into `unreachable`, so reach one with a constructor through a function (see `ThreadLogStream` in `src/log.h`). A function that calls `setjmp` must hold no object with a destructor: it would run twice. `util/wasm/check_exception_model.py` finds both.
 - No new `EM_ASM`/`EM_JS`: declare a `luanti_js_*` function in `irr/include/LuantiWebJs.h` and implement it in `client/web/library_luanti.js`. `__proxy: "sync"` waits for the browser main thread, `"async"` does not (pass no pointers), none runs on the calling thread.
 - After a write under `path_user` (world save, settings, player data), call `porting::emscripten_mark_persistence_dirty(reason)`; pass `urgent = true` to skip the 10 s batching interval. It only records the write. The application worker's `emscripten_service_persistence()`, run while it pumps frames, then syncs IDBFS; before exit, also call `emscripten_wait_for_persistence()` (see `main.cpp`).
 

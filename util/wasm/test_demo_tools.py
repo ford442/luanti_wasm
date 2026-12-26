@@ -328,6 +328,20 @@ class DemoToolsTest(unittest.TestCase):
 			self.assertFalse(results[0]["ok"])
 			self.assertIn("error validating input", results[0]["error"])
 
+	def test_wasm_opt_is_told_about_the_features_of_the_binary(self) -> None:
+		with tempfile.TemporaryDirectory() as temporary:
+			wasm = Path(temporary) / "luanti.wasm"
+			header = b"\0asm\x01\0\0\0"
+			wasm.write_bytes(header)
+			plain = size_report.wasm_opt_features(wasm, False)
+			self.assertNotIn("--enable-exception-handling", plain)
+			self.assertNotIn("--enable-simd", plain)
+			# A tag section (id 13): one tag of type 0.
+			wasm.write_bytes(header + bytes([13, 3, 1, 0, 0]))
+			native = size_report.wasm_opt_features(wasm, True)
+			self.assertIn("--enable-exception-handling", native)
+			self.assertIn("--enable-simd", native)
+
 	def test_startup_comparison_adopts_only_on_size_and_startup(self) -> None:
 		def report(label: str, wasm: int, totals: list[float]) -> dict:
 			summary = {name: bench_startup.median_and_spread(totals)
@@ -641,26 +655,91 @@ class DemoToolsTest(unittest.TestCase):
 					server.shutdown()
 
 
+# A catch handler as clang writes it: one call says which funclet it is in, one
+# does not and would become `unreachable`. The calls outside need not say.
+HANDLER_IR = """
+define hidden void @_Z1fv() personality ptr @__gxx_wasm_personality_v0 {
+ENTRY  invoke void @_Z7throwerv()
+          to label %4 unwind label %1
+
+1:                                                ; preds = %0
+  %2 = catchswitch within none [label %3] unwind to caller
+
+3:                                                ; preds = %1
+  %5 = catchpad within %2 [ptr null]
+  br label %6
+
+6:                                                ; preds = %3
+  call void @_Z4saidv() #3 [ "funclet"(token %5) ]
+  tail call void @_ZTH11errorstream()
+  call void @llvm.lifetime.end.p0(ptr null)
+  catchret from %5 to label %4
+
+4:                                                ; preds = %6, %0
+  call void @_Z5afterv()
+  ret void
+}
+"""
+
+
+# What clang makes of three functions that call setjmp, cut down to the lines
+# that matter: one with a local std::string, one that only has a `new` to undo,
+# and one where a handler for something else stands before the destructor.
+SETJMP_IR = """
+define hidden noundef ptr @_Z4copyv() {
+  %call9 = invoke i32 @setjmp(ptr noundef nonnull %env) #9
+          to label %invoke.cont unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden noundef ptr @_Z4makev() {
+entry:
+  %call = call i32 @setjmp(ptr noundef nonnull %env) #9
+  %image = invoke noundef ptr @_ZN5video6CImageC1Ev(ptr noundef nonnull %call1)
+          to label %invoke.cont unwind label %lpad
+lpad:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden void @_Z6guardsv() {
+entry:
+  %call = call i32 @_setjmp(ptr noundef nonnull %env) #9
+  invoke void @png_read_image(ptr noundef %png, ptr noundef %rows)
+          to label %invoke.cont unwind label %catch.dispatch
+catch.dispatch:
+  %0 = catchswitch within none [label %catch.start] unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+
+define hidden void @_Z7no_jumpv() {
+  invoke void @log()
+          to label %invoke.cont unwind label %ehcleanup
+ehcleanup:
+  %1 = cleanuppad within none []
+  cleanupret from %1 unwind to caller
+}
+"""
+
+
 class ExceptionModelTest(unittest.TestCase):
-	NATIVE = 'Module["luantiBuild"]={"exceptions":"native"};var wasmImports={a:___cxa_throw};'
-	JS = ('Module["luantiBuild"]={"exceptions":"js"};function invoke_ii(index,a1){}'
-		'var wasmImports={a:___cxa_find_matching_catch_2,b:invoke_ii};')
+	def test_call_without_a_funclet_is_found(self) -> None:
+		for entry in ("", "entry:\n"):
+			with self.subTest(entry=entry):
+				found = check_exception_model.discarded_calls(HANDLER_IR.replace("ENTRY", entry))
+				self.assertEqual(found, [("@_Z1fv", "@_ZTH11errorstream")])
 
-	def test_each_model_passes_its_own_glue(self):
-		self.assertEqual(check_exception_model.problems(self.NATIVE), [])
-		self.assertEqual(check_exception_model.problems(self.JS), [])
+	def test_functions_without_wasm_exceptions_are_left_alone(self) -> None:
+		ir = HANDLER_IR.replace("ENTRY", "").replace("__gxx_wasm_personality_v0", "__gxx_personality_v0")
+		self.assertEqual(check_exception_model.discarded_calls(ir), [])
 
-	def test_a_javascript_object_in_a_native_link_is_reported(self):
-		for leftover in ("function invoke_vi(index,a1){}",
-				"var x={c:__emscripten_throw_longjmp};"):
-			with self.subTest(leftover=leftover):
-				self.assertIn("built for native exceptions",
-					check_exception_model.problems(self.NATIVE + leftover)[0])
-
-	def test_glue_that_does_not_match_its_declaration_is_reported(self):
-		self.assertIn("no invoke_",
-			check_exception_model.problems('{"exceptions":"js"}')[0])
-		self.assertIn("does not say", check_exception_model.problems("var a;")[0])
+	def test_setjmp_next_to_destructors_is_found(self) -> None:
+		self.assertEqual(check_exception_model.setjmp_with_cleanups(SETJMP_IR),
+			["@_Z4copyv", "@_Z6guardsv"])
 
 
 if __name__ == "__main__":

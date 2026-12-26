@@ -917,6 +917,8 @@ if(BUILD_CLIENT)
 			$<$<BOOL:${USE_SOUND}>:-sUSE_OGG=1>
 			$<$<BOOL:${USE_SOUND}>:-sUSE_VORBIS=1>
 		)
+		# The exception model's flags (WASM_EXCEPTIONS) come from the
+		# top-level CMakeLists.txt, for every target.
 		target_link_options(${PROJECT_NAME} PRIVATE
 			-sUSE_SDL=2
 			-sUSE_ZLIB=1
@@ -994,12 +996,13 @@ if(BUILD_CLIENT)
 		wasm_fix_proxy_wait(${PROJECT_NAME})
 		# Build-type specific profile. See "Appendix: Flag Matrix" in
 		# wasm_porting.md before changing any of these.
-		if(WASM_EXCEPTIONS STREQUAL "native" AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
-			# Binaryen in 6.0.3 aborts (wasm-debug.cpp, AddrExprMap) rewriting the
-			# DWARF of a module with Wasm exceptions. Undo the -g that CMake
-			# repeats on the link command: the source map, which -gsource-map
-			# below still asks for, is kept, the DWARF in luanti.wasm is not.
-			target_link_options(${PROJECT_NAME} PRIVATE -g0)
+		# Readable stacks and source maps for the two diagnostic profiles.
+		set(wasm_debug_info --profiling-funcs -gsource-map)
+		if(WASM_EXCEPTIONS STREQUAL "native")
+			# Binaryen (Emscripten 6.0.3) asserts when it rewrites the DWARF of
+			# a binary with native exceptions, so keep no DWARF in it. -g0
+			# cancels the -g that CMake repeats on the link line.
+			list(PREPEND wasm_debug_info -g0)
 		endif()
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 			# Full runtime checking; slow. For chasing memory/threading bugs.
@@ -1007,20 +1010,18 @@ if(BUILD_CLIENT)
 				-sASSERTIONS=2
 				-sSAFE_HEAP=1
 				-sSTACK_OVERFLOW_CHECK=2
-				--profiling-funcs
-				-gsource-map
+				${wasm_debug_info}
 			)
 		elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-			# Release speed with readable stacks and source maps for profiling.
+			# Release speed with readable stacks, for profiling.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=1
-				--profiling-funcs
-				-gsource-map
+				${wasm_debug_info}
 			)
 		else()
 			# Release / MinSizeRel: shipped build, no runtime assertions. The
-			# link's -O level (which runs wasm-opt) is the one CMake repeats on
-			# the link command from CMAKE_CXX_FLAGS_<CONFIG>.
+			# link's -O level (it decides how hard Binaryen optimizes) comes
+			# from CMAKE_CXX_FLAGS_<CONFIG>, which CMake repeats on the link.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=0
 			)

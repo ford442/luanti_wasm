@@ -596,6 +596,8 @@ interface LuantiModule {
 		/** The exception model (`-DWASM_EXCEPTIONS`); "native" needs Wasm exception handling. */
 		exceptions?: "js" | "native";
 		lto: boolean;
+		/** -DWASM_EXCEPTIONS: C++ exceptions in JavaScript, or in WebAssembly. */
+		exceptions?: "js" | "native";
 		/** "default" unless configured with -DWASM_MALLOC=. */
 		malloc: string;
 		/** Linked with `-sFULL_ES2` (client-side array emulation); off unless built with `-DWASM_FULL_ES2=ON`. */

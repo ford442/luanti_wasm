@@ -51,6 +51,26 @@ void PNGAPI user_write_data_fcn(png_structp png_ptr, png_bytep data, png_size_t 
 		png_error(png_ptr, "Write Error");
 }
 
+// Every call that libpng can leave by longjmp. A function that calls setjmp
+// must hold nothing with a destructor: in a web build with WebAssembly
+// exceptions it would run during the jump and again when the function returns.
+static bool write_png(png_structp png_ptr, png_infop info_ptr, io::IWriteFile *file,
+		const core::dimension2d<u32> &size, int color_type, u8 **rows, int transforms)
+{
+	// for proper error handling
+	if (setjmp(png_jmpbuf(png_ptr)))
+		return false;
+
+	png_set_write_fn(png_ptr, file, user_write_data_fcn, NULL);
+	png_set_IHDR(png_ptr, info_ptr,
+			size.Width, size.Height,
+			8, color_type, PNG_INTERLACE_NONE,
+			PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+	png_set_rows(png_ptr, info_ptr, rows);
+	png_write_png(png_ptr, info_ptr, transforms, NULL);
+	return true;
+}
+
 CImageWriterPNG::CImageWriterPNG()
 {}
 
@@ -80,31 +100,7 @@ bool CImageWriterPNG::writeImage(io::IWriteFile *file, IImage *image, u32 param)
 		return false;
 	}
 
-	// for proper error handling
-	if (setjmp(png_jmpbuf(png_ptr))) {
-		png_destroy_write_struct(&png_ptr, &info_ptr);
-		return false;
-	}
-
-	png_set_write_fn(png_ptr, file, user_write_data_fcn, NULL);
-
-	// Set info
 	core::dimension2d<u32> img_dim = image->getDimension();
-	switch (image->getColorFormat()) {
-	case ECF_A8R8G8B8:
-	case ECF_A1R5G5B5:
-		png_set_IHDR(png_ptr, info_ptr,
-				img_dim.Width, img_dim.Height,
-				8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE,
-				PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-		break;
-	default:
-		png_set_IHDR(png_ptr, info_ptr,
-				img_dim.Width, img_dim.Height,
-				8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE,
-				PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-	}
-
 	s32 lineWidth = img_dim.Width;
 	switch (image->getColorFormat()) {
 	case ECF_R8G8B8:
@@ -158,22 +154,14 @@ bool CImageWriterPNG::writeImage(io::IWriteFile *file, IImage *image, u32 param)
 		RowPointers[i] = data;
 		data += lineWidth;
 	}
-	// for proper error handling
-	if (setjmp(png_jmpbuf(png_ptr))) {
-		png_destroy_write_struct(&png_ptr, &info_ptr);
-		return false;
-	}
-
-	png_set_rows(png_ptr, info_ptr, RowPointers.get());
-
-	if (image->getColorFormat() == ECF_A8R8G8B8 || image->getColorFormat() == ECF_A1R5G5B5)
-		png_write_png(png_ptr, info_ptr, PNG_TRANSFORM_BGR, NULL);
-	else {
-		png_write_png(png_ptr, info_ptr, PNG_TRANSFORM_IDENTITY, NULL);
-	}
+	const ECOLOR_FORMAT format = image->getColorFormat();
+	const bool alpha = format == ECF_A8R8G8B8 || format == ECF_A1R5G5B5;
+	const bool written = write_png(png_ptr, info_ptr, file, img_dim,
+			alpha ? PNG_COLOR_TYPE_RGB_ALPHA : PNG_COLOR_TYPE_RGB,
+			RowPointers.get(), alpha ? PNG_TRANSFORM_BGR : PNG_TRANSFORM_IDENTITY);
 
 	png_destroy_write_struct(&png_ptr, &info_ptr);
-	return true;
+	return written;
 }
 
 } // namespace video

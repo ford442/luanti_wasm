@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 The Luanti Contributors
 
-// Unit tests for client/web/startup.js (SIMD and exception-handling detection
-// and the shared-memory ceiling probe) against fake WebAssembly.Memory constructors. Run:
+// Unit tests for client/web/startup.js (SIMD and exception handling detection,
+// and the shared-memory ceiling probe) against fake WebAssembly.Memory
+// constructors. Run:
 //   node --test util/wasm/test_startup.mjs
 // The browser round trip, against the real luanti.wasm, lives in
 // util/wasm/test_memory_probe_browser.py.
@@ -18,7 +19,7 @@ const heapLibrary = await readFile(new URL("../../client/web/heap_ceiling.js.in"
 const MIB = 1048576;
 const PAGE = 65536;
 const BUILD = {
-	type: "Release", simd: false, lto: false, malloc: "default",
+	type: "Release", simd: false, lto: false, exceptions: "js", malloc: "default",
 	initialMemory: 256 * MIB, maximumMemory: 2147549184,
 };
 
@@ -28,7 +29,7 @@ const BUILD = {
  * "RangeError: WebAssembly.Memory(): could not allocate memory".
  */
 function run({build = BUILD, limit = Infinity, search = "", isolated = true,
-		simd = true, validate, worker = false, memory, shared = true, extra = {}} = {}) {
+		simd = true, exceptions = true, worker = false, memory, shared = true, extra = {}} = {}) {
 	const created = [];
 	const events = [];
 	const warnings = [];
@@ -42,7 +43,15 @@ function run({build = BUILD, limit = Infinity, search = "", isolated = true,
 			created.push(descriptor);
 		}
 	}
-	const fakeWebAssembly = {Memory: FakeMemory, validate: validate || (() => simd)};
+	// The real validator says which probe it was given; the fake browser then
+	// has, or lacks, that feature.
+	const validated = [];
+	const fakeWebAssembly = {Memory: FakeMemory, validate: bytes => {
+		const probe = bytes.length === SIMD_PROBE.length ? "simd" : "exceptions";
+		validated.push(probe);
+		assert.deepEqual([...bytes], probe === "simd" ? SIMD_PROBE : EXCEPTIONS_PROBE);
+		return probe === "simd" ? simd : exceptions;
+	}};
 	const module = {printErr: message => warnings.push(message), ...extra};
 	if (build)
 		module.luantiBuild = build;
@@ -69,16 +78,24 @@ function run({build = BUILD, limit = Infinity, search = "", isolated = true,
 	} catch (thrown) {
 		error = thrown;
 	}
-	return {module, created, events, warnings, error};
+	return {module, created, events, warnings, validated, error};
 }
+
+/** The bytes of `var <name> = new Uint8Array([...])` in startup.js. */
+function probeBytes(name) {
+	return source.match(new RegExp(`var ${name} = new Uint8Array\\(\\[([^\\]]+)\\]\\)`, "s"))[1]
+		.split(",").map(value => Number(value.trim()));
+}
+
+const SIMD_PROBE = probeBytes("SIMD_PROBE");
+const EXCEPTIONS_PROBE = probeBytes("EXCEPTIONS_PROBE");
 
 test("the SIMD probe is a valid SIMD module in this runtime", () => {
 	// Node ships with SIMD, so the real validator must accept the probe; a
 	// browser that rejects it is exactly the one that cannot run a SIMD build.
 	const result = run({build: {...BUILD, simd: true}, simd: true});
 	assert.equal(result.module.luantiStartup.simd.supported, true);
-	const probe = source.match(/new Uint8Array\(\[([^\]]+)\]\)/s)[1]
-		.split(",").map(value => Number(value.trim()));
+	const probe = [...SIMD_PROBE];
 	assert.equal(WebAssembly.validate(new Uint8Array(probe)), true);
 	// Corrupt the opcode: the same bytes must stop validating, so the check
 	// is not vacuous.
@@ -86,53 +103,18 @@ test("the SIMD probe is a valid SIMD module in this runtime", () => {
 	assert.equal(WebAssembly.validate(new Uint8Array(probe)), false);
 });
 
-/** The bytes of one of startup.js's probe modules. */
-function probeBytes(name) {
-	const match = source.match(new RegExp(`var ${name} = new Uint8Array\\(\\[([^\\]]+)\\]\\)`, "s"));
-	return new Uint8Array(match[1].split(",").map(value => Number(value.trim())));
-}
-
-// Only a SIMD module uses the v128 type (0x7b) here, which tells the two apart.
-const isSimdProbe = bytes => bytes.includes(0x7b);
-
-test("the exceptions probe is a valid module with a tag and a try in this runtime", () => {
-	const probe = probeBytes("EXCEPTIONS_PROBE");
-	assert.equal(isSimdProbe(probe), false);
-	assert.equal(WebAssembly.validate(probe), true);
-	// It really is the exception section and instructions being validated: a
-	// catch of a tag that does not exist must not validate.
-	const broken = probe.slice();
-	broken[broken.length - 3] = 1;
-	assert.equal(WebAssembly.validate(broken), false);
-});
-
-test("a native-exceptions build is refused where the browser has none", () => {
-	const {module, events, error, created} = run({build: {...BUILD, exceptions: "native"},
-		validate: () => false});
-	assert.ok(error instanceof Error);
-	assert.match(error.message, /needs WebAssembly exception handling/);
-	assert.equal(created.length, 0);
-	assert.equal(module.luantiStartup.exceptions.required, true);
-	assert.equal(module.luantiStartup.exceptions.supported, false);
-	assert.equal(module.luantiStartup.fatal.code, "wasm-exceptions");
-	assert.equal(events[0].detail.code, "wasm-exceptions");
-});
-
-test("a native-exceptions build starts where the probe validates", () => {
-	const {module, error, created} = run({build: {...BUILD, exceptions: "native"},
-		validate: bytes => WebAssembly.validate(bytes)});
-	assert.equal(error, null);
-	assert.equal(module.luantiStartup.exceptions.supported, true);
-	assert.equal(created.length, 1);
-});
-
-test("a JavaScript-exceptions build never consults the validator", () => {
-	const {module, error} = run({build: {...BUILD, exceptions: "js"}, validate: () => {
-		throw new Error("must not be called");
-	}});
-	assert.equal(error, null);
-	assert.equal(module.luantiStartup.exceptions.required, false);
-	assert.equal(module.luantiStartup.exceptions.supported, null);
+test("the exception handling probe is a valid module that throws and catches", () => {
+	// Node ships with exception handling, so the real validator must accept it.
+	assert.equal(WebAssembly.validate(new Uint8Array(EXCEPTIONS_PROBE)), true);
+	// It does run: throw, caught by the handler next to it, returns normally.
+	const module = new WebAssembly.Module(new Uint8Array(EXCEPTIONS_PROBE));
+	assert.deepEqual(WebAssembly.Module.exports(module), []);
+	// The legacy `catch` (0x07) is what makes it an exception handling module:
+	// without a valid opcode there, the same bytes are refused.
+	const broken = [...EXCEPTIONS_PROBE];
+	assert.equal(broken[broken.length - 4], 0x07);
+	broken[broken.length - 4] = 0xff;
+	assert.equal(WebAssembly.validate(new Uint8Array(broken)), false);
 });
 
 test("pthread workers skip every check", () => {
@@ -301,4 +283,41 @@ test("the allocator break is read from the engine once it exports it", () => {
 	assert.equal(module.luantiStartup.heapBreakBytes(), 4294967295);
 	const grown = run({extra: {_luanti_heap_break: () => 5 * MIB}}).module.luantiStartup;
 	assert.equal(grown.heapBreakBytes(), 5 * MIB);
+});
+
+test("a native-exceptions build is refused, before any memory is reserved, where they are missing", () => {
+	const {module, events, error, created} = run({build: {...BUILD, exceptions: "native"}, exceptions: false});
+	assert.ok(error instanceof Error);
+	assert.match(error.message, /needs WebAssembly exception handling/);
+	assert.match(error.message, /Safari 15\.2/);
+	assert.equal(created.length, 0);
+	assert.equal(module.luantiStartup.exceptions.required, true);
+	assert.equal(module.luantiStartup.exceptions.supported, false);
+	assert.equal(module.luantiStartup.fatal.code, "exceptions");
+	assert.equal(events[0].detail.code, "exceptions");
+});
+
+test("a native-exceptions build starts where the browser has them", () => {
+	const {module, error, validated, created} = run({build: {...BUILD, exceptions: "native"}});
+	assert.equal(error, null);
+	assert.deepEqual(validated, ["exceptions"]);
+	assert.equal(module.luantiStartup.exceptions.supported, true);
+	assert.equal(created.length, 1);
+});
+
+test("a JavaScript-exceptions build never consults the exception handling validator", () => {
+	for (const build of [BUILD, {...BUILD, exceptions: undefined}]) {
+		const {module, error, validated} = run({build, exceptions: false});
+		assert.equal(error, null);
+		assert.deepEqual(validated, []);
+		assert.equal(module.luantiStartup.exceptions.required, false);
+		assert.equal(module.luantiStartup.exceptions.supported, null);
+	}
+});
+
+test("a SIMD build with native exceptions needs both", () => {
+	const build = {...BUILD, simd: true, exceptions: "native"};
+	assert.deepEqual(run({build}).validated, ["simd", "exceptions"]);
+	assert.equal(run({build, exceptions: false}).module.luantiStartup.fatal.code, "exceptions");
+	assert.equal(run({build, simd: false}).module.luantiStartup.fatal.code, "simd");
 });

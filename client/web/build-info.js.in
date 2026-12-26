@@ -17,6 +17,8 @@ Module["luantiBuild"] = {
 	// with Wasm exception handling.
 	"exceptions": "@WASM_EXCEPTIONS@",
 	"lto": @WASM_BUILD_LTO@,
+	// -DWASM_EXCEPTIONS: "js", or "native" (WebAssembly exception handling).
+	"exceptions": "@WASM_EXCEPTIONS@",
 	"malloc": "@WASM_BUILD_MALLOC@",
 	// Linked with -sFULL_ES2 (client-side array emulation); -DWASM_FULL_ES2=ON.
 	"fullEs2": @WASM_BUILD_FULL_ES2@,

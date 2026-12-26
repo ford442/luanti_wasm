@@ -34,6 +34,8 @@ the authority on flags.
   presets share its configuration: `EmscriptenDebug` (`build-wasm-debug`) and
   `EmscriptenProfile` (RelWithDebInfo, `build-wasm-profile`). See "Appendix:
   Flag Matrix".
+- **Exceptions:** C++ `throw`/`catch` (every Lua `pcall` and error) and C
+  `setjmp` are native WebAssembly ones by default ("Exception model").
 - **Main loop:** `-sPROXY_TO_PTHREAD=1` with `-sOFFSCREEN_FRAMEBUFFER=1`; the
   synchronous launcher, menu and game run on an application worker. No
   Asyncify and no `emscripten_set_main_loop`.
@@ -72,8 +74,7 @@ the authority on flags.
 - The proxy is hardened for public exposure (connection caps, shared rate limit, Origin and port/server-list allowlists, health and metrics, Docker + Caddy recipe), has an outside-in deployment check (`npm run check`), and the launcher probes it before starting the engine. The public acceptance test and its manual workflow exist. A deployed TLS proxy, the acceptance run against a consenting public server, and the first join-to-first-position / head-of-line measurement (`util/wasm/proxy/README.md`) are still outstanding.
 - Full world persistence acceptance across Chrome/Edge/Firefox is outstanding (the world library test runs in Firefox as a non-gating CI step).
 - Touch-only play and gamepad delivery are checked on Chrome device emulation (`util/wasm/test_touch_input.py`); hit targets and the soft keyboard covering the text field still need a real phone.
-- Some CI steps are non-gating: the frame-time benchmark, the allocator trial and the world library in Firefox. The allocator trial and startup figures under "Appendix: Flag Matrix" were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3; "Exception model" has the 6.0.3 figures.
-- LTO and SIMD together fail at run time on 6.0.3 with either exception model ("Exception model").
+- Some CI steps are non-gating: the frame-time benchmark, the allocator trial and the world library in Firefox. Some older numbers under "Appendix: Flag Matrix" (heap probe, allocator) were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
 - Performance follow-ups are listed under "Not yet done".
 
 ### Upstream base
@@ -678,7 +679,7 @@ pays before the first frame, and what one game costs when it is chosen.
 | **Per game**: one game's package | small demo games under ~100 KB; `luanti_web` under ~1 MB; `devtest` is the exception at 1.5 MB | `luanti_web` 0.77 MB, `devtest` 1.50 MB, the four demos 14–38 KB each |
 | **Runtime media**: the showcase songs | under 30 MiB in total, under 6 MiB per set; none of it in the startup download or any package (`test_luanti_web_amps.py`) | 27.5 MB in 7 sets (about 3.5 MiB a pair), fetched one set at a time, only when a listener comes into range |
 | **Mod workshop** (`client/web/workshop/`) | nothing before it is opened: not a shell file, not precached (`test_demo_tools.py`, `test_workshop_browser.py --scenario cold`) | 0.56 MB, about 0.16 MB as Brotli, on first opening. What every visitor pays for it is the launcher stub and the hooks: about 7 KB, 2.4 KB as Brotli |
-| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 10,641,925 + 467,558 bytes; 2,690,745 + 88,105 as Brotli 11 ("Download sizes") |
+| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 9,133,870 + 466,203 bytes; 2,411,438 + 92,850 as Brotli 11 ("Download sizes") |
 | Heap | 256 MiB initial; 2 GiB + 64 KiB maximum, or 1 GiB / 512 MiB on a browser that refuses it | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY`, then the probe ("Heap ceiling probe"). The showcase world stays within the initial 256 MiB |
 | Texture size | 16 or 32 px tiles; no single texture over 2048 px | GLES2 limits and atlas pressure |
 | Runtime media | unbounded, but fetched on demand | `client/web/media/`, never packaged |
@@ -1112,7 +1113,7 @@ the CMake file wins; fix this table.
 | Flag | Purpose |
 |------|---------|
 | `-pthread`, `-sSHARED_MEMORY=1` | Pthreads on shared WebAssembly memory (needs COOP/COEP) |
-| `-fwasm-exceptions`, `-sSUPPORT_LONGJMP=wasm`, `-sWASM_LEGACY_EXCEPTIONS=1` | C++ exceptions (Lua errors among them) and `setjmp`/`longjmp` as Wasm exception instructions, written once in `cmake/Modules/WasmExceptions.cmake`; `-DWASM_EXCEPTIONS=js` passes `-fexceptions` instead ("Exception model") |
+| `-fexceptions`, or `-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1` | C++ exceptions and `longjmp`, one model for every target, set in `cmake/Modules/WasmExceptions.cmake`: `-DWASM_EXCEPTIONS=js` or `native` ("Exception model") |
 | `-sUSE_SDL=2` | Emscripten's SDL2 port (compile and link) |
 | `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1` | Emscripten's zlib and Freetype ports (compile and link) |
 | `-sUSE_OGG=1`, `-sUSE_VORBIS=1` | Ogg and Vorbis ports, when sound is enabled (`ENABLE_SOUND=TRUE` in the preset) |
@@ -1158,31 +1159,34 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | Exception model | `-DWASM_EXCEPTIONS=native` (default) or `js`, every target; a native build refuses to start on a browser without Wasm exception handling (see "Exception model") | same | same |
 | `-flto` | opt-in: `-DWASM_ENABLE_LTO=ON` (experimental; with SIMD it fails at run time on 6.0.3) | off | off |
 | `-msimd128` | opt-in: `-DWASM_ENABLE_SIMD=ON`, every target; a SIMD build refuses to start on a browser that cannot validate SIMD (see "SIMD") | same | same |
+| Exceptions and `longjmp` (`-DWASM_EXCEPTIONS`) | `native`: `-fwasm-exceptions -sSUPPORT_LONGJMP=wasm`, legacy encoding; `js` (`-fexceptions`) is opt-in ("Exception model") | same | same |
 | `-sMALLOC` | default (dlmalloc). `-DWASM_MALLOC=mimalloc` was trialled and **rejected** (larger binary, about twice the heap, startup no different; see "Allocator trial") | same | same |
 | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY` | 256 MiB / 2 GiB + 64 KiB, from `WASM_INITIAL_MEMORY` / `WASM_MAXIMUM_MEMORY` in `src/CMakeLists.txt`, also written into `Module.luantiBuild` | same | same |
 | Memory ceiling actually granted | 2 GiB + 64 KiB, else 1 GiB, else 512 MiB: `client/web/startup.js`. **Measured:** reserved in 0.7-3.1 ms; with 2 GiB refused the same `luanti.wasm` reached the launcher and a world on 1 GiB and on 512 MiB (committed heap 256 MiB); with everything refused the launcher says why and the engine does not start ("Heap ceiling probe") | same | same |
-| Packed size, Brotli 11 (raw) | **Measured on 6.0.3:** `luanti.wasm` 2,412,526 B (9,131,902), `luanti.js` 92,877 B (466,251); all four configurations are under "Exception model" | not measured | not measured |
+| Packed size, Brotli 11 (raw) | **Measured (6.0.3):** `luanti.wasm` 2,411,438 B (9,133,870), `luanti.js` 92,850 B (466,203), `core` 3,148,568 B (9,350,957) ("Download sizes") | not measured | not measured |
 | `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
 **Which SDK the numbers come from.** CI builds with the pinned Emscripten
-6.0.3 (`.github/workflows/wasm.yml`, `EMSDK_VERSION`). The packed-size row
-above and "Exception model" were measured on 6.0.3 on 2026-12-26. "Download
-sizes", the SIMD build check, the allocator trial and their startup figures
-were taken on 2026-11-19 on a local **Emscripten 3.1.61** SDK and are labelled
-so: treat them as history, not as what CI ships. The CI job writes the current
-size table into its summary and uploads it as `luanti-wasm-size-<sha>`.
+6.0.3 (`.github/workflows/wasm.yml`, `EMSDK_VERSION`). The exception model,
+SIMD and LTO comparison, the packed-size row above and "Download sizes" were
+measured on 6.0.3 (2026-12-26). The heap ceiling probe, the allocator trial
+and the first SIMD measurement were taken on 2026-11-19 on a local
+**Emscripten 3.1.61**, with JavaScript exceptions, and have not been repeated:
+treat those as a baseline, not as what CI ships. The CI job writes the size
+table of each build into its summary and uploads it as
+`luanti-wasm-size-<sha>`.
 
-**Which `-O` applies where.** Read from `build-wasm/src/CMakeFiles/*/flags.make`
-and `luanti.dir/link.txt` of a Release configure (the same strings
-`cmake --build build-wasm --verbose` prints): every compile step, for Luanti,
-IrrlichtMt and the bundled libraries, uses `-O3` (`src/CMakeLists.txt` sets
-`CMAKE_CXX_FLAGS_RELEASE` to `... -funroll-loops -O3 -fomit-frame-pointer ...`;
-the Emscripten toolchain supplies `-O3 -DNDEBUG` for the C targets and the
-libraries). The Release link line carries `-O3` once: CMake repeats
-`CMAKE_CXX_FLAGS_<CONFIG>` on the link command, so `src/CMakeLists.txt` adds no
-`-O` of its own. What the link's `-O3` buys is Binaryen: emcc runs
-`wasm-opt --post-emscripten -O3 --low-memory-unused --zero-filled-memory ...`
-on the linked binary. A change of the compile level changes the link's too.
+**Which `-O` applies where.** Read from `flags.make` and `link.txt` of a
+Release configure: every compile step, for Luanti, IrrlichtMt and the bundled
+libraries, uses `-O3` (`src/CMakeLists.txt` sets `CMAKE_CXX_FLAGS_RELEASE` to
+`... -funroll-loops -O3 -fomit-frame-pointer ...`; the Emscripten toolchain
+supplies `-O3 -DNDEBUG` for the C targets and the libraries). The link line
+carries `-O3` once, from `CMAKE_CXX_FLAGS_RELEASE`, which CMake repeats on the
+link command; an explicit `target_link_options(... -O3)` that repeated it is
+gone, so a `MinSizeRel` build, whose flags say `-Os`, now links with `-Os` too.
+What the link's `-O` buys is Binaryen: emcc runs
+`wasm-opt --strip-target-features --post-emscripten -O3 --low-memory-unused
+--zero-filled-memory ...` on the linked binary.
 
 ### Heap ceiling probe
 
@@ -1413,6 +1417,168 @@ and asks for no memory at all. `util/wasm/test_memory_probe_browser.py` runs
 that last check whenever it is served a SIMD build, and `test_startup.mjs` runs
 the same logic against fakes on every build.
 
+On 6.0.3 the SIMD build had stopped compiling: clang 23 crashed in instruction
+selection on the vector form of the three clamps in `Clouds::update`, with
+either exception model. That function is now left unoptimized in a SIMD web
+build. Size, frame time and Lua timings on 6.0.3 are in "Exception model";
+SIMD is not shipped.
+
+### Exception model
+
+`-DWASM_EXCEPTIONS=native|js` picks how C++ `throw`/`catch` and C
+`setjmp`/`longjmp` work in every target; it is recorded as
+`Module.luantiBuild.exceptions`. The default, and what ships, is `native`. It
+matters more here than in most ports: `lib/lua` is compiled as C++, so every
+`pcall`, Lua error and protected engine-to-Lua call is a C++ `try` or `throw`.
+
+| | `js` | `native` |
+|---|---|---|
+| Flags, compile and link | `-fexceptions` | `-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1` |
+| A call inside `try` | goes through a JavaScript `invoke_*` wrapper | is an ordinary call |
+| libpng and Freetype ports | `libpng-mt`, `freetype` | `libpng-mt-legacysjlj`, `freetype-legacysjlj` |
+| Browsers | any that runs the build | Chrome and Edge 95, Firefox 100, Safari 15.2 |
+
+The other ports (libjpeg, zlib, SQLite, SDL2, Ogg, Vorbis) and libzip call
+neither `setjmp` nor `longjmp`, so one build of each serves both models. This
+project compiles zstd, Lua, jsoncpp, gmp, sha256 and IrrlichtMt itself, so
+they take the flags, and `emcc` picks the matching libc++ and libc++abi.
+
+**Legacy encoding.** Emscripten 6.0.3 can emit the legacy `try`/`catch`
+instructions or the standard `try_table`/`exnref` ones
+(`-sWASM_LEGACY_EXCEPTIONS=0`). By the SDK's `tools/feature_matrix.py` the
+legacy ones need Chrome 95, Firefox 100 and Safari 15.2, the standard ones
+Chrome 137, Firefox 131 and Safari 18.4. The rest of the build already needs
+about the former, so `native` uses legacy. Revisit when a browser announces
+that it will drop them, or when the standard ones' floor is acceptable.
+
+**An older browser.** For a `native` build only, `startup.js` validates a
+36-byte module with a `try`/`catch` before anything is reserved or downloaded,
+and says which browser versions are needed.
+
+**Two things the compiler gets wrong.** Both came up with `native`, neither
+with a warning, and `util/wasm/check_exception_model.py` looks for both by
+compiling every C++ source to LLVM IR. CI runs it.
+
+*It drops calls in `catch` handlers.* With `-fwasm-exceptions`,
+clang 23 (Emscripten 6.0.3) leaves the `"funclet"` bundle off the call that
+initializes a `thread_local` inside a handler, and the backend replaces such a
+call with `unreachable`. Nothing warns. Two files are enough, at `-O0` as at
+`-O3` and in both encodings:
+
+	// defs.cpp
+	#include <string>
+	thread_local std::string t_name("set by the initializer");
+	// main.cpp
+	#include <cstdio>
+	#include <string>
+	extern thread_local std::string t_name;
+	int main() {
+		try { throw 1; } catch (int) { std::puts(t_name.c_str()); } // traps
+	}
+
+The engine's log streams are such variables: the first scan found 77 dropped
+calls, in 28 files, all of them logging from a handler.
+The first `native` build trapped in `Server::init()` while entering any world.
+In a `native` web build each stream name is therefore a constant object that
+gets the thread's stream from a function (`ThreadLogStream`, `src/log.h`);
+other builds are unchanged. The check fails on any call the backend would
+discard, so a new `thread_local` used in a handler is caught by name and not
+at run time.
+
+*It runs destructors around `setjmp` twice.* A `longjmp` is a Wasm exception
+here, so the cleanups of the function that called `setjmp` run while it passes,
+execution resumes at the `setjmp`, and they run again when the function
+returns. A local `std::string` there is freed twice:
+
+	struct Local { ~Local() { puts("destroyed"); } };
+	int load() {
+		Local local;
+		jmp_buf env;
+		if (setjmp(env)) return 0;  // "destroyed" is printed, then again
+		longjmp(env, 1);
+	}
+
+The JPEG loader did this with the file name, so every broken JPEG, including
+one in a server's media, corrupted the heap; the PNG writer had two
+`unique_ptr`s in the same position. The Release tests passed regardless: only
+the `Debug` build, with `SAFE_HEAP`, aborted. Keep such functions free of
+objects with destructors. The check fails on a destructor that a call other
+than a constructor unwinds into, within a function that calls `setjmp`.
+
+An LTO build also optimizes at link time, which the check does not see.
+
+**Debug and Profile builds carry no DWARF.** Binaryen in 6.0.3 asserts
+(`!endMap.contains(span.end)`) when it rewrites the DWARF of a `native`
+binary, at link time, in `EmscriptenDebug` and in `EmscriptenProfile`. Those
+two link with `-g0 --profiling-funcs -gsource-map`: function names and source
+maps, which browser developer tools use. Configure with
+`-DWASM_EXCEPTIONS=js` for DWARF.
+
+**Other differences.**
+
+- Not every mix of models fails the link. A port built for the other model
+  does (`undefined symbol: emscripten_longjmp`), and so does a C++ file built
+  with `-fexceptions` into a `native` build, but a C++ file built with **no**
+  exception flag links, and its `catch` blocks are never reached.
+  `check_exception_model.py` also checks the flags, the prebuilt libraries and
+  the linked output; CI runs it.
+- In a `native` build destructors also run when a JavaScript exception, or a
+  `longjmp`, crosses their frame; `catch (...)` intercepts neither.
+  Emscripten leaves a thread's entry function with a JavaScript exception
+  (`emscripten_exit_with_live_runtime()`, used by the OPFS I/O thread). There
+  it only frees that thread's start record.
+
+`util/wasm/test_exceptions_browser.py` raises and catches in the server, async
+and mapgen environments, lets `ModError` and `LuaError` stop a world from four
+threads, and makes libpng, libjpeg and Freetype take their `longjmp` paths.
+`test_opfs_world_browser.py` covers the `DatabaseException` of a world that is
+open in another tab.
+
+**Measured** (2026-12-26, Emscripten 6.0.3, Release, headless Chrome with
+SwiftShader, 4 cores). Times are the median of five runs, with the range; the
+four builds took turns, one run each per round.
+
+| | `js` | `native` | `native` + SIMD | `native` + SIMD + LTO |
+|---|---|---|---|---|
+| `luanti.wasm`, bytes | 10,416,430 | 9,134,130 | 9,168,447 | 10,648,444 |
+| `luanti.wasm`, Brotli 11 | 2,597,484 | 2,411,481 | 2,420,053 | 2,632,427 |
+| `luanti.js`, bytes | 494,308 | 466,251 | 466,250 | 466,452 |
+| `luanti.js`, Brotli 11 | 94,953 | 92,816 | 92,803 | 92,887 |
+| Page load to world, ms | 2793 (2727-2916) | 2598 (2521-2931) | 2797 (2485-3081) | 2731 (2555-2976) |
+| Frame p50, ms | 62.8 (59.2-64.9) | 59.7 (57.4-61.7) | 57.9 (56.2-59.4) | 58.2 (56.0-63.7) |
+| Frame p95, ms | 85.3 (80.6-87.3) | 80.3 (78.4-86.6) | 76.8 (73.5-79.6) | 75.4 (73.7-85.9) |
+| Server steps/s | 54.1 (54.0-54.3) | 54.2 (53.8-54.7) | 54.3 (54.0-54.7) | 54.2 (53.6-54.9) |
+| `pcall` that returns, µs | 0.127 (0.109-0.130) | 0.057 (0.052-0.068) | 0.068 (0.052-0.080) | 0.064 (0.051-0.066) |
+| `pcall` of `error()`, µs | 38.2 (35.0-42.9) | 18.4 (17.1-18.8) | 17.7 (15.5-18.7) | 23.1 (20.4-23.5) |
+| `pcall` of a C++ exception, µs | 604 (570-639) | 484 (435-507) | 453 (427-468) | 484 (443-501) |
+| Plain API call, µs | 0.37 (0.31-0.38) | 0.34 (0.31-0.47) | 0.34 (0.26-0.35) | 0.31 (0.30-0.32) |
+| One `on_generated` mapchunk, ms | 64.9 (50.6-65.8) | 60.9 (57.0-64.4) | 62.7 (50.7-64.6) | 62.2 (56.6-62.5) |
+
+Sizes are from `gzip`/`brotli` on the build's files; load times from
+`bench_startup.py` against a server on the same machine, so download size
+hardly shows in them; frames and server steps from `bench_frame_time.py` (view
+distance 100, offscreen render mode); Lua from `bench_lua.py`.
+
+**Decision: ship `native`, without SIMD and without LTO.**
+
+- `native` is no worse than `js` on any row. The binary is 12% smaller (7% as
+  Brotli), `pcall` costs less than half, an `error()` caught by `pcall` is
+  twice as fast and a C++ exception 20% faster. Load and frame times lean the
+  same way, but their ranges overlap.
+- It asks for Chrome 95, Firefox 100 or Safari 15.2, which is about what the
+  threads and shared memory already need.
+- SIMD changes neither size nor Lua. Its frame times are 3-4% lower, within
+  the spread, and it would raise Safari to 16.4. SwiftShader says little about
+  a real GPU: revisit with real-GPU numbers.
+- LTO makes the binary larger than the `js` one and `error()` slower than
+  plain `native`, for no clear gain, and `check_exception_model.py` cannot see
+  what it does at link time. (Its optimized bitcode, kept with
+  `-Wl,--save-temps`, was scanned once by hand for dropped calls: none.)
+- No second binary: nothing here would justify the cache and CI cost.
+
+The cost of `native` is the two miscompiles above. Both are now checked in CI,
+and `-DWASM_EXCEPTIONS=js` stays as the way back should a third show up.
+
 ### Allocator trial
 
 `-DWASM_MALLOC=mimalloc` (`-sMALLOC=mimalloc`) against the default dlmalloc,
@@ -1462,24 +1628,29 @@ answer is re-checked on the pinned SDK. Not measured: frame time, or a world
 big enough to need more than the initial 256 MiB under dlmalloc; this trial
 only asks whether mimalloc is a free win at startup and in size, and it is not.
 
+**It also corrupts memory** (2026-12-26, 6.0.3): a mimalloc build fails
+`test_exceptions_browser.py --scenario caught` with a garbled canvas selector
+(`querySelector`: `'(A5' is not a valid selector`), with either exception model
+and on `main` before "Exception model" landed. The cause is not known. Do not
+ship mimalloc without finding it; the CI trial only times startup.
+
 ### Download sizes
 
 `util/wasm/package_demo.py` prints the table below at the end of every
 packaging run (`util/wasm/size_report.py`; `--size-report PATH` writes the
 same numbers as JSON, and CI uploads that as `luanti-wasm-size-<sha>` and in the
 job summary). Brotli is quality 11, the best case for the file: Cloudflare
-Pages compresses on the fly at a lower quality. Measured 2026-11-19, Release,
-default allocator, **Emscripten 3.1.61** (JavaScript exceptions; the 6.0.3
-sizes are under "Exception model"), bytes:
+Pages compresses on the fly at a lower quality. Measured 2026-12-26, Release,
+default allocator, native exceptions, Emscripten 6.0.3, bytes:
 
 | File | Raw | gzip -9 | Brotli 11 |
 |------|-----|---------|-----------|
-| `luanti.wasm` | 10,641,925 | 3,770,064 | 2,690,745 |
-| `luanti.js` | 467,558 | 104,235 | 88,105 |
-| `core` package | 9,334,893 | 4,367,595 | 3,140,060 |
-| First visit (every shell file + `core`) | 20,545,139 | 8,274,025 | 5,946,116 |
+| `luanti.wasm` | 9,133,870 | 3,314,491 | 2,411,438 |
+| `luanti.js` | 466,203 | 109,541 | 92,850 |
+| `core` package | 9,350,957 | 4,377,066 | 3,148,568 |
+| First visit (every shell file + `core`) | 19,102,750 | 7,852,107 | 5,696,051 |
 
-Engine files by themselves: 11.1 MB raw, 2.8 MB as Brotli. These are the bytes
+Engine files by themselves: 9.6 MB raw, 2.5 MB as Brotli. These are the bytes
 the budget check in #86 should compare; nothing here fails a build.
 
 **`wasm-opt` on the packaged binary.** The link already runs Binaryen `-O3`
@@ -1489,18 +1660,11 @@ and reports the difference without changing the release:
 
 | Second pass | Raw | gzip -9 | Brotli 11 |
 |-------------|-----|---------|-----------|
-| `-O3` | 10,424,460 (-2.0%) | 3,556,444 (-5.7%) | 2,555,416 (-5.0%) |
-| `-Os` | 10,416,475 (-2.1%) | 3,557,014 (-5.7%) | 2,556,615 (-5.0%) |
+| `-O3` | 9,130,272 (-0.0%) | 3,310,017 (-0.1%) | 2,407,866 (-0.1%) |
+| `-Os` | 9,121,492 (-0.1%) | 3,312,266 (-0.1%) | 2,408,760 (-0.1%) |
 
-The re-optimized binary loads, enters a `luanti_web` world and starts as fast
-as the original (three runs, median total 11.4 s against 12-13 s: noise). It
-is **not shipped**, for two reasons that are not about the saving (about 135
-KB on the wire): (1) it has to happen before `build_packages.py` hashes
-`luanti.wasm` into `asset-manifest.json` and stamps the service worker, so it
-belongs in a post-link CMake step; doing it in the packager would deploy a
-binary that none of CI's browser tests ran against; (2) a second pass can
-change inlining, and frame time has not been measured, only startup. Revisit
-with a real-GPU `bench_frame_time.py` run.
+It is **not shipped**: on 6.0.3 it saves next to nothing. (On 3.1.61, with
+JavaScript exceptions, it saved 5% of the Brotli size.)
 
 ### Thread workarounds
 
@@ -2244,11 +2408,10 @@ Done since: the launcher SIMD check, the heap ceiling probe (as a memory
 supplied to the one binary, not a second build), the `mimalloc` trial
 (rejected) and the size log with a `wasm-opt` trial.
 
-Still open: a SIMD second flavour (only if SIMD becomes the shipped build),
-the LTO build's run-time failures ("Exception model"),
-shipping the second `wasm-opt` pass from a post-link step once its frame time
-is measured, the probe on a real phone (iOS Safari in particular),
-and the mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
+Exception handling is native and SIMD and LTO stay off, from a comparison on
+6.0.3 ("Exception model"). Still open: SIMD and native-exception frame times on
+a real GPU, the probe on a real phone (iOS Safari in particular), and the
+mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
 on again on WebGL2 (see "Post-processing").
 
 Issues #117 (OPFS) and #118 (render mode / post-processing) were closed without
@@ -2274,7 +2437,8 @@ their code landing. Their successors are #153 and #154.
   - Touch-only play: dig, place, drag-to-look and chat through the page text field (`Module.luantiTextInput` ↔ `_luanti_web_text_input`), with no mouse or keyboard events; tap compatibility mouse events are dropped on the page.
 - [x] Phase 6: Gamepad delivery verified (`_IRR_COMPILE_WITH_JOYSTICK_EVENTS_` on for Emscripten; a synthetic "standard" pad in `util/wasm/test_touch_input.py` moves, looks and digs, and the log names SDL's mapping)
 - [x] Phase 7: Release profile (`-O3` with Binaryen, 256 MiB / 2 GiB + 64 KiB memory, heap ceiling probe), size log, CI workflow and Cloudflare Pages deploy
-- [ ] Phase 7: Performance follow-ups (see "Not yet done"); the numbers in "Appendix: Flag Matrix" re-measured on the pinned 6.0.3
+- [x] Phase 7: Native Wasm exceptions, chosen over JavaScript ones, SIMD and LTO on the pinned 6.0.3
+- [ ] Phase 7: Performance follow-ups (see "Not yet done"); the remaining 3.1.61 numbers in "Appendix: Flag Matrix" re-measured
 - [x] **Shaders**: Added integer precision qualifiers (`int`, `uint`, `sampler2DArray`) in `src/client/shader.cpp` to ensure WebGL 2 / GLES 3 compilation passes for advanced features like FXAA and 3D UI nodes.
 
 ---

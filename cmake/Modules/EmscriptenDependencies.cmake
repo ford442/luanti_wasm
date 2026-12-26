@@ -7,6 +7,18 @@ include_guard(GLOBAL)
 option(EMSCRIPTEN_BOOTSTRAP_PORTS
 	"Populate the Emscripten SDK cache with Luanti's built-in ports" ON)
 
+# libpng and freetype use setjmp/longjmp, so the SDK has a second build of each
+# for the native exception model (WASM_EXCEPTIONS, top-level CMakeLists.txt).
+# We link both by path, so the right one has to be named here: the other one
+# fails at link time. The other ports have a single build. A new SDK may name
+# these variants differently (tools/ports/*.py, "variants").
+set(EMSCRIPTEN_PNG_PORT libpng-mt)
+set(EMSCRIPTEN_FREETYPE_PORT freetype)
+if(WASM_EXCEPTIONS STREQUAL "native")
+	string(APPEND EMSCRIPTEN_PNG_PORT "-legacysjlj")
+	string(APPEND EMSCRIPTEN_FREETYPE_PORT "-legacysjlj")
+endif()
+
 if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	get_filename_component(EMSCRIPTEN_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 	set(EMSCRIPTEN_EMBUILDER "${EMSCRIPTEN_COMPILER_DIR}/embuilder")
@@ -67,6 +79,13 @@ if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	)
 	set(FREETYPE_LIBRARY "${EMSCRIPTEN_FREETYPE_LIBRARY}" CACHE FILEPATH
 		"Path to Emscripten's FreeType port" FORCE)
+	# --print-file-name answers with the bare name for a library it does not
+	# have, which CMake would pass on to the link as -l<name>.
+	foreach(library IN ITEMS "${PNG_LIBRARY}" "${FREETYPE_LIBRARY}")
+		if(NOT IS_ABSOLUTE "${library}" OR NOT EXISTS "${library}")
+			message(FATAL_ERROR "The Emscripten SDK did not build ${library}")
+		endif()
+	endforeach()
 	execute_process(
 		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=libvorbis.a
 		OUTPUT_VARIABLE EMSCRIPTEN_VORBIS_LIBRARY
