@@ -9,7 +9,8 @@
           with the world already open, which restarts it and keeps the editor.
   error   a syntax error stops the world, shows at its line in the editor and
           leaves the page usable: fix it, Run again, and the world starts.
-          A runtime error in a callback is reported the same way.
+          A runtime error in a callback is reported the same way. So is a
+          syntax error in a file a mod loads while the world is running.
   shared  ?mod=<url> shows the files first, stores the mod disabled, and runs it
           only after a second confirm. A hostile archive is refused. No engine
           needed beyond the launcher.
@@ -239,9 +240,23 @@ def scenario_error(context: BrowserContext, base: str, shots: Path | None) -> di
 	expect(problems).to_contain_text("broken/init.lua:5", timeout=60_000)
 	reported = page.evaluate("Module.luantiLuaErrors[0]")
 	assert reported["line"] == 5 and reported["file"].endswith("broken/init.lua"), reported
+
+	# A syntax error met while the world runs: the parser raises it inside
+	# the server thread's callback, not while the mods are loading.
+	code = ('local late = core.get_worldpath() .. "/late.lua"\n'
+		'core.safe_file_write(late, "local y = = 3")\n'
+		"core.after(2, function()\n"
+		"	dofile(late)\n"
+		"end)\n")
+	type_code(page, code)
+	run_mod(page, console, reloads=True)
+	expect(problems).to_contain_text("late.lua:1", timeout=60_000)
+	expect(problems).to_contain_text("unexpected symbol near '='")
+	page.wait_for_function("Module.luantiLauncher.getState().phase === 'error'", timeout=60_000)
 	assert not errors, errors
 	page.close()
-	return {"syntax error line": 3, "runtime error": {key: reported[key] for key in ("mod", "file", "line")}}
+	return {"syntax error line": 3, "runtime error": {key: reported[key] for key in ("mod", "file", "line")},
+		"syntax error in a running world": "late.lua:1"}
 
 
 def archive(files: dict[str, str]) -> bytes:

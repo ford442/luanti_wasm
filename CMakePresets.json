@@ -8,6 +8,7 @@
     {
       "name": "Debug",
       "displayName": "Debug",
+      "binaryDir": "${sourceDir}/build-debug",
       "description": "Debug preset with debug symbols and no optimizations",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
@@ -16,6 +17,7 @@
     {
       "name": "Release",
       "displayName": "Release",
+      "binaryDir": "${sourceDir}/build-release",
       "description": "Release preset with optimizations and no debug symbols",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
@@ -24,6 +26,7 @@
     {
       "name": "RelWithDebInfo",
       "displayName": "RelWithDebInfo",
+      "binaryDir": "${sourceDir}/build-relwithdebinfo",
       "description": "Release with debug symbols",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
@@ -32,6 +35,7 @@
     {
       "name": "MinSizeRel",
       "displayName": "MinSizeRel",
+      "binaryDir": "${sourceDir}/build-minsizerel",
       "description": "Release with minimal code size",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel"
@@ -40,7 +44,6 @@
     {
       "name": "EmscriptenBase",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
-      "binaryDir": "${sourceDir}/build-wasm",
       "cacheVariables": {
         "BUILD_CLIENT": "TRUE",
         "BUILD_SERVER": "FALSE",

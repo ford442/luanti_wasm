@@ -809,6 +809,15 @@ if(BUILD_CLIENT)
 		target_precompile_headers(${PROJECT_NAME} PRIVATE ${PRECOMPILED_HEADERS_LIST})
 	endif()
 
+	if(EMSCRIPTEN AND WASM_ENABLE_SIMD)
+		# clang in the pinned SDK (6.0.3) crashes selecting instructions for
+		# what its SLP vectorizer makes of Clouds::update(). Under LTO the file
+		# also has to stay a regular object, or the link vectorizes it again.
+		# Try without this after moving the SDK.
+		set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/client/clouds.cpp
+			APPEND PROPERTY COMPILE_OPTIONS -fno-slp-vectorize -fno-lto)
+	endif()
+
 	if(EMSCRIPTEN)
 		# Eight threads are there whatever the machine (app, server, 2+2
 		# connection, sound, OPFS I/O), and the emerge pool and the async Lua
@@ -902,7 +911,6 @@ if(BUILD_CLIENT)
 		# Emscripten ports and WebAssembly-specific linker flags
 		target_compile_options(${PROJECT_NAME} PRIVATE
 			-pthread
-			-fexceptions
 			-sUSE_SDL=2
 			-sUSE_ZLIB=1
 			-sUSE_FREETYPE=1
@@ -910,7 +918,6 @@ if(BUILD_CLIENT)
 			$<$<BOOL:${USE_SOUND}>:-sUSE_VORBIS=1>
 		)
 		target_link_options(${PROJECT_NAME} PRIVATE
-			-fexceptions
 			-sUSE_SDL=2
 			-sUSE_ZLIB=1
 			-sUSE_FREETYPE=1
@@ -942,8 +949,8 @@ if(BUILD_CLIENT)
 			# decodes, which TextDecoder requires).
 			-sENVIRONMENT=web,worker
 			-sTEXTDECODER=2
-			# Exceptions: -fexceptions already implies DISABLE_EXCEPTION_CATCHING=0,
-			# so the explicit setting that used to live here was redundant.
+			# The exception model's flags come from the top-level CMakeLists.txt
+			# (WASM_EXCEPTIONS), for every target and this link alike.
 			# Pre-spawned worker pool. Luanti starts a dozen+ threads (app,
 			# server, emerge, mesh, sound, async Lua, connection send/recv);
 			# without a pool every std::thread has to round-trip through the
@@ -987,6 +994,13 @@ if(BUILD_CLIENT)
 		wasm_fix_proxy_wait(${PROJECT_NAME})
 		# Build-type specific profile. See "Appendix: Flag Matrix" in
 		# wasm_porting.md before changing any of these.
+		if(WASM_EXCEPTIONS STREQUAL "native" AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
+			# Binaryen in 6.0.3 aborts (wasm-debug.cpp, AddrExprMap) rewriting the
+			# DWARF of a module with Wasm exceptions. Undo the -g that CMake
+			# repeats on the link command: the source map, which -gsource-map
+			# below still asks for, is kept, the DWARF in luanti.wasm is not.
+			target_link_options(${PROJECT_NAME} PRIVATE -g0)
+		endif()
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 			# Full runtime checking; slow. For chasing memory/threading bugs.
 			target_link_options(${PROJECT_NAME} PRIVATE
@@ -1004,10 +1018,11 @@ if(BUILD_CLIENT)
 				-gsource-map
 			)
 		else()
-			# Release / MinSizeRel: shipped build, no runtime assertions.
+			# Release / MinSizeRel: shipped build, no runtime assertions. The
+			# link's -O level (which runs wasm-opt) is the one CMake repeats on
+			# the link command from CMAKE_CXX_FLAGS_<CONFIG>.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=0
-				-O3
 			)
 		endif()
 		if(WASM_MALLOC)

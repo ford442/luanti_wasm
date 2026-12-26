@@ -37,6 +37,8 @@ import sys
 import tempfile
 import time
 
+import check_exception_model
+
 try:
 	import brotli  # type: ignore[import-not-found]
 except ImportError:  # the report degrades to raw + gzip
@@ -87,10 +89,12 @@ def find_wasm_opt() -> str | None:
 
 
 def wasm_opt_trial(wasm: Path, tool: str, levels: tuple[str, ...], simd: bool,
-		quality: int) -> list[dict]:
+		quality: int, native_exceptions: bool = False) -> list[dict]:
 	"""Re-optimise a copy of `wasm` at each level; return what each produced."""
 	results = []
 	features = WASM_OPT_FEATURES + (("--enable-simd",) if simd else ())
+	if native_exceptions:  # -DWASM_EXCEPTIONS=native
+		features += ("--enable-exception-handling",)
 	with tempfile.TemporaryDirectory() as temporary:
 		for level in levels:
 			target = Path(temporary) / f"luanti{level}.wasm"
@@ -158,7 +162,11 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 		elif not wasm.is_file():
 			report["wasmOpt"] = {"error": "luanti.wasm is not in the release"}
 		else:
-			report["wasmOpt"] = {"tool": tool, "levels": wasm_opt_trial(wasm, tool, levels, simd, quality)}
+			glue = release / "luanti.js"
+			native = glue.is_file() and check_exception_model.declared_model(
+				glue.read_text(encoding="utf-8")) == "native"
+			report["wasmOpt"] = {"tool": tool,
+				"levels": wasm_opt_trial(wasm, tool, levels, simd, quality, native)}
 	return report
 
 
