@@ -225,7 +225,12 @@ jobs:
       # without either, does not have to fail the link (wasm_porting.md,
       # "Exception model").
       - name: Check that one exception model was used throughout
-        run: python3 util/wasm/check_exception_model.py build-wasm
+        shell: bash
+        # It compiles again, so it needs the environment the build had:
+        # emsdk_env.sh clears EM_CACHE, and the ports are in the default cache.
+        run: |
+          source "$EMSDK_DIR/emsdk_env.sh"
+          python3 util/wasm/check_exception_model.py build-wasm
 
       # What the browser-test jobs run. A tar keeps the server's executable bit.
       # Kept long enough that a failed test job can be re-run without building

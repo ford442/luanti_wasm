@@ -285,8 +285,11 @@ def check_ir(build: Path) -> list[str]:
 		with tempfile.TemporaryDirectory() as temporary:
 			output = Path(temporary) / "out.ll"
 			arguments[arguments.index("-o") + 1] = str(output)
-			subprocess.run(arguments + ["-emit-llvm", "-S"], cwd=directory, check=True,
-				capture_output=True)
+			run = subprocess.run(arguments + ["-emit-llvm", "-S"], cwd=directory,
+				capture_output=True, text=True, errors="replace")
+			if run.returncode != 0:
+				raise SystemExit(f"check_exception_model: cannot compile {source} again. Run "
+					f"this with the environment of the build (emsdk_env.sh).\n{run.stderr[-3000:]}")
 			ir = output.read_text(errors="replace")
 		return (
 			[f"{source}: {function} calls {callee} inside a handler without its funclet"
