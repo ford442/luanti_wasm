@@ -118,7 +118,9 @@ jobs:
           path: |
             ${{ env.EMSDK_DIR }}
             ${{ env.EM_CACHE }}
-          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
+          # -eh: the cache also holds the port and system library variants that
+          # native Wasm exceptions link (WASM_EXCEPTIONS).
+          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-eh
 
       - name: Install pinned Emscripten SDK
         shell: bash
@@ -148,6 +150,14 @@ jobs:
         run: |
           source "$EMSDK_DIR/emsdk_env.sh"
           python3 util/wasm/test_proxy_calls.py --browser "$(command -v google-chrome)"
+
+      # Also seconds: do both exception models work with this SDK and
+      # cmake/Modules/WasmExceptions.cmake? wasm_porting.md, "Exception model".
+      - name: Test exception models
+        shell: bash
+        run: |
+          source "$EMSDK_DIR/emsdk_env.sh"
+          python3 util/wasm/test_wasm_exceptions.py
 
       - name: Build libzip for Emscripten
         shell: bash
@@ -218,6 +228,10 @@ jobs:
         run: |
           source "$EMSDK_DIR/emsdk_env.sh"
           cmake --build build-wasm --parallel 2
+
+      # Every object has to use the link's exception model (WASM_EXCEPTIONS).
+      - name: Check the build uses one exception model
+        run: python3 util/wasm/check_exception_model.py build-wasm/bin/luanti.js
 
       # What the browser-test jobs run. A tar keeps the server's executable bit.
       # Kept long enough that a failed test job can be re-run without building

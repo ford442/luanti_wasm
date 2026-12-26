@@ -593,6 +593,8 @@ interface LuantiModule {
 		/** The engine version (g_version_string). */
 		version: string;
 		simd: boolean;
+		/** The exception model (`-DWASM_EXCEPTIONS`); "native" needs Wasm exception handling. */
+		exceptions?: "js" | "native";
 		lto: boolean;
 		/** "default" unless configured with -DWASM_MALLOC=. */
 		malloc: string;
@@ -608,6 +610,7 @@ interface LuantiModule {
 	luantiStartup?: {
 		build: LuantiModule["luantiBuild"] | null;
 		simd: { required: boolean; supported: boolean | null };
+		exceptions: { required: boolean; supported: boolean | null };
 		memory: {
 			state: "skipped" | "provided" | "reserved" | "failed";
 			initial?: number;

@@ -70,6 +70,13 @@ STATE = """() => ({
 # A browser without WebAssembly SIMD: validate() rejects everything, so the
 # probe module in startup.js does not validate.
 NO_SIMD = "() => { WebAssembly.validate = () => false; }"
+# One without Wasm exception handling: validate() rejects only a module with a
+# tag section (13, size 3, one tag of type 0), as startup.js's probe has.
+NO_WASM_EXCEPTIONS = """() => {
+	const real = WebAssembly.validate.bind(WebAssembly);
+	WebAssembly.validate = bytes =>
+		!new Uint8Array(bytes).join().includes("13,3,1,0,0") && real(bytes);
+}"""
 
 
 def open_page(browser, base: str, query: str, limit: int | None, console: list[str],
@@ -112,24 +119,24 @@ def check_default(browser, base: str, args) -> dict | None:
 	return build
 
 
-def check_simd_refusal(browser, base: str, args) -> None:
-	"""A SIMD build on a browser without SIMD must say so before reserving anything."""
+def check_feature_refusal(browser, base: str, code: str, needs: str, init: str) -> None:
+	"""A build that needs a feature the browser lacks says so before reserving anything."""
 	console: list[str] = []
 	errors: list[str] = []
 	page = open_page(browser, base, "game=devtest", None, console, errors,
-		{"width": 390, "height": 760}, init=NO_SIMD)
-	# Count memories the page asks for: a refused SIMD build must ask for none.
+		{"width": 390, "height": 760}, init=init)
 	page.wait_for_function("Module.luantiStartup?.fatal", timeout=60_000)
 	page.wait_for_function(
 		"!document.getElementById('luanti-launch-error').hidden", timeout=10_000)
 	state = page.evaluate(STATE)
 	page.context.close()
-	assert state["startup"]["fatal"]["code"] == "simd", state
-	assert "needs WebAssembly SIMD" in state["error"], state
+	assert state["startup"]["fatal"]["code"] == code, state
+	assert needs in state["error"], state
 	assert state["playDisabled"] and not state["launcher"]["runtimeReady"], state
 	assert state["startup"]["memory"]["state"] == "skipped", state
-	assert len(errors) == 1 and "needs WebAssembly SIMD" in errors[0], errors
-	print("SIMD build without SIMD: refused before any memory was reserved:", state["error"][:90])
+	# The only uncaught error is startup.js ending luanti.js, not a CompileError.
+	assert len(errors) == 1 and needs in errors[0], errors
+	print(f"{code}: refused before any memory was reserved:", state["error"][:90])
 
 
 def check_fallback(browser, base: str, args, limit_mib: int, forced: bool = False) -> None:
@@ -249,9 +256,15 @@ def main() -> int:
 				try:
 					build = check_default(browser, base, args)
 					if build and build.get("simd"):
-						check_simd_refusal(browser, base, args)
+						check_feature_refusal(browser, base, "simd", "needs WebAssembly SIMD", NO_SIMD)
 					else:
 						print("SIMD refusal: skipped (not a SIMD build; test_startup.mjs covers the logic)")
+					if build and build.get("exceptions") == "native":
+						check_feature_refusal(browser, base, "wasm-exceptions",
+							"needs WebAssembly exception handling", NO_WASM_EXCEPTIONS)
+					else:
+						print("Exceptions refusal: skipped (JavaScript exceptions; "
+							"test_startup.mjs covers the logic)")
 					for limit in (int(value) for value in args.limits.split(",")):
 						check_fallback(browser, base, args, limit)
 						check_fallback(browser, base, args, limit, forced=True)

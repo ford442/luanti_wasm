@@ -23,6 +23,7 @@ from build_packages import (
 	PackageError, build_all, build_package, collect_media, load_config, read_index,
 	stamp_service_worker)
 import bench_startup
+import check_exception_model
 import memory_import
 import size_report
 from package_demo import package_demo
@@ -638,6 +639,28 @@ class DemoToolsTest(unittest.TestCase):
 					connection.close()
 				finally:
 					server.shutdown()
+
+
+class ExceptionModelTest(unittest.TestCase):
+	NATIVE = 'Module["luantiBuild"]={"exceptions":"native"};var wasmImports={a:___cxa_throw};'
+	JS = ('Module["luantiBuild"]={"exceptions":"js"};function invoke_ii(index,a1){}'
+		'var wasmImports={a:___cxa_find_matching_catch_2,b:invoke_ii};')
+
+	def test_each_model_passes_its_own_glue(self):
+		self.assertEqual(check_exception_model.problems(self.NATIVE), [])
+		self.assertEqual(check_exception_model.problems(self.JS), [])
+
+	def test_a_javascript_object_in_a_native_link_is_reported(self):
+		for leftover in ("function invoke_vi(index,a1){}",
+				"var x={c:__emscripten_throw_longjmp};"):
+			with self.subTest(leftover=leftover):
+				self.assertIn("built for native exceptions",
+					check_exception_model.problems(self.NATIVE + leftover)[0])
+
+	def test_glue_that_does_not_match_its_declaration_is_reported(self):
+		self.assertIn("no invoke_",
+			check_exception_model.problems('{"exceptions":"js"}')[0])
+		self.assertIn("does not say", check_exception_model.problems("var a;")[0])
 
 
 if __name__ == "__main__":

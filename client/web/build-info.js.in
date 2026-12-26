@@ -13,6 +13,9 @@ Module["luantiBuild"] = {
 	// (client/web/worlds.js writes it into archives and migration backups).
 	"version": "@VERSION_STRING@",
 	"simd": @WASM_BUILD_SIMD@,
+	// "js" or "native" (-DWASM_EXCEPTIONS). A native build needs a browser
+	// with Wasm exception handling.
+	"exceptions": "@WASM_EXCEPTIONS@",
 	"lto": @WASM_BUILD_LTO@,
 	"malloc": "@WASM_BUILD_MALLOC@",
 	// Linked with -sFULL_ES2 (client-side array emulation); -DWASM_FULL_ES2=ON.

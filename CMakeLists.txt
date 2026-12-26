@@ -101,7 +101,13 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/Modules/")
 if(EMSCRIPTEN)
 	# Every object linked into shared WebAssembly memory must be compiled with
 	# atomics and bulk-memory support, including Irrlicht and bundled libraries.
-	add_compile_options(-pthread -fexceptions)
+	add_compile_options(-pthread)
+	# The C++ exception model, for every target and the link alike.
+	set(WASM_EXCEPTIONS "native" CACHE STRING
+		"WASM exception model: native (Wasm exception instructions) or js (JavaScript trampolines)")
+	set_property(CACHE WASM_EXCEPTIONS PROPERTY STRINGS native js)
+	include(WasmExceptions)
+	wasm_use_exception_model("${WASM_EXCEPTIONS}")
 	# SIMD and LTO must reach every target, not just the executable: most of
 	# the engine is the EngineCommon object library, and IrrlichtMt, Lua and
 	# zstd are separate targets. Per-target flags left -msimd128 on the client

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 The Luanti Contributors
 
-// Unit tests for client/web/startup.js (SIMD detection and the shared-memory
-// ceiling probe) against fake WebAssembly.Memory constructors. Run:
+// Unit tests for client/web/startup.js (SIMD and exception-handling detection
+// and the shared-memory ceiling probe) against fake WebAssembly.Memory constructors. Run:
 //   node --test util/wasm/test_startup.mjs
 // The browser round trip, against the real luanti.wasm, lives in
 // util/wasm/test_memory_probe_browser.py.
@@ -28,7 +28,7 @@ const BUILD = {
  * "RangeError: WebAssembly.Memory(): could not allocate memory".
  */
 function run({build = BUILD, limit = Infinity, search = "", isolated = true,
-		simd = true, worker = false, memory, shared = true, extra = {}} = {}) {
+		simd = true, validate, worker = false, memory, shared = true, extra = {}} = {}) {
 	const created = [];
 	const events = [];
 	const warnings = [];
@@ -42,7 +42,7 @@ function run({build = BUILD, limit = Infinity, search = "", isolated = true,
 			created.push(descriptor);
 		}
 	}
-	const fakeWebAssembly = {Memory: FakeMemory, validate: () => simd};
+	const fakeWebAssembly = {Memory: FakeMemory, validate: validate || (() => simd)};
 	const module = {printErr: message => warnings.push(message), ...extra};
 	if (build)
 		module.luantiBuild = build;
@@ -84,6 +84,55 @@ test("the SIMD probe is a valid SIMD module in this runtime", () => {
 	// is not vacuous.
 	probe[probe.length - 3] = 0xff;
 	assert.equal(WebAssembly.validate(new Uint8Array(probe)), false);
+});
+
+/** The bytes of one of startup.js's probe modules. */
+function probeBytes(name) {
+	const match = source.match(new RegExp(`var ${name} = new Uint8Array\\(\\[([^\\]]+)\\]\\)`, "s"));
+	return new Uint8Array(match[1].split(",").map(value => Number(value.trim())));
+}
+
+// Only a SIMD module uses the v128 type (0x7b) here, which tells the two apart.
+const isSimdProbe = bytes => bytes.includes(0x7b);
+
+test("the exceptions probe is a valid module with a tag and a try in this runtime", () => {
+	const probe = probeBytes("EXCEPTIONS_PROBE");
+	assert.equal(isSimdProbe(probe), false);
+	assert.equal(WebAssembly.validate(probe), true);
+	// It really is the exception section and instructions being validated: a
+	// catch of a tag that does not exist must not validate.
+	const broken = probe.slice();
+	broken[broken.length - 3] = 1;
+	assert.equal(WebAssembly.validate(broken), false);
+});
+
+test("a native-exceptions build is refused where the browser has none", () => {
+	const {module, events, error, created} = run({build: {...BUILD, exceptions: "native"},
+		validate: () => false});
+	assert.ok(error instanceof Error);
+	assert.match(error.message, /needs WebAssembly exception handling/);
+	assert.equal(created.length, 0);
+	assert.equal(module.luantiStartup.exceptions.required, true);
+	assert.equal(module.luantiStartup.exceptions.supported, false);
+	assert.equal(module.luantiStartup.fatal.code, "wasm-exceptions");
+	assert.equal(events[0].detail.code, "wasm-exceptions");
+});
+
+test("a native-exceptions build starts where the probe validates", () => {
+	const {module, error, created} = run({build: {...BUILD, exceptions: "native"},
+		validate: bytes => WebAssembly.validate(bytes)});
+	assert.equal(error, null);
+	assert.equal(module.luantiStartup.exceptions.supported, true);
+	assert.equal(created.length, 1);
+});
+
+test("a JavaScript-exceptions build never consults the validator", () => {
+	const {module, error} = run({build: {...BUILD, exceptions: "js"}, validate: () => {
+		throw new Error("must not be called");
+	}});
+	assert.equal(error, null);
+	assert.equal(module.luantiStartup.exceptions.required, false);
+	assert.equal(module.luantiStartup.exceptions.supported, null);
 });
 
 test("pthread workers skip every check", () => {
