@@ -115,17 +115,8 @@ if(EMSCRIPTEN)
 	# "Exception model" in wasm_porting.md.
 	set(WASM_EXCEPTIONS "native" CACHE STRING "C++ exception model: native or js")
 	set_property(CACHE WASM_EXCEPTIONS PROPERTY STRINGS js native)
-	if(WASM_EXCEPTIONS STREQUAL "native")
-		# SUPPORT_LONGJMP is passed because C sources need it at compile time.
-		set(WASM_EXCEPTION_FLAGS
-			-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1)
-	elseif(WASM_EXCEPTIONS STREQUAL "js")
-		set(WASM_EXCEPTION_FLAGS -fexceptions)
-	else()
-		message(FATAL_ERROR "WASM_EXCEPTIONS must be js or native")
-	endif()
-	add_compile_options(${WASM_EXCEPTION_FLAGS})
-	add_link_options(${WASM_EXCEPTION_FLAGS})
+	include(WasmExceptions)
+	wasm_use_exception_model("${WASM_EXCEPTIONS}")
 	# For check_exception_model.py.
 	set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 	# SIMD and LTO must reach every target, not just the executable: most of

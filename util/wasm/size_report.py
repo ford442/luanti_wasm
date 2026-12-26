@@ -101,7 +101,7 @@ def wasm_opt_features(wasm: Path, simd: bool) -> tuple[str, ...]:
 
 
 def wasm_opt_trial(wasm: Path, tool: str, levels: tuple[str, ...], simd: bool,
-		quality: int) -> list[dict]:
+		quality: int, native_exceptions: bool = False) -> list[dict]:
 	"""Re-optimise a copy of `wasm` at each level; return what each produced."""
 	results = []
 	features = wasm_opt_features(wasm, simd)
@@ -172,7 +172,11 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 		elif not wasm.is_file():
 			report["wasmOpt"] = {"error": "luanti.wasm is not in the release"}
 		else:
-			report["wasmOpt"] = {"tool": tool, "levels": wasm_opt_trial(wasm, tool, levels, simd, quality)}
+			glue = release / "luanti.js"
+			native = glue.is_file() and check_exception_model.declared_model(
+				glue.read_text(encoding="utf-8")) == "native"
+			report["wasmOpt"] = {"tool": tool,
+				"levels": wasm_opt_trial(wasm, tool, levels, simd, quality, native)}
 	return report
 
 

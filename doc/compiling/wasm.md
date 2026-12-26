@@ -66,6 +66,11 @@ model"). Check a finished build with:
 ```bash
 python3 util/wasm/check_exception_model.py build-wasm
 ```
+The exception model's CMake probe can also be run against the active SDK:
+
+```bash
+python3 util/wasm/test_wasm_exceptions.py
+```
 
 `util/wasm/packages.json` is the source of truth for the read-only assets:
 nothing is preloaded into the engine any more. The `luanti_packages` build
@@ -399,6 +404,7 @@ Baselines are recorded in `wasm_porting.md` ("Frame-time baseline").
 
 ```bash
 python3 util/wasm/bench_startup.py --label default --output startup-default.json
+python3 util/wasm/bench_lua.py --label default --output lua-default.json
 python3 util/wasm/bench_startup.py --compare startup-default.json startup-candidate.json
 python3 util/wasm/package_demo.py --version "$(git rev-parse HEAD)" --output wasm-demo \
   --size-report wasm-size/size-report.json --wasm-opt-trial
@@ -417,6 +423,8 @@ benchmark a copy of `build-wasm` (it must contain `bin/`).
 shipped file and package, and with `--wasm-opt-trial` what a second Binaryen
 pass would save on a copy of `luanti.wasm` (the release is never changed).
 Brotli needs `python3 -m pip install brotli`; without it that column says so.
+`bench_lua.py` checks that Lua and engine errors behave, then times `pcall`,
+errors, engine calls and an `on_generated` callback on the server thread.
 Results and decisions: `wasm_porting.md` ("Allocator trial", "Download sizes").
 
 ## CI and demo deployment

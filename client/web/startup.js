@@ -205,9 +205,9 @@
 	if (startup["exceptions"]["required"]) {
 		startup["exceptions"]["supported"] = validates(EXCEPTIONS_PROBE);
 		if (!startup["exceptions"]["supported"]) {
-			fatal("exceptions", "This build of Luanti needs WebAssembly exception handling, which " +
-				"this browser does not support. Update the browser (it arrived in Chrome and Edge 95, " +
-				"Firefox 100 and Safari 15.2).");
+			fatal("exceptions", "This build of Luanti needs WebAssembly exception handling, " +
+				"which this browser does not support. Update the browser (it arrived in Chrome and " +
+				"Edge 95, Firefox 100 and Safari 15.2) or open a build made with JavaScript exceptions.");
 		}
 	}
 

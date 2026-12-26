@@ -809,6 +809,15 @@ if(BUILD_CLIENT)
 		target_precompile_headers(${PROJECT_NAME} PRIVATE ${PRECOMPILED_HEADERS_LIST})
 	endif()
 
+	if(EMSCRIPTEN AND WASM_ENABLE_SIMD)
+		# clang in the pinned SDK (6.0.3) crashes selecting instructions for
+		# what its SLP vectorizer makes of Clouds::update(). Under LTO the file
+		# also has to stay a regular object, or the link vectorizes it again.
+		# Try without this after moving the SDK.
+		set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/client/clouds.cpp
+			APPEND PROPERTY COMPILE_OPTIONS -fno-slp-vectorize -fno-lto)
+	endif()
+
 	if(EMSCRIPTEN)
 		# Eight threads are there whatever the machine (app, server, 2+2
 		# connection, sound, OPFS I/O), and the emerge pool and the async Lua
@@ -942,6 +951,8 @@ if(BUILD_CLIENT)
 			# decodes, which TextDecoder requires).
 			-sENVIRONMENT=web,worker
 			-sTEXTDECODER=2
+			# The exception model's flags come from the top-level CMakeLists.txt
+			# (WASM_EXCEPTIONS), for every target and this link alike.
 			# Pre-spawned worker pool. Luanti starts a dozen+ threads (app,
 			# server, emerge, mesh, sound, async Lua, connection send/recv);
 			# without a pool every std::thread has to round-trip through the

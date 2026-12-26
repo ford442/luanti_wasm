@@ -593,6 +593,8 @@ interface LuantiModule {
 		/** The engine version (g_version_string). */
 		version: string;
 		simd: boolean;
+		/** The exception model (`-DWASM_EXCEPTIONS`); "native" needs Wasm exception handling. */
+		exceptions?: "js" | "native";
 		lto: boolean;
 		/** -DWASM_EXCEPTIONS: C++ exceptions in JavaScript, or in WebAssembly. */
 		exceptions?: "js" | "native";

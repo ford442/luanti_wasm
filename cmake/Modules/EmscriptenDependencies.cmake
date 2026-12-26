@@ -26,6 +26,21 @@ if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 		message(FATAL_ERROR "Emscripten embuilder was not found beside ${CMAKE_CXX_COMPILER}")
 	endif()
 
+	# libpng and freetype call setjmp/longjmp, so each has its own variant for
+	# Wasm SjLj (WASM_EXCEPTIONS=native). The other ports are the same in both
+	# models. The variants exist for the legacy encoding only.
+	if(WASM_EXCEPTIONS STREQUAL "native")
+		set(EMSCRIPTEN_PNG_PORT libpng-mt-legacysjlj)
+		set(EMSCRIPTEN_FREETYPE_PORT freetype-legacysjlj)
+		set(EMSCRIPTEN_PNG_ARCHIVE libpng-mt-legacysjlj.a)
+		set(EMSCRIPTEN_FREETYPE_ARCHIVE libfreetype-legacysjlj.a)
+	else()
+		set(EMSCRIPTEN_PNG_PORT libpng-mt)
+		set(EMSCRIPTEN_FREETYPE_PORT freetype)
+		set(EMSCRIPTEN_PNG_ARCHIVE libpng-mt.a)
+		set(EMSCRIPTEN_FREETYPE_ARCHIVE libfreetype.a)
+	endif()
+
 	message(STATUS "Preparing Emscripten ports required by Luanti")
 	execute_process(
 		COMMAND "${EMSCRIPTEN_EMBUILDER}" build
@@ -47,23 +62,23 @@ if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	set(SQLITE3_LIBRARY "${EMSCRIPTEN_SQLITE3_LIBRARY}" CACHE FILEPATH
 		"Path to Emscripten's pthread-enabled SQLite port" FORCE)
 	execute_process(
-		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=${EMSCRIPTEN_PNG_PORT}.a
+		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=${EMSCRIPTEN_PNG_ARCHIVE}
 		OUTPUT_VARIABLE EMSCRIPTEN_PNG_LIBRARY
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 		COMMAND_ERROR_IS_FATAL ANY
 	)
 	set(PNG_LIBRARY "${EMSCRIPTEN_PNG_LIBRARY}" CACHE FILEPATH
 		"Path to Emscripten's pthread-enabled PNG port" FORCE)
-	# Without this, find_package(Freetype) takes libfreetype.a whatever the
-	# exception model.
+	# Set as well, or find_package(Freetype) would pick whichever libfreetype.a
+	# an earlier build of the other model left in the SDK cache.
 	execute_process(
-		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=lib${EMSCRIPTEN_FREETYPE_PORT}.a
+		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=${EMSCRIPTEN_FREETYPE_ARCHIVE}
 		OUTPUT_VARIABLE EMSCRIPTEN_FREETYPE_LIBRARY
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 		COMMAND_ERROR_IS_FATAL ANY
 	)
 	set(FREETYPE_LIBRARY "${EMSCRIPTEN_FREETYPE_LIBRARY}" CACHE FILEPATH
-		"Path to Emscripten's Freetype port" FORCE)
+		"Path to Emscripten's FreeType port" FORCE)
 	# --print-file-name answers with the bare name for a library it does not
 	# have, which CMake would pass on to the link as -l<name>.
 	foreach(library IN ITEMS "${PNG_LIBRARY}" "${FREETYPE_LIBRARY}")

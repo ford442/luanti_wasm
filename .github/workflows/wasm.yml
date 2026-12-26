@@ -118,9 +118,9 @@ jobs:
           path: |
             ${{ env.EMSDK_DIR }}
             ${{ env.EM_CACHE }}
-          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-${{ hashFiles('cmake/Modules/EmscriptenDependencies.cmake') }}
+          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-eh-${{ hashFiles('cmake/Modules/EmscriptenDependencies.cmake', 'cmake/Modules/WasmExceptions.cmake') }}
           restore-keys: |
-            wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
+            wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-eh-
 
       - name: Install pinned Emscripten SDK
         shell: bash
@@ -150,6 +150,14 @@ jobs:
         run: |
           source "$EMSDK_DIR/emsdk_env.sh"
           python3 util/wasm/test_proxy_calls.py --browser "$(command -v google-chrome)"
+
+      # Also seconds: do both exception models work with this SDK and
+      # cmake/Modules/WasmExceptions.cmake? wasm_porting.md, "Exception model".
+      - name: Test exception models
+        shell: bash
+        run: |
+          source "$EMSDK_DIR/emsdk_env.sh"
+          python3 util/wasm/test_wasm_exceptions.py
 
       - name: Build libzip for Emscripten
         shell: bash
