@@ -37,6 +37,8 @@ import sys
 import tempfile
 import time
 
+from check_exception_model import TAG_SECTION, sections
+
 try:
 	import brotli  # type: ignore[import-not-found]
 except ImportError:  # the report degrades to raw + gzip
@@ -51,10 +53,12 @@ COMPRESS_PACKAGE_LIMIT = 4 * 1024 * 1024
 # Binaryen needs the features the Emscripten link enabled; the final binary
 # no longer carries a target_features section to read them from (emcc runs
 # wasm-opt --strip-target-features). These are the flags of emcc's own
-# wasm-opt step, copied from a verbose Release link.
+# wasm-opt step, copied from a verbose link with Emscripten 6.0.3; SIMD and
+# exception handling are added for the builds that have them.
 WASM_OPT_FEATURES = (
-	"--mvp-features", "--enable-threads", "--enable-bulk-memory", "--enable-multivalue",
-	"--enable-mutable-globals", "--enable-sign-ext",
+	"--mvp-features", "--enable-threads", "--enable-bulk-memory", "--enable-bulk-memory-opt",
+	"--enable-call-indirect-overlong", "--enable-multivalue", "--enable-mutable-globals",
+	"--enable-nontrapping-float-to-int", "--enable-reference-types", "--enable-sign-ext",
 )
 
 
@@ -86,11 +90,21 @@ def find_wasm_opt() -> str | None:
 	return None
 
 
+def wasm_opt_features(wasm: Path, simd: bool) -> tuple[str, ...]:
+	"""The features to tell Binaryen that `wasm` was built with."""
+	features = WASM_OPT_FEATURES + (("--enable-simd",) if simd else ())
+	data = wasm.read_bytes()
+	# A tag section: WebAssembly exceptions (-DWASM_EXCEPTIONS=native).
+	if data[:8] == b"\0asm\x01\0\0\0" and TAG_SECTION in sections(data):
+		features += ("--enable-exception-handling",)
+	return features
+
+
 def wasm_opt_trial(wasm: Path, tool: str, levels: tuple[str, ...], simd: bool,
 		quality: int) -> list[dict]:
 	"""Re-optimise a copy of `wasm` at each level; return what each produced."""
 	results = []
-	features = WASM_OPT_FEATURES + (("--enable-simd",) if simd else ())
+	features = wasm_opt_features(wasm, simd)
 	with tempfile.TemporaryDirectory() as temporary:
 		for level in levels:
 			target = Path(temporary) / f"luanti{level}.wasm"

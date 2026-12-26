@@ -328,6 +328,20 @@ class DemoToolsTest(unittest.TestCase):
 			self.assertFalse(results[0]["ok"])
 			self.assertIn("error validating input", results[0]["error"])
 
+	def test_wasm_opt_is_told_about_the_features_of_the_binary(self) -> None:
+		with tempfile.TemporaryDirectory() as temporary:
+			wasm = Path(temporary) / "luanti.wasm"
+			header = b"\0asm\x01\0\0\0"
+			wasm.write_bytes(header)
+			plain = size_report.wasm_opt_features(wasm, False)
+			self.assertNotIn("--enable-exception-handling", plain)
+			self.assertNotIn("--enable-simd", plain)
+			# A tag section (id 13): one tag of type 0.
+			wasm.write_bytes(header + bytes([13, 3, 1, 0, 0]))
+			native = size_report.wasm_opt_features(wasm, True)
+			self.assertIn("--enable-exception-handling", native)
+			self.assertIn("--enable-simd", native)
+
 	def test_startup_comparison_adopts_only_on_size_and_startup(self) -> None:
 		def report(label: str, wasm: int, totals: list[float]) -> dict:
 			summary = {name: bench_startup.median_and_spread(totals)

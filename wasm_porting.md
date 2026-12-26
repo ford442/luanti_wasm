@@ -74,7 +74,7 @@ the authority on flags.
 - The proxy is hardened for public exposure (connection caps, shared rate limit, Origin and port/server-list allowlists, health and metrics, Docker + Caddy recipe), has an outside-in deployment check (`npm run check`), and the launcher probes it before starting the engine. The public acceptance test and its manual workflow exist. A deployed TLS proxy, the acceptance run against a consenting public server, and the first join-to-first-position / head-of-line measurement (`util/wasm/proxy/README.md`) are still outstanding.
 - Full world persistence acceptance across Chrome/Edge/Firefox is outstanding (the world library test runs in Firefox as a non-gating CI step).
 - Touch-only play and gamepad delivery are checked on Chrome device emulation (`util/wasm/test_touch_input.py`); hit targets and the soft keyboard covering the text field still need a real phone.
-- Some CI steps are non-gating: the frame-time benchmark, the allocator trial and the world library in Firefox. Some older numbers under "Appendix: Flag Matrix" (heap probe, allocator, `wasm-opt` trial) were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
+- Some CI steps are non-gating: the frame-time benchmark, the allocator trial and the world library in Firefox. Some older numbers under "Appendix: Flag Matrix" (heap probe, allocator) were measured locally on Emscripten 3.1.61, not on the pinned 6.0.3.
 - Performance follow-ups are listed under "Not yet done".
 
 ### Upstream base
@@ -679,7 +679,7 @@ pays before the first frame, and what one game costs when it is chosen.
 | **Per game**: one game's package | small demo games under ~100 KB; `luanti_web` under ~1 MB; `devtest` is the exception at 1.5 MB | `luanti_web` 0.77 MB, `devtest` 1.50 MB, the four demos 14–38 KB each |
 | **Runtime media**: the showcase songs | under 30 MiB in total, under 6 MiB per set; none of it in the startup download or any package (`test_luanti_web_amps.py`) | 27.5 MB in 7 sets (about 3.5 MiB a pair), fetched one set at a time, only when a listener comes into range |
 | **Mod workshop** (`client/web/workshop/`) | nothing before it is opened: not a shell file, not precached (`test_demo_tools.py`, `test_workshop_browser.py --scenario cold`) | 0.56 MB, about 0.16 MB as Brotli, on first opening. What every visitor pays for it is the launcher stub and the hooks: about 7 KB, 2.4 KB as Brotli |
-| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 10,641,925 + 467,558 bytes; 2,690,745 + 88,105 as Brotli 11 ("Download sizes") |
+| Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 9,134,130 + 466,203 bytes; 2,410,957 + 92,850 as Brotli 11 ("Download sizes") |
 | Heap | 256 MiB initial; 2 GiB + 64 KiB maximum, or 1 GiB / 512 MiB on a browser that refuses it | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY`, then the probe ("Heap ceiling probe"). The showcase world stays within the initial 256 MiB |
 | Texture size | 16 or 32 px tiles; no single texture over 2048 px | GLES2 limits and atlas pressure |
 | Runtime media | unbounded, but fetched on demand | `client/web/media/`, never packaged |
@@ -1161,17 +1161,17 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | `-sMALLOC` | default (dlmalloc). `-DWASM_MALLOC=mimalloc` was trialled and **rejected** (larger binary, about twice the heap, startup no different; see "Allocator trial") | same | same |
 | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY` | 256 MiB / 2 GiB + 64 KiB, from `WASM_INITIAL_MEMORY` / `WASM_MAXIMUM_MEMORY` in `src/CMakeLists.txt`, also written into `Module.luantiBuild` | same | same |
 | Memory ceiling actually granted | 2 GiB + 64 KiB, else 1 GiB, else 512 MiB: `client/web/startup.js`. **Measured:** reserved in 0.7-3.1 ms; with 2 GiB refused the same `luanti.wasm` reached the launcher and a world on 1 GiB and on 512 MiB (committed heap 256 MiB); with everything refused the launcher says why and the engine does not start ("Heap ceiling probe") | same | same |
-| Packed size, Brotli 11 (raw) | **Measured (Emscripten 3.1.61, not the CI-pinned 6.0.3):** `luanti.wasm` 2,690,745 B (10,641,925), `luanti.js` 88,105 B (467,558), `core` 3,140,060 B (9,334,893); a second `wasm-opt -O3` pass would save 5.0% of the Brotli size and is not shipped ("Download sizes") | not measured | not measured |
+| Packed size, Brotli 11 (raw) | **Measured (6.0.3):** `luanti.wasm` 2,410,957 B (9,134,130), `luanti.js` 92,850 B (466,203), `core` 3,148,568 B (9,350,957) ("Download sizes") | not measured | not measured |
 | `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
 **Which SDK the numbers come from.** CI builds with the pinned Emscripten
 6.0.3 (`.github/workflows/wasm.yml`, `EMSDK_VERSION`). The exception model,
 SIMD and LTO comparison, the packed-size row above and "Download sizes" were
-measured on 6.0.3 (2026-12-26). The heap ceiling probe, the allocator trial,
-the `wasm-opt` second-pass trial and the first SIMD measurement were taken on
-2026-11-19 on a local **Emscripten 3.1.61**, with JavaScript exceptions, and
-have not been repeated: treat those as a baseline, not as what CI ships. The
-CI job writes the size table of each build into its summary and uploads it as
+measured on 6.0.3 (2026-12-26). The heap ceiling probe, the allocator trial
+and the first SIMD measurement were taken on 2026-11-19 on a local
+**Emscripten 3.1.61**, with JavaScript exceptions, and have not been repeated:
+treat those as a baseline, not as what CI ships. The CI job writes the size
+table of each build into its summary and uploads it as
 `luanti-wasm-size-<sha>`.
 
 **Which `-O` applies where.** Read from `flags.make` and `link.txt` of a
@@ -1489,17 +1489,17 @@ only asks whether mimalloc is a free win at startup and in size, and it is not.
 packaging run (`util/wasm/size_report.py`; `--size-report PATH` writes the
 same numbers as JSON, and CI uploads that as `luanti-wasm-size-<sha>` and in the
 job summary). Brotli is quality 11, the best case for the file: Cloudflare
-Pages compresses on the fly at a lower quality. Measured 2026-11-19, Release,
-default allocator, Emscripten 3.1.61, bytes:
+Pages compresses on the fly at a lower quality. Measured 2026-12-26, Release,
+default allocator, native exceptions, Emscripten 6.0.3, bytes:
 
 | File | Raw | gzip -9 | Brotli 11 |
 |------|-----|---------|-----------|
-| `luanti.wasm` | 10,641,925 | 3,770,064 | 2,690,745 |
-| `luanti.js` | 467,558 | 104,235 | 88,105 |
-| `core` package | 9,334,893 | 4,367,595 | 3,140,060 |
-| First visit (every shell file + `core`) | 20,545,139 | 8,274,025 | 5,946,116 |
+| `luanti.wasm` | 9,134,130 | 3,315,388 | 2,410,957 |
+| `luanti.js` | 466,203 | 109,541 | 92,850 |
+| `core` package | 9,350,957 | 4,377,066 | 3,148,568 |
+| First visit (every shell file + `core`) | 19,103,010 | 7,853,007 | 5,695,579 |
 
-Engine files by themselves: 11.1 MB raw, 2.8 MB as Brotli. These are the bytes
+Engine files by themselves: 9.6 MB raw, 2.5 MB as Brotli. These are the bytes
 the budget check in #86 should compare; nothing here fails a build.
 
 **`wasm-opt` on the packaged binary.** The link already runs Binaryen `-O3`
@@ -1509,18 +1509,11 @@ and reports the difference without changing the release:
 
 | Second pass | Raw | gzip -9 | Brotli 11 |
 |-------------|-----|---------|-----------|
-| `-O3` | 10,424,460 (-2.0%) | 3,556,444 (-5.7%) | 2,555,416 (-5.0%) |
-| `-Os` | 10,416,475 (-2.1%) | 3,557,014 (-5.7%) | 2,556,615 (-5.0%) |
+| `-O3` | 9,130,532 (-0.0%) | 3,310,862 (-0.1%) | 2,408,474 (-0.1%) |
+| `-Os` | 9,121,749 (-0.1%) | 3,313,095 (-0.1%) | 2,408,975 (-0.1%) |
 
-The re-optimized binary loads, enters a `luanti_web` world and starts as fast
-as the original (three runs, median total 11.4 s against 12-13 s: noise). It
-is **not shipped**, for two reasons that are not about the saving (about 135
-KB on the wire): (1) it has to happen before `build_packages.py` hashes
-`luanti.wasm` into `asset-manifest.json` and stamps the service worker, so it
-belongs in a post-link CMake step; doing it in the packager would deploy a
-binary that none of CI's browser tests ran against; (2) a second pass can
-change inlining, and frame time has not been measured, only startup. Revisit
-with a real-GPU `bench_frame_time.py` run.
+It is **not shipped**: on 6.0.3 it saves next to nothing. (On 3.1.61, with
+JavaScript exceptions, it saved 5% of the Brotli size.)
 
 ### Thread workarounds
 
@@ -2266,9 +2259,8 @@ supplied to the one binary, not a second build), the `mimalloc` trial
 
 Exception handling is native and SIMD and LTO stay off, from a comparison on
 6.0.3 ("Exception model"). Still open: SIMD and native-exception frame times on
-a real GPU, shipping the second `wasm-opt` pass from a post-link step once its frame time
-is measured, the probe on a real phone (iOS Safari in particular),
-and the mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
+a real GPU, the probe on a real phone (iOS Safari in particular), and the
+mimalloc trial on the pinned 6.0.3 SDK. `enable_post_processing` is
 on again on WebGL2 (see "Post-processing").
 
 Issues #117 (OPFS) and #118 (render mode / post-processing) were closed without
