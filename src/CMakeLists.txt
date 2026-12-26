@@ -985,21 +985,27 @@ if(BUILD_CLIENT)
 		wasm_fix_proxy_wait(${PROJECT_NAME})
 		# Build-type specific profile. See "Appendix: Flag Matrix" in
 		# wasm_porting.md before changing any of these.
+		# Readable stacks and source maps for the two diagnostic profiles.
+		set(wasm_debug_info --profiling-funcs -gsource-map)
+		if(WASM_EXCEPTIONS STREQUAL "native")
+			# Binaryen (Emscripten 6.0.3) asserts when it rewrites the DWARF of
+			# a binary with native exceptions, so keep no DWARF in it. -g0
+			# cancels the -g that CMake repeats on the link line.
+			list(PREPEND wasm_debug_info -g0)
+		endif()
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 			# Full runtime checking; slow. For chasing memory/threading bugs.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=2
 				-sSAFE_HEAP=1
 				-sSTACK_OVERFLOW_CHECK=2
-				--profiling-funcs
-				-gsource-map
+				${wasm_debug_info}
 			)
 		elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-			# Release speed with readable stacks and source maps for profiling.
+			# Release speed with readable stacks, for profiling.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=1
-				--profiling-funcs
-				-gsource-map
+				${wasm_debug_info}
 			)
 		else()
 			# Release / MinSizeRel: shipped build, no runtime assertions. The

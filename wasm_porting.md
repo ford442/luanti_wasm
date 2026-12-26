@@ -1343,7 +1343,11 @@ that it will drop them, or when the standard ones' floor is acceptable.
 36-byte module with a `try`/`catch` before anything is reserved or downloaded,
 and says which browser versions are needed.
 
-**The compiler drops calls in `catch` handlers.** With `-fwasm-exceptions`,
+**Two things the compiler gets wrong.** Both came up with `native`, neither
+with a warning, and `util/wasm/check_exception_model.py` looks for both by
+compiling every C++ source to LLVM IR. CI runs it.
+
+*It drops calls in `catch` handlers.* With `-fwasm-exceptions`,
 clang 23 (Emscripten 6.0.3) leaves the `"funclet"` bundle off the call that
 initializes a `thread_local` inside a handler, and the backend replaces such a
 call with `unreachable`. Nothing warns. Two files are enough, at `-O0` as at
@@ -1365,10 +1369,38 @@ calls, in 28 files, all of them logging from a handler.
 The first `native` build trapped in `Server::init()` while entering any world.
 In a `native` web build each stream name is therefore a constant object that
 gets the thread's stream from a function (`ThreadLogStream`, `src/log.h`);
-other builds are unchanged. `util/wasm/check_exception_model.py` compiles
-every C++ source to LLVM IR and fails on any call the backend would discard,
-so a new `thread_local` used in a handler is caught by name and not at run
-time. An LTO build also optimizes at link time, which that step does not see.
+other builds are unchanged. The check fails on any call the backend would
+discard, so a new `thread_local` used in a handler is caught by name and not
+at run time.
+
+*It runs destructors around `setjmp` twice.* A `longjmp` is a Wasm exception
+here, so the cleanups of the function that called `setjmp` run while it passes,
+execution resumes at the `setjmp`, and they run again when the function
+returns. A local `std::string` there is freed twice:
+
+	struct Local { ~Local() { puts("destroyed"); } };
+	int load() {
+		Local local;
+		jmp_buf env;
+		if (setjmp(env)) return 0;  // "destroyed" is printed, then again
+		longjmp(env, 1);
+	}
+
+The JPEG loader did this with the file name, so every broken JPEG, including
+one in a server's media, corrupted the heap; the PNG writer had two
+`unique_ptr`s in the same position. The Release tests passed regardless: only
+the `Debug` build, with `SAFE_HEAP`, aborted. Keep such functions free of
+objects with destructors. The check fails on a destructor that a call other
+than a constructor unwinds into, within a function that calls `setjmp`.
+
+An LTO build also optimizes at link time, which the check does not see.
+
+**Debug and Profile builds carry no DWARF.** Binaryen in 6.0.3 asserts
+(`!endMap.contains(span.end)`) when it rewrites the DWARF of a `native`
+binary, at link time, in `EmscriptenDebug` and in `EmscriptenProfile`. Those
+two link with `-g0 --profiling-funcs -gsource-map`: function names and source
+maps, which browser developer tools use. Configure with
+`-DWASM_EXCEPTIONS=js` for DWARF.
 
 **Other differences.**
 
@@ -1378,10 +1410,11 @@ time. An LTO build also optimizes at link time, which that step does not see.
   exception flag links, and its `catch` blocks are never reached.
   `check_exception_model.py` also checks the flags, the prebuilt libraries and
   the linked output; CI runs it.
-- In a `native` build, `catch (...)` and destructors also see a JavaScript
-  exception that crosses their frame. Emscripten leaves a thread's entry
-  function with one (`emscripten_exit_with_live_runtime()`, used by the OPFS
-  I/O thread). There it only frees that thread's start record.
+- In a `native` build destructors also run when a JavaScript exception, or a
+  `longjmp`, crosses their frame; `catch (...)` intercepts neither.
+  Emscripten leaves a thread's entry function with a JavaScript exception
+  (`emscripten_exit_with_live_runtime()`, used by the OPFS I/O thread). There
+  it only frees that thread's start record.
 
 `util/wasm/test_exceptions_browser.py` raises and catches in the server, async
 and mapgen environments, lets `ModError` and `LuaError` stop a world from four
@@ -1427,12 +1460,12 @@ distance 100, offscreen render mode); Lua from `bench_lua.py`.
   a real GPU: revisit with real-GPU numbers.
 - LTO makes the binary larger than the `js` one and `error()` slower than
   plain `native`, for no clear gain, and `check_exception_model.py` cannot see
-  what it does to handlers. (Its optimized bitcode, kept with
-  `-Wl,--save-temps`, was scanned once by hand: nothing discarded.)
+  what it does at link time. (Its optimized bitcode, kept with
+  `-Wl,--save-temps`, was scanned once by hand for dropped calls: none.)
 - No second binary: nothing here would justify the cache and CI cost.
 
-`-DWASM_EXCEPTIONS=js` stays as the way back, should another handler
-miscompile show up.
+The cost of `native` is the two miscompiles above. Both are now checked in CI,
+and `-DWASM_EXCEPTIONS=js` stays as the way back should a third show up.
 
 ### Allocator trial
 
@@ -1482,6 +1515,12 @@ artifact (the "Relink with mimalloc" steps at the end of the `release` job in
 answer is re-checked on the pinned SDK. Not measured: frame time, or a world
 big enough to need more than the initial 256 MiB under dlmalloc; this trial
 only asks whether mimalloc is a free win at startup and in size, and it is not.
+
+**It also corrupts memory** (2026-12-26, 6.0.3): a mimalloc build fails
+`test_exceptions_browser.py --scenario caught` with a garbled canvas selector
+(`querySelector`: `'(A5' is not a valid selector`), with either exception model
+and on `main` before "Exception model" landed. The cause is not known. Do not
+ship mimalloc without finding it; the CI trial only times startup.
 
 ### Download sizes
 
