@@ -7,6 +7,18 @@ include_guard(GLOBAL)
 option(EMSCRIPTEN_BOOTSTRAP_PORTS
 	"Populate the Emscripten SDK cache with Luanti's built-in ports" ON)
 
+# libpng and freetype use setjmp/longjmp, so the SDK has a second build of each
+# for the native exception model (WASM_EXCEPTIONS, top-level CMakeLists.txt).
+# We link both by path, so the right one has to be named here: the other one
+# fails at link time. The other ports have a single build. A new SDK may name
+# these variants differently (tools/ports/*.py, "variants").
+set(EMSCRIPTEN_PNG_PORT libpng-mt)
+set(EMSCRIPTEN_FREETYPE_PORT freetype)
+if(WASM_EXCEPTIONS STREQUAL "native")
+	string(APPEND EMSCRIPTEN_PNG_PORT "-legacysjlj")
+	string(APPEND EMSCRIPTEN_FREETYPE_PORT "-legacysjlj")
+endif()
+
 if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	get_filename_component(EMSCRIPTEN_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 	set(EMSCRIPTEN_EMBUILDER "${EMSCRIPTEN_COMPILER_DIR}/embuilder")
@@ -17,7 +29,8 @@ if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	message(STATUS "Preparing Emscripten ports required by Luanti")
 	execute_process(
 		COMMAND "${EMSCRIPTEN_EMBUILDER}" build
-			zlib libjpeg libpng-mt freetype sqlite3-mt sdl2 ogg vorbis
+			zlib libjpeg ${EMSCRIPTEN_PNG_PORT} ${EMSCRIPTEN_FREETYPE_PORT}
+			sqlite3-mt sdl2 ogg vorbis
 		RESULT_VARIABLE EMSCRIPTEN_PORTS_RESULT
 		COMMAND_ECHO STDOUT
 	)
@@ -34,13 +47,30 @@ if(EMSCRIPTEN_BOOTSTRAP_PORTS)
 	set(SQLITE3_LIBRARY "${EMSCRIPTEN_SQLITE3_LIBRARY}" CACHE FILEPATH
 		"Path to Emscripten's pthread-enabled SQLite port" FORCE)
 	execute_process(
-		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=libpng-mt.a
+		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=${EMSCRIPTEN_PNG_PORT}.a
 		OUTPUT_VARIABLE EMSCRIPTEN_PNG_LIBRARY
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 		COMMAND_ERROR_IS_FATAL ANY
 	)
 	set(PNG_LIBRARY "${EMSCRIPTEN_PNG_LIBRARY}" CACHE FILEPATH
 		"Path to Emscripten's pthread-enabled PNG port" FORCE)
+	# Without this, find_package(Freetype) takes libfreetype.a whatever the
+	# exception model.
+	execute_process(
+		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=lib${EMSCRIPTEN_FREETYPE_PORT}.a
+		OUTPUT_VARIABLE EMSCRIPTEN_FREETYPE_LIBRARY
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		COMMAND_ERROR_IS_FATAL ANY
+	)
+	set(FREETYPE_LIBRARY "${EMSCRIPTEN_FREETYPE_LIBRARY}" CACHE FILEPATH
+		"Path to Emscripten's Freetype port" FORCE)
+	# --print-file-name answers with the bare name for a library it does not
+	# have, which CMake would pass on to the link as -l<name>.
+	foreach(library IN ITEMS "${PNG_LIBRARY}" "${FREETYPE_LIBRARY}")
+		if(NOT IS_ABSOLUTE "${library}" OR NOT EXISTS "${library}")
+			message(FATAL_ERROR "The Emscripten SDK did not build ${library}")
+		endif()
+	endforeach()
 	execute_process(
 		COMMAND "${CMAKE_C_COMPILER}" --print-file-name=libvorbis.a
 		OUTPUT_VARIABLE EMSCRIPTEN_VORBIS_LIBRARY

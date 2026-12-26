@@ -101,7 +101,32 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/Modules/")
 if(EMSCRIPTEN)
 	# Every object linked into shared WebAssembly memory must be compiled with
 	# atomics and bulk-memory support, including Irrlicht and bundled libraries.
-	add_compile_options(-pthread -fexceptions)
+	add_compile_options(-pthread)
+	# C++ exceptions, and with them C setjmp/longjmp, come in two models that
+	# must not be mixed, so this reaches every compile and the link:
+	#   js      -fexceptions: thrown and caught through JavaScript
+	#   native  WebAssembly exception handling, in the legacy encoding
+	#           (Chrome 95, Firefox 100, Safari 15.2; the standard one needs
+	#           Chrome 137, Firefox 131, Safari 18.4)
+	# The SDK picks its own libraries to match. The ports we link by path are
+	# chosen in cmake/Modules/EmscriptenDependencies.cmake, and
+	# util/wasm/check_exception_model.py checks a finished build. See
+	# "Exception model" in wasm_porting.md.
+	set(WASM_EXCEPTIONS "js" CACHE STRING "C++ exception model: js or native")
+	set_property(CACHE WASM_EXCEPTIONS PROPERTY STRINGS js native)
+	if(WASM_EXCEPTIONS STREQUAL "native")
+		# SUPPORT_LONGJMP is passed because C sources need it at compile time.
+		set(WASM_EXCEPTION_FLAGS
+			-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1)
+	elseif(WASM_EXCEPTIONS STREQUAL "js")
+		set(WASM_EXCEPTION_FLAGS -fexceptions)
+	else()
+		message(FATAL_ERROR "WASM_EXCEPTIONS must be js or native")
+	endif()
+	add_compile_options(${WASM_EXCEPTION_FLAGS})
+	add_link_options(${WASM_EXCEPTION_FLAGS})
+	# For check_exception_model.py.
+	set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 	# SIMD and LTO must reach every target, not just the executable: most of
 	# the engine is the EngineCommon object library, and IrrlichtMt, Lua and
 	# zstd are separate targets. Per-target flags left -msimd128 on the client

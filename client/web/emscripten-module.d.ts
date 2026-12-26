@@ -594,6 +594,8 @@ interface LuantiModule {
 		version: string;
 		simd: boolean;
 		lto: boolean;
+		/** -DWASM_EXCEPTIONS: C++ exceptions in JavaScript, or in WebAssembly. */
+		exceptions?: "js" | "native";
 		/** "default" unless configured with -DWASM_MALLOC=. */
 		malloc: string;
 		/** Linked with `-sFULL_ES2` (client-side array emulation); off unless built with `-DWASM_FULL_ES2=ON`. */
@@ -608,6 +610,7 @@ interface LuantiModule {
 	luantiStartup?: {
 		build: LuantiModule["luantiBuild"] | null;
 		simd: { required: boolean; supported: boolean | null };
+		exceptions: { required: boolean; supported: boolean | null };
 		memory: {
 			state: "skipped" | "provided" | "reserved" | "failed";
 			initial?: number;

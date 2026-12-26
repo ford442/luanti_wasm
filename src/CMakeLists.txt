@@ -902,15 +902,15 @@ if(BUILD_CLIENT)
 		# Emscripten ports and WebAssembly-specific linker flags
 		target_compile_options(${PROJECT_NAME} PRIVATE
 			-pthread
-			-fexceptions
 			-sUSE_SDL=2
 			-sUSE_ZLIB=1
 			-sUSE_FREETYPE=1
 			$<$<BOOL:${USE_SOUND}>:-sUSE_OGG=1>
 			$<$<BOOL:${USE_SOUND}>:-sUSE_VORBIS=1>
 		)
+		# The exception model's flags (WASM_EXCEPTIONS) come from the
+		# top-level CMakeLists.txt, for every target.
 		target_link_options(${PROJECT_NAME} PRIVATE
-			-fexceptions
 			-sUSE_SDL=2
 			-sUSE_ZLIB=1
 			-sUSE_FREETYPE=1
@@ -942,8 +942,6 @@ if(BUILD_CLIENT)
 			# decodes, which TextDecoder requires).
 			-sENVIRONMENT=web,worker
 			-sTEXTDECODER=2
-			# Exceptions: -fexceptions already implies DISABLE_EXCEPTION_CATCHING=0,
-			# so the explicit setting that used to live here was redundant.
 			# Pre-spawned worker pool. Luanti starts a dozen+ threads (app,
 			# server, emerge, mesh, sound, async Lua, connection send/recv);
 			# without a pool every std::thread has to round-trip through the
@@ -1004,10 +1002,11 @@ if(BUILD_CLIENT)
 				-gsource-map
 			)
 		else()
-			# Release / MinSizeRel: shipped build, no runtime assertions.
+			# Release / MinSizeRel: shipped build, no runtime assertions. The
+			# link's -O level (it decides how hard Binaryen optimizes) comes
+			# from CMAKE_CXX_FLAGS_<CONFIG>, which CMake repeats on the link.
 			target_link_options(${PROJECT_NAME} PRIVATE
 				-sASSERTIONS=0
-				-O3
 			)
 		endif()
 		if(WASM_MALLOC)

@@ -59,6 +59,14 @@ For diagnosing crashes or profiling use `cmake --preset EmscriptenDebug`
 (`build-wasm-profile`, optimised with source maps). The per-profile flag
 matrix is in `wasm_porting.md` (Appendix: Flag Matrix).
 
+`-DWASM_EXCEPTIONS=js|native` picks the C++ exception model for every target
+(`wasm_porting.md`, "Exception model"). Use a build directory of its own for
+each, and check a finished build with:
+
+```bash
+python3 util/wasm/check_exception_model.py build-wasm
+```
+
 `util/wasm/packages.json` is the source of truth for the read-only assets:
 nothing is preloaded into the engine any more. The `luanti_packages` build
 target (part of `all`; it only needs Python 3) turns each package into an
@@ -159,6 +167,11 @@ python3 util/wasm/test_runtime_media_browser.py --browser "$(command -v google-c
 # corrupt build must never be answered with an old binary or a mix of builds).
 python3 util/wasm/test_service_worker_browser.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_demo_tools.py    # packager, package format, first-visit budget, size report
+
+# Real engine: C++ exceptions raised and caught on the server, async and mapgen
+# threads, libpng, libjpeg and Freetype leaving through longjmp, and a stopped
+# world saying why (ModError at load, LuaError from each thread).
+python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chrome)"
 
 # The mod workshop: its mod store without a browser, then the real thing (write a
 # mod, Run, place its node, reload; Lua errors at their line; ?mod= links).

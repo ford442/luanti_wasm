@@ -1111,7 +1111,7 @@ the CMake file wins; fix this table.
 | Flag | Purpose |
 |------|---------|
 | `-pthread`, `-sSHARED_MEMORY=1` | Pthreads on shared WebAssembly memory (needs COOP/COEP) |
-| `-fexceptions` | C++ exceptions; implies `DISABLE_EXCEPTION_CATCHING=0` |
+| `-fexceptions`, or `-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1` | C++ exceptions and `longjmp`, one model for every target: `-DWASM_EXCEPTIONS=js` or `native` ("Exception model") |
 | `-sUSE_SDL=2` | Emscripten's SDL2 port (compile and link) |
 | `-sUSE_ZLIB=1`, `-sUSE_FREETYPE=1` | Emscripten's zlib and Freetype ports (compile and link) |
 | `-sUSE_OGG=1`, `-sUSE_VORBIS=1` | Ogg and Vorbis ports, when sound is enabled (`ENABLE_SOUND=TRUE` in the preset) |
@@ -1161,8 +1161,6 @@ base plus a per-`CMAKE_BUILD_TYPE` profile. Presets: `Emscripten` (Release,
 | Packed size, Brotli 11 (raw) | **Measured (Emscripten 3.1.61, not the CI-pinned 6.0.3):** `luanti.wasm` 2,690,745 B (10,641,925), `luanti.js` 88,105 B (467,558), `core` 3,140,060 B (9,334,893); a second `wasm-opt -O3` pass would save 5.0% of the Brotli size and is not shipped ("Download sizes") | not measured | not measured |
 | `-sPTHREAD_POOL_SIZE` | `-DWASM_PTHREAD_POOL_SIZE=8+Math.max(2,Math.min(navigator.hardwareConcurrency\|\|4,6))` (integer or JS expression, no spaces) | same | same |
 
-`-sDISABLE_EXCEPTION_CATCHING=0` was dropped: `-fexceptions` already implies it.
-
 **Which SDK the numbers come from.** CI builds with the pinned Emscripten
 6.0.3 (`.github/workflows/wasm.yml`, `EMSDK_VERSION`). The measured figures in
 this appendix (the packed-size row above, "Download sizes", the SIMD, allocator
@@ -1171,24 +1169,17 @@ and startup measurements) were taken on 2026-11-19 on the local **Emscripten
 not as what CI ships: the CI job writes the 6.0.3 size table into its summary
 and uploads it as `luanti-wasm-size-<sha>`.
 
-**Which `-O` applies where.** Read from `build-wasm/src/CMakeFiles/*/flags.make`
-and `luanti.dir/link.txt` of a Release configure (the same strings
-`cmake --build build-wasm --verbose` prints), 2026-11-19: every compile step,
-for Luanti, IrrlichtMt and the bundled libraries, already uses `-O3`
-(`src/CMakeLists.txt` sets `CMAKE_CXX_FLAGS_RELEASE` to
+**Which `-O` applies where.** Read from `flags.make` and `link.txt` of a
+Release configure: every compile step, for Luanti, IrrlichtMt and the bundled
+libraries, uses `-O3` (`src/CMakeLists.txt` sets `CMAKE_CXX_FLAGS_RELEASE` to
 `... -funroll-loops -O3 -fomit-frame-pointer ...`; the Emscripten toolchain
 supplies `-O3 -DNDEBUG` for the C targets and the libraries). The link line
-carries `-O3` **twice**: once from `CMAKE_CXX_FLAGS_RELEASE`, which CMake
-repeats on the link command, and once from the explicit
-`target_link_options(... -O3)` in the Release branch. The explicit one
-duplicates the first; neither is a missing compile flag. What the link's `-O3`
-buys is Binaryen: emcc runs
+carries `-O3` once, from `CMAKE_CXX_FLAGS_RELEASE`, which CMake repeats on the
+link command; an explicit `target_link_options(... -O3)` that repeated it is
+gone, so a `MinSizeRel` build, whose flags say `-Os`, now links with `-Os` too.
+What the link's `-O` buys is Binaryen: emcc runs
 `wasm-opt --strip-target-features --post-emscripten -O3 --low-memory-unused
---zero-filled-memory ... --mvp-features --enable-threads --enable-bulk-memory
---enable-multivalue --enable-mutable-globals --enable-sign-ext` on the linked
-binary. Compile and link agree, so there is nothing to "fix" in either; a
-later edit that changes one `-O` level should change `CMAKE_CXX_FLAGS_RELEASE`
-and the link option together.
+--zero-filled-memory ...` on the linked binary.
 
 ### Heap ceiling probe
 
@@ -1309,6 +1300,83 @@ and asks for no memory at all. `util/wasm/test_memory_probe_browser.py` runs
 that last check whenever it is served a SIMD build, and `test_startup.mjs` runs
 the same logic against fakes on every build. Frame time of the SIMD build has
 not been compared with the default.
+
+### Exception model
+
+`-DWASM_EXCEPTIONS=js|native` picks how C++ `throw`/`catch` and C
+`setjmp`/`longjmp` work in every target; it is recorded as
+`Module.luantiBuild.exceptions`. It matters more here than in most ports:
+`lib/lua` is compiled as C++, so every `pcall`, Lua error and protected
+engine-to-Lua call is a C++ `try` or `throw`.
+
+| | `js` | `native` |
+|---|---|---|
+| Flags, compile and link | `-fexceptions` | `-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sWASM_LEGACY_EXCEPTIONS=1` |
+| A call inside `try` | goes through a JavaScript `invoke_*` wrapper | is an ordinary call |
+| libpng and Freetype ports | `libpng-mt`, `freetype` | `libpng-mt-legacysjlj`, `freetype-legacysjlj` |
+| Browsers | any that runs the build | Chrome and Edge 95, Firefox 100, Safari 15.2 |
+
+The other ports (libjpeg, zlib, SQLite, SDL2, Ogg, Vorbis) and libzip call
+neither `setjmp` nor `longjmp`, so one build of each serves both models. This
+project compiles zstd, Lua, jsoncpp, gmp, sha256 and IrrlichtMt itself, so
+they take the flags, and `emcc` picks the matching libc++ and libc++abi.
+
+**Legacy encoding.** Emscripten 6.0.3 can emit the legacy `try`/`catch`
+instructions or the standard `try_table`/`exnref` ones
+(`-sWASM_LEGACY_EXCEPTIONS=0`). By the SDK's `tools/feature_matrix.py` the
+legacy ones need Chrome 95, Firefox 100 and Safari 15.2, the standard ones
+Chrome 137, Firefox 131 and Safari 18.4. The rest of the build already needs
+about the former, so `native` uses legacy. Revisit when a browser announces
+that it will drop them, or when the standard ones' floor is acceptable.
+
+**An older browser.** For a `native` build only, `startup.js` validates a
+36-byte module with a `try`/`catch` before anything is reserved or downloaded,
+and says which browser versions are needed.
+
+**The compiler drops calls in `catch` handlers.** With `-fwasm-exceptions`,
+clang 23 (Emscripten 6.0.3) leaves the `"funclet"` bundle off the call that
+initializes a `thread_local` inside a handler, and the backend replaces such a
+call with `unreachable`. Nothing warns. Two files are enough, at `-O0` as at
+`-O3` and in both encodings:
+
+	// defs.cpp
+	#include <string>
+	thread_local std::string t_name("set by the initializer");
+	// main.cpp
+	#include <cstdio>
+	#include <string>
+	extern thread_local std::string t_name;
+	int main() {
+		try { throw 1; } catch (int) { std::puts(t_name.c_str()); } // traps
+	}
+
+The engine's log streams are such variables, and 77 handlers in 28 files log.
+The first `native` build trapped in `Server::init()` while entering any world.
+In a `native` web build each stream name is therefore a constant object that
+gets the thread's stream from a function (`ThreadLogStream`, `src/log.h`);
+other builds are unchanged. `util/wasm/check_exception_model.py` compiles
+every C++ source to LLVM IR and fails on any call the backend would discard,
+so a new `thread_local` used in a handler is caught by name and not at run
+time. An LTO build also optimizes at link time, which that step does not see.
+
+**Other differences.**
+
+- Not every mix of models fails the link. A port built for the other model
+  does (`undefined symbol: emscripten_longjmp`), and so does a C++ file built
+  with `-fexceptions` into a `native` build, but a C++ file built with **no**
+  exception flag links, and its `catch` blocks are never reached.
+  `check_exception_model.py` also checks the flags, the prebuilt libraries and
+  the linked output; CI runs it.
+- In a `native` build, `catch (...)` and destructors also see a JavaScript
+  exception that crosses their frame. Emscripten leaves a thread's entry
+  function with one (`emscripten_exit_with_live_runtime()`, used by the OPFS
+  I/O thread). There it only frees that thread's start record.
+
+`util/wasm/test_exceptions_browser.py` raises and catches in the server, async
+and mapgen environments, lets `ModError` and `LuaError` stop a world from four
+threads, and makes libpng, libjpeg and Freetype take their `longjmp` paths.
+`test_opfs_world_browser.py` covers the `DatabaseException` of a world that is
+open in another tab.
 
 ### Allocator trial
 

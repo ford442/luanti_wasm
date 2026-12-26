@@ -185,17 +185,50 @@ private:
  * by the mutex in g_logger.
 */
 
-extern thread_local LogStream dstream;
-extern thread_local LogStream rawstream;  // Writes directly to all LL_NONE log outputs with no prefix.
-extern thread_local LogStream errorstream;
-extern thread_local LogStream warningstream;
-extern thread_local LogStream actionstream;
-extern thread_local LogStream infostream;
-extern thread_local LogStream verbosestream;
-extern thread_local LogStream tracestream;
+#if defined(__EMSCRIPTEN__) && defined(__WASM_EXCEPTIONS__)
+/*
+ * With Wasm exceptions, clang (Emscripten 6.0.3) compiles the initialization of
+ * a thread_local inside a catch handler to `unreachable`, so no handler could
+ * log (wasm_porting.md, "Exception model"). A handler may call a function, so
+ * each name below is a constant-initialized object that gets this thread's
+ * stream from one.
+ */
+class ThreadLogStream {
+public:
+	using Getter = LogStream &(*)();
+	constexpr explicit ThreadLogStream(Getter get) : m_get(get) { }
+
+	template<typename T>
+	StreamProxy& operator<<(T&& arg) const {
+		return m_get() << std::forward<T>(arg);
+	}
+
+	StreamProxy& operator<<(std::ostream& (*manip)(std::ostream&)) const {
+		return m_get() << manip;
+	}
+
+	operator bool() const { return m_get(); }
+	operator std::ostream&() const { return m_get(); }
+
+private:
+	const Getter m_get;
+};
+#define LUANTI_LOG_STREAM extern const ThreadLogStream
+#else
+#define LUANTI_LOG_STREAM extern thread_local LogStream
+#endif
+
+LUANTI_LOG_STREAM dstream;
+LUANTI_LOG_STREAM rawstream;  // Writes directly to all LL_NONE log outputs with no prefix.
+LUANTI_LOG_STREAM errorstream;
+LUANTI_LOG_STREAM warningstream;
+LUANTI_LOG_STREAM actionstream;
+LUANTI_LOG_STREAM infostream;
+LUANTI_LOG_STREAM verbosestream;
+LUANTI_LOG_STREAM tracestream;
 // TODO: Search/replace these with verbose/tracestream
-extern thread_local LogStream derr_con;
-extern thread_local LogStream dout_con;
+LUANTI_LOG_STREAM derr_con;
+LUANTI_LOG_STREAM dout_con;
 
 #define TRACESTREAM(x) do {	\
 	if (tracestream) { 	\

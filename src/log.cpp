@@ -72,16 +72,29 @@ LevelTarget info_target(g_logger, LL_INFO);
 LevelTarget verbose_target(g_logger, LL_VERBOSE);
 LevelTarget trace_target(g_logger, LL_TRACE);
 
-thread_local LogStream dstream(none_target);
-thread_local LogStream rawstream(none_target_raw);
-thread_local LogStream errorstream(error_target);
-thread_local LogStream warningstream(warning_target);
-thread_local LogStream actionstream(action_target);
-thread_local LogStream infostream(info_target);
-thread_local LogStream verbosestream(verbose_target);
-thread_local LogStream tracestream(trace_target);
-thread_local LogStream derr_con(verbose_target);
-thread_local LogStream dout_con(trace_target);
+#if defined(__EMSCRIPTEN__) && defined(__WASM_EXCEPTIONS__)
+// See ThreadLogStream in log.h.
+#define LUANTI_DEFINE_LOG_STREAM(name, target) \
+	static LogStream &name##_of_this_thread() \
+	{ \
+		thread_local LogStream stream(target); \
+		return stream; \
+	} \
+	const ThreadLogStream name(name##_of_this_thread)
+#else
+#define LUANTI_DEFINE_LOG_STREAM(name, target) thread_local LogStream name(target)
+#endif
+
+LUANTI_DEFINE_LOG_STREAM(dstream, none_target);
+LUANTI_DEFINE_LOG_STREAM(rawstream, none_target_raw);
+LUANTI_DEFINE_LOG_STREAM(errorstream, error_target);
+LUANTI_DEFINE_LOG_STREAM(warningstream, warning_target);
+LUANTI_DEFINE_LOG_STREAM(actionstream, action_target);
+LUANTI_DEFINE_LOG_STREAM(infostream, info_target);
+LUANTI_DEFINE_LOG_STREAM(verbosestream, verbose_target);
+LUANTI_DEFINE_LOG_STREAM(tracestream, trace_target);
+LUANTI_DEFINE_LOG_STREAM(derr_con, verbose_target);
+LUANTI_DEFINE_LOG_STREAM(dout_con, trace_target);
 
 // Android
 #ifdef __ANDROID__

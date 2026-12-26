@@ -118,7 +118,9 @@ jobs:
           path: |
             ${{ env.EMSDK_DIR }}
             ${{ env.EM_CACHE }}
-          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
+          key: wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-${{ hashFiles('cmake/Modules/EmscriptenDependencies.cmake') }}
+          restore-keys: |
+            wasm-${{ runner.os }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
 
       - name: Install pinned Emscripten SDK
         shell: bash
@@ -218,6 +220,12 @@ jobs:
         run: |
           source "$EMSDK_DIR/emsdk_env.sh"
           cmake --build build-wasm --parallel 2
+
+      # A library built for the other exception model, or a file compiled
+      # without either, does not have to fail the link (wasm_porting.md,
+      # "Exception model").
+      - name: Check that one exception model was used throughout
+        run: python3 util/wasm/check_exception_model.py build-wasm
 
       # What the browser-test jobs run. A tar keeps the server's executable bit.
       # Kept long enough that a failed test job can be re-run without building
@@ -361,6 +369,13 @@ jobs:
           - test: worlds
             title: World library
             run: python3 util/wasm/test_worlds_browser.py --browser "$(command -v google-chrome)"
+
+          # Lua errors and C++ exceptions thrown and caught on each engine
+          # thread, libpng and libjpeg leaving through longjmp, and a stopped
+          # world saying why. wasm_porting.md, "Exception model".
+          - test: exceptions
+            title: Exceptions on every engine thread
+            run: python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chrome)"
 
           # Write a mod, Run it, place its node, reload; Lua errors at their
           # line; ?mod= links; nothing of it downloaded before it is opened.

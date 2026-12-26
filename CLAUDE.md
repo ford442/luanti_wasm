@@ -56,6 +56,8 @@ python3 util/wasm/test_proxy_join.py --browser "$(command -v google-chrome)"    
 python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"          # the same launcher contracts with a stand-in engine: seconds, no WASM build
 python3 util/wasm/test_proxy_join.py --scenario public --report public.json              # the DEPLOYED page + proxy + a consenting server (LUANTI_PUBLIC_*; CI: wasm-public-proxy.yml, manual)
 npm run check --prefix util/wasm/proxy -- wss://proxy.example.org/ --origin https://demo.example.org   # outside-in check of a deployed proxy
+python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chrome)"    # C++ exceptions and longjmp on every engine thread; --scenario caught|load|async|mapgen
+python3 util/wasm/check_exception_model.py build-wasm   # one exception model everywhere; native: no call in a catch handler gets dropped
 python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size report, startup compare
 npm run test:web                              # every util/wasm/test_*.mjs (no build needed; js.yml runs it)
 node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives

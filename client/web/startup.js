@@ -14,7 +14,12 @@
 //    CompileError, so a tiny SIMD module is validated first and the page
 //    reports a readable error instead.
 //
-// 2. The shared-memory ceiling. luanti.wasm imports one shared memory declared
+// 2. Exception handling. A build linked with -DWASM_EXCEPTIONS=native throws
+//    and catches C++ exceptions with WebAssembly's own instructions (the
+//    legacy encoding), and is refused the same way where they are missing. The
+//    default build does it in JavaScript and needs nothing from the module.
+//
+// 3. The shared-memory ceiling. luanti.wasm imports one shared memory declared
 //    with a 256 MiB start and a 2 GiB + 64 KiB maximum. A shared memory
 //    reserves address space for its maximum when it is created, so a phone or
 //    a 32-bit browser can refuse it before any game code runs. A memory
@@ -56,10 +61,18 @@
 		10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11
 	]);
 
+	// (module (tag) (func try (throw 0) catch 0 end)), in the legacy
+	// exception handling encoding that -sWASM_LEGACY_EXCEPTIONS=1 emits.
+	var EXCEPTIONS_PROBE = new Uint8Array([
+		0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0,
+		13, 3, 1, 0, 0, 10, 11, 1, 9, 0, 6, 64, 8, 0, 7, 0, 11, 11
+	]);
+
 	var build = Module["luantiBuild"] || null;
 	var startup = /** @type {NonNullable<LuantiModule["luantiStartup"]>} */ ({
 		"build": build,
 		"simd": {"required": !!(build && build["simd"]), "supported": null},
+		"exceptions": {"required": !!(build && build["exceptions"] === "native"), "supported": null},
 		"memory": {"state": "skipped"},
 		"fatal": null,
 		// Committed heap size right now, in bytes (grows, never shrinks).
@@ -110,9 +123,10 @@
 			report.call(typeof console !== "undefined" ? console : null, message);
 	}
 
-	function supportsSimd() {
+	/** @param {Uint8Array<ArrayBuffer>} probe */
+	function validates(probe) {
 		try {
-			return WebAssembly.validate(SIMD_PROBE);
+			return WebAssembly.validate(probe);
 		} catch (_) {
 			return false;
 		}
@@ -180,11 +194,20 @@
 		fatal("no-webassembly", "This browser does not support WebAssembly, which Luanti needs.");
 
 	if (startup["simd"]["required"]) {
-		startup["simd"]["supported"] = supportsSimd();
+		startup["simd"]["supported"] = validates(SIMD_PROBE);
 		if (!startup["simd"]["supported"]) {
 			fatal("simd", "This build of Luanti needs WebAssembly SIMD, which this browser does not " +
 				"support. Update the browser (SIMD arrived in Chrome and Edge 91, Firefox 89 and " +
 				"Safari 16.4) or open a build made without SIMD.");
+		}
+	}
+
+	if (startup["exceptions"]["required"]) {
+		startup["exceptions"]["supported"] = validates(EXCEPTIONS_PROBE);
+		if (!startup["exceptions"]["supported"]) {
+			fatal("exceptions", "This build of Luanti needs WebAssembly exception handling, which " +
+				"this browser does not support. Update the browser (it arrived in Chrome and Edge 95, " +
+				"Firefox 100 and Safari 15.2) or open a build made with JavaScript exceptions.");
 		}
 	}
 

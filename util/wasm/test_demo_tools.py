@@ -23,6 +23,7 @@ from build_packages import (
 	PackageError, build_all, build_package, collect_media, load_config, read_index,
 	stamp_service_worker)
 import bench_startup
+import check_exception_model
 import memory_import
 import size_report
 from package_demo import package_demo
@@ -638,6 +639,45 @@ class DemoToolsTest(unittest.TestCase):
 					connection.close()
 				finally:
 					server.shutdown()
+
+
+# A catch handler as clang writes it: one call says which funclet it is in, one
+# does not and would become `unreachable`. The calls outside need not say.
+HANDLER_IR = """
+define hidden void @_Z1fv() personality ptr @__gxx_wasm_personality_v0 {
+ENTRY  invoke void @_Z7throwerv()
+          to label %4 unwind label %1
+
+1:                                                ; preds = %0
+  %2 = catchswitch within none [label %3] unwind to caller
+
+3:                                                ; preds = %1
+  %5 = catchpad within %2 [ptr null]
+  br label %6
+
+6:                                                ; preds = %3
+  call void @_Z4saidv() #3 [ "funclet"(token %5) ]
+  tail call void @_ZTH11errorstream()
+  call void @llvm.lifetime.end.p0(ptr null)
+  catchret from %5 to label %4
+
+4:                                                ; preds = %6, %0
+  call void @_Z5afterv()
+  ret void
+}
+"""
+
+
+class ExceptionModelTest(unittest.TestCase):
+	def test_call_without_a_funclet_is_found(self) -> None:
+		for entry in ("", "entry:\n"):
+			with self.subTest(entry=entry):
+				found = check_exception_model.discarded_calls(HANDLER_IR.replace("ENTRY", entry))
+				self.assertEqual(found, [("@_Z1fv", "@_ZTH11errorstream")])
+
+	def test_functions_without_wasm_exceptions_are_left_alone(self) -> None:
+		ir = HANDLER_IR.replace("ENTRY", "").replace("__gxx_wasm_personality_v0", "__gxx_personality_v0")
+		self.assertEqual(check_exception_model.discarded_calls(ir), [])
 
 
 if __name__ == "__main__":
