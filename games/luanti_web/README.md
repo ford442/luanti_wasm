@@ -128,6 +128,7 @@ plaza's south-west corner), so none of them crosses the tour.
 | `lw_maps` | the themed map pack: its props, the map registry, the per-player atmosphere and storms (rain, lightning, thunder), the laser shows and their patterns, the HOA memo boards, the optional organ slot, `/maps` |
 | `lw_cascade` | the waterfall cascade's bike racks and bikes (which break down, and are never saved), its geodes, the gems they give and fusing them, gems on the ground you can push, `/bike`, `/gems` |
 | `lw_tools` | visitor authoring tools: Param2, paint, clone, light wand, schematic stamp, Laser Wand, Ember Tool |
+| `lw_expedition` | discovery titles, objectives on the maps, the journal with its atlas and fast travel, cosmetic rewards (see [`docs/expeditions.md`](docs/expeditions.md)) |
 | `lw_world` | the authored world and its schematics, stamped onto a singlenode mapgen; `/lw_schem` authoring tools |
 
 ## Controls worth knowing
@@ -136,6 +137,10 @@ plaza's south-west corner), so none of them crosses the tour.
   it never empties it.
 * `/stuff` re-gives the starter kit, `/palette` reopens the palette.
 * `/maps` lists the themed maps; `/maps halloween` travels to one.
+* `/journal` (or the **Journal** button in the palette) opens the expedition
+  journal: what you have discovered, what there is to do, fast travel to maps
+  you have been to, and your trail and lantern. Free roam there hides it all.
+  Full details in [`docs/expeditions.md`](docs/expeditions.md).
 * **Hold sneak+zoom** (`Shift`+`Z`) or `/dance` toggles **dance mode**. While it
   is on, the number keys are the moves — `1` groove, `2` spin, `3` wave,
   `4` stomp, `5` robot, `6` bow, `7` random, `8` stop — and your hotbar slot and

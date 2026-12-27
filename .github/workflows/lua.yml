@@ -91,5 +91,6 @@ jobs:
         python3 util/content/test_luanti_web_cascade.py
         python3 util/content/test_luanti_web_theater.py
         python3 util/content/test_luanti_web_maps.py
+        python3 util/content/test_luanti_web_expedition.py
         python3 util/content/test_luanti_web_routines.py
         python3 util/content/test_luanti_web_amps.py

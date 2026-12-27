@@ -2554,6 +2554,16 @@ end
 local ATMOSPHERE_INTERVAL = 0.5
 local elapsed = 0
 
+-- This is the only place the pack looks up where players are. Another mod
+-- that wants to know (lw_expedition) is told here instead of polling on its
+-- own: `fn(player, map, pos, dtime)` once per player and tick, `map` nil off
+-- the islands, `dtime` the server time since the previous tick.
+local location_watchers = {}
+
+function lw_maps.register_on_player_location(fn)
+	location_watchers[#location_watchers + 1] = fn
+end
+
 core.register_globalstep(function(dtime)
 	storm_step()
 	burst_step()
@@ -2562,13 +2572,18 @@ core.register_globalstep(function(dtime)
 	if elapsed < ATMOSPHERE_INTERVAL then
 		return
 	end
+	local tick = elapsed
 	elapsed = 0
 	local visitors = {}
 	local arrived = {}
 	for _, player in ipairs(core.get_connected_players()) do
 		local was = current[player:get_player_name()]
-		local map = lw_maps.at(player:get_pos())
+		local pos = player:get_pos()
+		local map = lw_maps.at(pos)
 		apply(player, map)
+		for _, watcher in ipairs(location_watchers) do
+			watcher(player, map, pos, tick)
+		end
 		update_rain(player, map)
 		update_ambient(player, map)
 		update_organ(player, map)
