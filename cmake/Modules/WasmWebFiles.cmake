@@ -30,6 +30,7 @@ set(WASM_STATIC_SHELL_NAMES
 	launcher.css
 	theater.js
 	videotexture.js
+	capture.js
 	manifest.webmanifest
 	luanti-web.svg
 )
@@ -40,7 +41,7 @@ set(WASM_STATIC_SHELL_NAMES
 set(WASM_SHELL_FILE_NAMES
 	luanti.html luanti.js luanti.wasm
 	${WASM_LAUNCHER_SCRIPT_NAMES}
-	launcher.css launcher-config.js theater.js videotexture.js
+	launcher.css launcher-config.js theater.js videotexture.js capture.js
 	manifest.webmanifest luanti-web.svg
 )
 # The mod workshop: copied from client/web/ like the static files, except for

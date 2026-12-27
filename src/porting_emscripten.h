@@ -139,6 +139,18 @@ bool emscripten_persistence_pending();
 bool emscripten_persistence_error();
 void emscripten_wait_for_persistence();
 
+// Photo mode (client/web/capture.js). The page asks through the exports in
+// porting_emscripten.cpp; the game loop reads the requests while drawing.
+void emscripten_request_photo();
+// True once per request: the next frame is the photo.
+bool emscripten_take_photo_request();
+// True while the page records a clip: frames are drawn without the HUD.
+bool emscripten_is_recording();
+// True once when a recording starts, to tell the page where it is.
+bool emscripten_take_recording_start();
+// Forget what was asked for before there was a game to show it in.
+void emscripten_reset_capture();
+
 // Frame statistics for Module.luantiPerf (client/web/perf.js). Called once per
 // game loop iteration on the application worker; the frame time is the wall
 // time since the previous call. The record goes into a ring in shared memory

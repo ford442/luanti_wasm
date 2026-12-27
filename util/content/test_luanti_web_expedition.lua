@@ -230,6 +230,7 @@ for _, color in ipairs({"red", "yellow", "blue"}) do
 	core.register_node("lw_cascade:geode_" .. color, {})
 end
 dofile(MODS .. "/lw_tools/logic.lua")
+dofile(MODS .. "/lw_photo/init.lua")
 dofile(MODS .. "/lw_expedition/init.lua")
 for _, fn in ipairs(hooks.mods_loaded) do
 	fn()
@@ -265,7 +266,7 @@ for _, o in ipairs(X.list) do
 		print(("TARGET %s %s %s %d %d %d %s"):format(o.map, o.id, kind,
 			pos.x - origin.x, pos.y - origin.y, pos.z - origin.z, extra or "-"))
 	end
-	if o.type == "reach" then
+	if o.type == "reach" or o.type == "photo" then
 		line("reach", o.pos)
 	elseif o.type == "interact" then
 		line("interact", o.pos, o.node)
@@ -288,7 +289,12 @@ end
 --------------------------------------------------------------------------
 
 assert_true(#X.list >= 12, "about a dozen objectives, got " .. #X.list)
-assert_eq(#X.list, X.rewards[#X.rewards].need, "the last reward needs every objective")
+local walkable = 0
+for _, o in ipairs(X.list) do
+	walkable = walkable + (o.type ~= "photo" and 1 or 0)
+end
+assert_eq(walkable, X.rewards[#X.rewards].need,
+	"the last reward needs every objective that works without a camera")
 
 local ann = join("ann")
 local bob = join("bob")
@@ -316,16 +322,20 @@ assert_true(X.progress(ann).discovered.mirror_hall, "arriving discovers the map"
 assert_true(X.progress(bob).discovered.mirror_hall == nil, "only for who arrived")
 assert_true(said("ann", "Discovered Mirror hall"), "discovery is announced")
 assert_true(said("ann", "Find the crystal skull"), "with its objectives")
-local huds = 0
-for _ in pairs(ann.huds) do
-	huds = huds + 1
+-- What is on screen: everything but lw_photo's invisible caption element.
+local function shown(player)
+	local count = 0
+	for _, def in pairs(player.huds) do
+		count = count + (def.name ~= "photo_caption" and 1 or 0)
+	end
+	return count
 end
-assert_eq(huds, 2, "title and subtitle")
+assert_eq(shown(ann), 2, "title and subtitle")
 for _, fn in ipairs(afters) do
 	fn()
 end
 afters = {}
-assert_true(next(ann.huds) == nil, "the title is removed")
+assert_eq(shown(ann), 0, "the title is removed")
 local lines = #chats.ann
 run(3)
 assert_eq(#chats.ann, lines, "staying is silent")
@@ -515,6 +525,44 @@ assert_true(shown_formspecs.ann, "the palette button opens the journal")
 -- Taking a trail off keeps it off.
 submit(ann, {lwx_trail = "Off"})
 assert_eq(X.progress(ann).trail, "off", "trail off")
+
+-- Photo mode. Every player gets the invisible caption element; it follows the
+-- map they are on.
+local function caption_of(player)
+	for _, def in pairs(player.huds) do
+		if def.name == "photo_caption" then
+			assert_eq(def.text, "", "the caption element draws nothing")
+			return def.text2
+		end
+	end
+end
+stand(ann, "cliff_rim", {x = 22, y = 19, z = 27})
+run(2)
+assert_eq(caption_of(ann), "Cliff Rim Overlook", "the caption names the map")
+
+-- A photo objective is not there for a client that takes no photos.
+local function total(name)
+	local _, listed = commands.journal.func(name, "list")
+	return tonumber(listed:match("Completed %(%d+/(%d+)%)"))
+end
+assert_eq(total("ann"), 13, "no camera, no photo objectives")
+assert_true(commands.photo_ready.func("ann"), "the client says it has a camera")
+assert_eq(total("ann"), 15, "a camera adds them")
+assert_eq(total("bob"), 13, "bob's client is another matter")
+
+stand(ann, "cliff_rim", {x = 19, y = 7, z = 16})
+commands.photo_taken.func("ann")
+assert_true(X.progress(ann).done.chasm_photo == nil, "not from that balcony")
+stand(ann, "cliff_rim", {x = 22, y = 19, z = 27})
+run(2)
+assert_true(X.progress(ann).done.chasm_photo == nil, "standing there is not a photo")
+commands.photo_taken.func("ann")
+assert_true(X.progress(ann).done.chasm_photo, "a photo from the glass lip")
+assert_true(said("ann", "Objective complete: Photograph the chasm"), "announced")
+ann.pos = vector.new(0, 9, -14)
+commands.photo_taken.func("ann")
+run(2)
+assert_eq(caption_of(ann), "Luanti Web", "off the maps")
 
 -- Free roam: no discoveries, no rewards shown; per player.
 submit(ann, {lwx_free = "true"})

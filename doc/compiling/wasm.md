@@ -186,6 +186,10 @@ python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome
 # Showcase expeditions: discover a map, complete objectives, reload, find the
 # journal intact (games/luanti_web/docs/expeditions.md).
 python3 util/wasm/test_expedition_browser.py --browser "$(command -v google-chrome)"
+
+# Photo mode: in both render modes a PNG of the canvas without the HUD and a
+# short clip, and sharing by touch.
+python3 util/wasm/test_photo_browser.py --browser "$(command -v google-chrome)"
 ```
 
 The startup checks in `client/web/startup.js` (SIMD detection and the

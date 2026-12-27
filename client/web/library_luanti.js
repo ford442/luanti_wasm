@@ -840,6 +840,31 @@ mergeInto(LibraryManager.library, {
 			Module["luantiPerfToggle"]();
 	},
 
+	luanti_js_photo__proxy: "sync",
+	luanti_js_photo__deps: ["$UTF8ToString"],
+	luanti_js_photo__sig: "vpip",
+	/**
+	 * @param {number} png
+	 * @param {number} size
+	 * @param {number} caption
+	 */
+	luanti_js_photo: function(png, size, caption) {
+		var deliver = Module["luantiPhoto"];
+		// A copy: the engine frees its buffer, and a File cannot be made
+		// from shared memory.
+		if (deliver)
+			deliver(HEAPU8.slice(png, png + size), UTF8ToString(caption));
+	},
+
+	luanti_js_clip_caption__proxy: "sync",
+	luanti_js_clip_caption__deps: ["$UTF8ToString"],
+	luanti_js_clip_caption__sig: "vp",
+	/** @param {number} caption */
+	luanti_js_clip_caption: function(caption) {
+		if (Module["luantiClipCaption"])
+			Module["luantiClipCaption"](UTF8ToString(caption));
+	},
+
 	luanti_js_open_url__proxy: "sync",
 	luanti_js_open_url__deps: ["$UTF8ToString"],
 	luanti_js_open_url__sig: "ip",

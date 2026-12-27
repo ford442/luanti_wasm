@@ -407,6 +407,17 @@ jobs:
             artifact: luanti-wasm-expedition
             artifact-path: wasm-expedition-screenshots/
 
+          # Photo mode in both render modes and by touch: a PNG without the
+          # HUD, a clip, and the share sheet.
+          - test: photo
+            title: Photo mode
+            run: |
+              python3 util/wasm/test_photo_browser.py \
+                --browser "$(command -v google-chrome)" \
+                --screenshot-dir wasm-photo-screenshots
+            artifact: luanti-wasm-photo
+            artifact-path: wasm-photo-screenshots/
+
           # World databases on OPFS: the one-time move from IDBFS (backup and
           # verified copies), a node that survives a reload, two tabs on one
           # world refused without harm, and export/import on OPFS.

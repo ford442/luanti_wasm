@@ -178,12 +178,17 @@ Copyright (C) 2026 The Luanti Contributors
 			<p id="luanti-gl-lost-text">The browser reset the graphics device (this can happen when the tab is in the background or the GPU resets). Your world is being saved.</p>
 			<button id="luanti-gl-lost-reload" type="button" disabled>Saving…</button>
 		</div>
+		<nav class="game-tools capture-tools" aria-label="Photo mode">
+			<button id="luanti-photo-button" type="button" hidden title="Take a photo without the HUD (P)">Photo</button>
+			<button id="luanti-clip-button" type="button" hidden aria-pressed="false" title="Record up to 15 seconds">Record clip</button>
+		</nav>
 		<nav class="game-tools" aria-label="Browser controls">
 			<button id="luanti-share-button" type="button" hidden>Copy invite link</button>
 			<button id="luanti-fullscreen-button" type="button">Fullscreen</button>
 			<button id="luanti-console-button" type="button" aria-expanded="false">Console</button>
 			<button id="luanti-workshop-game-button" type="button" hidden>Workshop</button>
 		</nav>
+		<div id="luanti-capture-status" class="capture-status" role="status" aria-live="polite" hidden></div>
 		<details id="luanti-console" class="console-panel">
 			<summary>Runtime log</summary>
 			<pre id="luanti-console-output"></pre>
@@ -211,6 +216,7 @@ Copyright (C) 2026 The Luanti Contributors
 	<script src="launcher-glloss.js"></script>
 	<script src="launcher-update.js"></script>
 	<script src="launcher-workshop.js"></script>
+	<script src="capture.js"></script>
 	<script src="launcher-start.js"></script>
 	{{{ SCRIPT }}}
 </body>

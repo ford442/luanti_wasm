@@ -53,6 +53,7 @@ xvfb-run ./util/test_singleplayer.sh
 python3 util/wasm/test_client_browser.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_first_playable.py --browser "$(command -v google-chrome)"
 python3 util/wasm/test_expedition_browser.py --browser "$(command -v google-chrome)"       # showcase objectives: discover, complete, reload, journal intact
+python3 util/wasm/test_photo_browser.py --browser "$(command -v google-chrome)"           # photo mode: PNG without the HUD in both render modes, a clip, sharing by touch
 python3 util/wasm/test_proxy_join.py --browser "$(command -v google-chrome)"             # join a native luantiserver through the proxy: join, refused origin/target, dead proxy, proxy lost mid-join (needs bin/luantiserver, npm ci --prefix util/wasm/proxy)
 python3 util/wasm/test_join_launcher.py --browser "$(command -v google-chrome)"          # the same launcher contracts with a stand-in engine: seconds, no WASM build
 python3 util/wasm/test_proxy_join.py --scenario public --report public.json              # the DEPLOYED page + proxy + a consenting server (LUANTI_PUBLIC_*; CI: wasm-public-proxy.yml, manual)

@@ -17,6 +17,8 @@
 --   collect    {dig = {node, ...}}            dig one of each on this map
 --   timed_run  {start, finish, limit, radius?} leave `start`, reach `finish`
 --                                             within `limit` seconds
+--   photo      {at, radius?}                  take a photo standing there
+--                                             (web client only, see lw_photo)
 
 local register = lw_expedition.register
 
@@ -115,4 +117,20 @@ register("storm_coast", {objectives = {
 		title = "Brave the headland",
 		hint = "Walk the cliff path out to the glass platform.",
 		at = {x = 13, y = 13, z = 2}},
+}})
+
+register("cliff_rim", {objectives = {
+	{id = "chasm_photo", type = "photo",
+		title = "Photograph the chasm",
+		hint = "Walk out to the final glass lip and take a photo (P, or the " ..
+			"Photo button).",
+		at = {x = 22, y = 19, z = 27}},
+}})
+
+register("alpine_ridge", {objectives = {
+	{id = "summit_photo", type = "photo",
+		title = "A picture from the far summit",
+		hint = "Cross the ice bridge, climb to the flag and take a photo (P, " ..
+			"or the Photo button).",
+		at = {x = 3, y = 12, z = 5}},
 }})

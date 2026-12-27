@@ -526,6 +526,17 @@ interface LuantiModule {
 	luantiOnChatMessage?: (line: string) => void;
 	/** The latest of those lines, oldest first, whether or not the hook was set. */
 	luantiChatLog?: string[];
+	/**
+	 * capture.js: the engine calls it with a photo (an empty array when it could not
+	 * take one) and the caption the game gave, which may be empty.
+	 */
+	luantiPhoto?: (png: Uint8Array, caption: string) => void;
+	/** capture.js: the caption of the place a clip started in. */
+	luantiClipCaption?: (caption: string) => void;
+	/** Ask for a photo of the next frame (src/porting_emscripten.cpp). */
+	_luanti_request_photo?: () => void;
+	/** Leave the HUD out while the page records the canvas. */
+	_luanti_set_recording?: (recording: number) => void;
 	/** Pointer probe set by the launcher before callMain; read once by the engine. */
 	luantiInput?: { maxTouchPoints: number; coarsePointer: boolean };
 	/** Set by launcher-input.js; the engine calls it when a text box gains or loses focus (CIrrDeviceSDL_web.cpp). */

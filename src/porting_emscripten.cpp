@@ -45,6 +45,9 @@ std::atomic<int> g_requested_render_scale{1};
 std::atomic<int> g_applied_render_scale{1};
 std::atomic<float> g_fps_limit{60.0f};
 std::atomic<std::uint32_t> g_server_step_count{0};
+std::atomic<bool> g_photo_requested{false};
+std::atomic<bool> g_recording{false};
+std::atomic<bool> g_recording_started{false};
 int pipeline_render_scale = 1; // application worker only
 
 const char *reason_name(porting::EmscriptenPersistenceReason reason)
@@ -263,6 +266,18 @@ EMSCRIPTEN_KEEPALIVE void luanti_request_shutdown()
 	*porting::signal_handler_killstatus() = 1;
 }
 
+// Photo mode (client/web/capture.js). Flags only, as for pause above.
+EMSCRIPTEN_KEEPALIVE void luanti_request_photo()
+{
+	porting::emscripten_request_photo();
+}
+
+EMSCRIPTEN_KEEPALIVE void luanti_set_recording(int recording)
+{
+	g_recording_started.store(recording != 0, std::memory_order_release);
+	g_recording.store(recording != 0, std::memory_order_release);
+}
+
 EMSCRIPTEN_KEEPALIVE int luanti_is_paused()
 {
 	return g_engine_paused.load(std::memory_order_acquire);
@@ -307,6 +322,33 @@ EMSCRIPTEN_KEEPALIVE void luanti_persistence_sync_failed(double generation)
 } // extern "C"
 
 namespace porting {
+
+void emscripten_request_photo()
+{
+	g_photo_requested.store(true, std::memory_order_release);
+}
+
+bool emscripten_take_photo_request()
+{
+	return g_photo_requested.exchange(false, std::memory_order_acq_rel);
+}
+
+bool emscripten_is_recording()
+{
+	return g_recording.load(std::memory_order_acquire);
+}
+
+bool emscripten_take_recording_start()
+{
+	return g_recording_started.exchange(false, std::memory_order_acq_rel);
+}
+
+void emscripten_reset_capture()
+{
+	g_photo_requested.store(false, std::memory_order_release);
+	g_recording.store(false, std::memory_order_release);
+	g_recording_started.store(false, std::memory_order_release);
+}
 
 int emscripten_requested_render_scale()
 {

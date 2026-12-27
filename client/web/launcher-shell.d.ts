@@ -88,6 +88,9 @@ interface LuantiLauncherUi {
 	importFile: HTMLInputElement;
 	workshopButton: HTMLButtonElement;
 	workshopGameButton: HTMLButtonElement;
+	photo: HTMLButtonElement;
+	clip: HTMLButtonElement;
+	captureStatus: HTMLElement;
 	libraryStatus: HTMLElement;
 	storageNote: HTMLElement;
 	dialog: HTMLDialogElement;
