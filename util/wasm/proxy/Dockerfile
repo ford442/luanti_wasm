@@ -12,7 +12,7 @@ ENV NODE_ENV=production \
     LUANTI_PROXY_PORT=8080
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json server.mjs protocol.mjs policy.mjs limits.mjs metrics.mjs ./
+COPY package.json server.mjs protocol.mjs policy.mjs limits.mjs metrics.mjs contentdb.mjs ./
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \

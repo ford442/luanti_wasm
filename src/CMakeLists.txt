@@ -1056,6 +1056,10 @@ if(BUILD_CLIENT)
 		foreach(name IN LISTS WASM_WORKSHOP_STATIC_NAMES)
 			list(APPEND WASM_WORKSHOP_FILES ${CMAKE_SOURCE_DIR}/client/web/${name})
 		endforeach()
+		set(WASM_CONTENT_FILES "")
+		foreach(name IN LISTS WASM_CONTENT_NAMES)
+			list(APPEND WASM_CONTENT_FILES ${CMAKE_SOURCE_DIR}/client/web/${name})
+		endforeach()
 		# Relinking is what re-runs the copy below, so every input is a link dependency.
 		set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 			${WASM_PRE_JS}
@@ -1110,6 +1114,10 @@ if(BUILD_CLIENT)
 				$<TARGET_FILE_DIR:${PROJECT_NAME}>/workshop
 			COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/util/wasm/build_lua_api.py
 				--output $<TARGET_FILE_DIR:${PROJECT_NAME}>/${WASM_WORKSHOP_API_NAME}
+			# "Get more games", likewise.
+			COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${PROJECT_NAME}>/content
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WASM_CONTENT_FILES}
+				$<TARGET_FILE_DIR:${PROJECT_NAME}>/content
 			COMMENT "Building Luanti asset packages"
 			VERBATIM
 		)

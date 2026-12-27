@@ -30,7 +30,8 @@ class WebFiles:
 	shell: tuple[str, ...]
 	#: Present on some builds only.
 	shell_optional: tuple[str, ...]
-	#: Downloaded by the page when the player asks for it (the mod workshop):
+	#: Downloaded by the page when the player asks for it (the mod
+	#: workshop, "Get more games"):
 	#: shipped, but neither precached nor in asset-manifest.json.
 	on_demand: tuple[str, ...]
 	#: The service worker, stamped with the build id by build_packages.py.

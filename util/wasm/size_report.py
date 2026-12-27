@@ -46,6 +46,8 @@ except ImportError:  # the report degrades to raw + gzip
 	brotli = None
 
 # The engine files every visitor pays for before the first frame.
+# Directories of files a page downloads when the player opens them.
+ON_DEMAND = {"workshop": "mod workshop", "content": "get more games"}
 ENGINE_FILES = ("luanti.wasm", "luanti.js")
 # Optional packages larger than this are streamed content (songs are already
 # Ogg): their raw size is reported, but compressing them says nothing. The
@@ -138,9 +140,9 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 	for path in sorted(release.iterdir()):
 		if path.is_file():
 			files[path.name] = compress(path.read_bytes(), quality)
-	# The mod workshop: no part of a visit until somebody opens it.
-	on_demand = [compress(path.read_bytes(), quality)
-		for path in sorted((release / "workshop").glob("*")) if path.is_file()]
+	# No part of a visit until somebody opens them.
+	on_demand = {name: [compress(path.read_bytes(), quality)
+		for path in sorted((release / name).glob("*")) if path.is_file()] for name in ON_DEMAND}
 	packages: dict[str, dict] = {}
 	manifest_path = release / "asset-manifest.json"
 	if manifest_path.is_file():
@@ -171,8 +173,9 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 		"packages": packages,
 		"firstVisit": {key: total(first_visit, key) for key in ("raw", "gzip", "brotli")},
 	}
-	if on_demand:
-		report["workshop"] = {key: total(on_demand, key) for key in ("raw", "gzip", "brotli")}
+	for name, sizes in on_demand.items():
+		if sizes:
+			report[name] = {key: total(sizes, key) for key in ("raw", "gzip", "brotli")}
 	if trial:
 		tool = find_wasm_opt()
 		wasm = release / "luanti.wasm"
@@ -212,8 +215,9 @@ def render(report: dict) -> str:
 	for name, sizes in report["packages"].items():
 		row(f"package {name}" + (" (core)" if sizes.get("eager") else ""), sizes)
 	row("first visit (shell + core)", report["firstVisit"])
-	if "workshop" in report:
-		row("mod workshop (when opened)", report["workshop"])
+	for name, label in ON_DEMAND.items():
+		if name in report:
+			row(f"{label} (when opened)", report[name])
 	opt = report.get("wasmOpt")
 	if opt:
 		lines.append("")

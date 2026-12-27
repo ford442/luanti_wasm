@@ -292,7 +292,10 @@
 		}
 	});
 
-	shell.connect = {validateProxy: validateProxy, preflight: preflight, blocker: blocker};
+	shell.connect = {validateProxy: validateProxy, preflight: preflight, blocker: blocker,
+		proxyUrl: function() {
+			return configuredProxyUrl() || (hostedProxies[0] ? hostedProxies[0].url : "");
+		}};
 
 	initializeProxies();
 	updateProxyNotice();

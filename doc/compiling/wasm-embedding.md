@@ -124,6 +124,15 @@ rather than shown as a "custom" URL.
   up to 30 s). The delay starts over only for a link that stayed up for ten
   seconds, so a refused target is not redialled once a second.
 
+### ContentDB downloads
+
+**Get more games** needs a relay for its downloads (`util/wasm/proxy/README.md`,
+"ContentDB relay"). The launcher asks the proxy the player chose, else the first
+hosted region, over `https:`. A deployment whose relay lives elsewhere adds
+`contentRelay: "https://relay.example.org/"` to its launcher config. Without one
+the panel still shows ContentDB, says why it cannot install, and offers no
+Install button.
+
 ### Public demo proxy
 
 No proxy is deployed from this repository yet, so no address is recorded here.
@@ -167,12 +176,13 @@ talks to one object and nothing else.
 | `launcher-glloss.js` | WebGL context-loss overlay; adds `getGLState` and `notifyContext*` to `Module.luantiLauncher` | `Module.luantiPersistence` |
 | `launcher-update.js` | Service-worker registration and the "new version" toast | `service-worker.js` |
 | `launcher-workshop.js` | The Mod workshop buttons and `?mod=`; downloads the workshop (`workshop/`, below) the first time it is wanted | `workshop/workshop.js` |
-| `launcher-start.js` | The launch form: validation, the game's asset package, `callMain` | all of the above |
+| `launcher-content.js` | The game list (`asset-manifest.json` plus installed games), the store of installed games and mods, and putting a session's game and mods into the filesystem; downloads the ContentDB panel (`content/`, below) when it is opened | `Module.luantiPackages`, `content/panel.js` |
+| `launcher-start.js` | The launch form: validation, `callMain` | all of the above |
 
 The order matters: `launcher.js` creates `window.luantiShell` and every later
 script adds to it, `launcher-glloss.js` extends the `Module.luantiLauncher`
-that `launcher.js` made, and `launcher-start.js` needs the three scripts before
-it (`connect`, `library`, `input`). A script that loads out of order throws a
+that `launcher.js` made, and `launcher-start.js` needs four scripts before
+it (`connect`, `library`, `input`, `content`). A script that loads out of order throws a
 one-line error naming what it needs. `shell.html` lists them like this. The
 build's own list is `cmake/Modules/WasmWebFiles.cmake`: the build copies from
 it and writes `web-files.json` next to `luanti.html` from it, and
@@ -188,11 +198,12 @@ launcher-input.js
 launcher-glloss.js
 launcher-update.js
 launcher-workshop.js
+launcher-content.js
 launcher-start.js
 ```
 
 `capture.js` (photo mode, not one of the `launcher` scripts) loads between
-`launcher-workshop.js` and `launcher-start.js`: it shows the **Photo** and
+`launcher-content.js` and `launcher-start.js`: it shows the **Photo** and
 **Record clip** buttons while a world is open. The engine hands a photo to
 `Module.luantiPhoto(png, caption)`; an embedder with its own shell can set that
 hook and call `Module._luanti_request_photo()`.
@@ -331,3 +342,19 @@ window event: `event.detail` is the usual persistence state plus
 
 See [wasm.md](wasm.md) for building, serving, cache versioning, and deployment
 headers.
+
+### ContentDB ("Get more games")
+
+`client/web/content/` is downloaded on the same terms as the workshop:
+
+| File | Role |
+| --- | --- |
+| `panel.js`, `content.css` | The panel, and a world's **Mods…** dialog |
+| `library.js` | Search, details, dependencies, download checks, install, update, remove, `load_mod_<name>` in `world.mt`; no DOM |
+
+Installed packages are zips in the IndexedDB database `luanti-content`, one
+record each. A package and everything it needs are written in one transaction, so
+a failed install leaves nothing. `launcher-content.js` unpacks them on **Start
+world** to `/games/<id>` and, for mods the world has turned on, `/mods/<name>`,
+which last as long as the page. It is a shell file, so installed games also start
+offline. Why zips, and what it costs: `doc/compiling/wasm.md`, "ContentDB games".

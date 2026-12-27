@@ -275,7 +275,8 @@ def build_all(root: Path, config: dict, output: Path, *, shell_dir: Path | None 
 		"media": collect_media(root, config),
 		"shell": shell,
 	}
-	text = json.dumps(manifest, indent="\t", sort_keys=True) + "\n"
+	# In the order of packages.json: the launcher lists the games in it.
+	text = json.dumps(manifest, indent="\t") + "\n"
 	write_if_changed(output / "asset-manifest.json", text)
 	worker = config.get("serviceWorker")
 	if worker and shell:

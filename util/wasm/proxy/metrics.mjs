@@ -17,6 +17,9 @@ const HELP = {
 	luanti_proxy_room_datagrams_total: ["counter", "Datagrams spliced between room hosts and guests."],
 	luanti_proxy_room_bytes_total: ["counter", "Bytes spliced between room hosts and guests."],
 	luanti_proxy_rooms_active: ["gauge", "Rooms with a connected host."],
+	luanti_proxy_contentdb_requests_total: ["counter", "Requests to the ContentDB relay, by result."],
+	luanti_proxy_contentdb_bytes_total: ["counter", "Bytes of packages relayed from ContentDB."],
+	luanti_proxy_contentdb_active: ["gauge", "ContentDB downloads in progress."],
 	luanti_proxy_registry_targets: ["gauge", "Endpoints currently allowed by the server-list registry."],
 };
 

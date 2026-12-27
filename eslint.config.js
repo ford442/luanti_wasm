@@ -59,8 +59,8 @@ export default [
 		},
 	},
 	{
-		// The mod workshop: modules, imported when it opens.
-		files: ["client/web/workshop/*.js"],
+		// The mod workshop and "Get more games": modules, imported when they open.
+		files: ["client/web/workshop/*.js", "client/web/content/*.js"],
 		languageOptions: { sourceType: "module" },
 	},
 	{

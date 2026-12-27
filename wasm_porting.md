@@ -679,6 +679,7 @@ pays before the first frame, and what one game costs when it is chosen.
 | **Per game**: one game's package | small demo games under ~100 KB; `luanti_web` under ~1 MB; `devtest` is the exception at 1.5 MB | `luanti_web` 0.77 MB, `devtest` 1.50 MB, the four demos 14–38 KB each |
 | **Runtime media**: the showcase songs | under 30 MiB in total, under 6 MiB per set; none of it in the startup download or any package (`test_luanti_web_amps.py`) | 27.5 MB in 7 sets (about 3.5 MiB a pair), fetched one set at a time, only when a listener comes into range |
 | **Mod workshop** (`client/web/workshop/`) | nothing before it is opened: not a shell file, not precached (`test_demo_tools.py`, `test_workshop_browser.py --scenario cold`) | 0.56 MB, about 0.16 MB as Brotli, on first opening. What every visitor pays for it is the launcher stub and the hooks: about 7 KB, 2.4 KB as Brotli |
+| **ContentDB** (`client/web/content/`) | nothing before it is opened, as above (`test_content_browser.py --scenario norelay`) | 45 KB, 13 KB as Brotli, on first opening. What every visitor pays is the game list, the store and its hooks: 16.8 KB, 4.8 KB as Brotli. The engine and `core` did not grow |
 | Engine: `luanti.wasm` + `luanti.js` | not budgeted yet (the failing check belongs to #86) | 9,133,870 + 466,203 bytes; 2,411,438 + 92,850 as Brotli 11 ("Download sizes") |
 | Heap | 256 MiB initial; 2 GiB + 64 KiB maximum, or 1 GiB / 512 MiB on a browser that refuses it | `-sINITIAL_MEMORY` / `-sMAXIMUM_MEMORY`, then the probe ("Heap ceiling probe"). The showcase world stays within the initial 256 MiB |
 | Texture size | 16 or 32 px tiles; no single texture over 2048 px | GLES2 limits and atlas pressure |
@@ -833,8 +834,9 @@ Do not bundle yet:
 * VoxeLibre, Mineclonia, or other large mob-pack/gameplay mods.
 * Full `minetest_game` as the *default* web game (it may ship later as an
   opt-in, non-default download, in its own package and never in `core`).
-* A runtime ContentDB client as a demo dependency: the showcase must work with
-  networking switched off.
+* Anything that makes the demo depend on ContentDB: "Get more games" is an
+  extra, and the showcase must work with networking switched off and without a
+  download relay.
 * 128 px / HD texture packs.
 * Infinite mapgen as the landing world. The showcase world is authored and
   bounded (`games/luanti_web/mods/lw_world/init.lua`).

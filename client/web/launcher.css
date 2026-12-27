@@ -103,7 +103,8 @@ input:disabled, .text-button:disabled { opacity: .5; cursor: not-allowed; }
 .field-label { color: #d7e1d5; font-size: .82rem; font-weight: 700; }
 .world-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 1.1rem 0 .45rem; }
 .world-heading-actions { display: flex; gap: 1rem; }
-.world-heading-actions .text-button { margin-top: 0; }
+.world-heading .text-button { margin-top: 0; }
+.world-heading label { margin: 0; }
 .world-list { display: grid; gap: .4rem; max-height: 248px; overflow: auto; padding: .1rem; }
 .world-list.is-dropping { outline: 2px dashed var(--leaf); outline-offset: 3px; border-radius: 12px; }
 .world-entry { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: rgba(2, 7, 4, .32); }

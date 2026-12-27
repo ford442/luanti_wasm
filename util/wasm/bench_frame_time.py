@@ -29,6 +29,14 @@ GL, so the server can stall for seconds and the camera then stays near its
 start: two runs whose server rates differ widely did not render the same
 scene. On OPFS that I/O runs on its own thread. --no-map-io stores the world
 in the "dummy" backends (nothing is written) to compare rendering alone.
+
+--game flies over another game: one of this build's, or with --package one from
+a zip as ContentDB serves it, stored and unpacked the way "Get more games" does.
+There the path circles the spawn point of a world with a fixed seed, so only runs
+of the same game compare; the report's "startSeconds" is the time from Start
+world to the first frame of the world, unpacking included::
+
+	python3 util/wasm/bench_frame_time.py --game minetest --package minetest_game.zip
 """
 
 from __future__ import annotations
@@ -42,6 +50,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 
 from playwright.sync_api import Page, sync_playwright
 
@@ -49,9 +58,9 @@ from gl_console import check_draws
 from serve import create_server
 
 GAME = "luanti_web"
-WORLD = f"/home/web_user/.luanti/worlds/{GAME}"
+WORLDS = "/home/web_user/.luanti/worlds"
+WORLD = f"{WORLDS}/{GAME}"
 CONFIG = "/home/web_user/.luanti/minetest.conf"
-MOD_DIR = f"{WORLD}/worldmods/lw_bench"
 
 # The path: an ellipse around the island (x = -36..36, z = -22..66, see
 # games/luanti_web/mods/lw_world/init.lua), starting just south of the spawn
@@ -61,6 +70,7 @@ MOD_LUA = r"""
 local WARMUP = %(warmup)f
 local DURATION = %(duration)f
 local CENTER = vector.new(0, 10, 22)
+local AT_SPAWN = %(at_spawn)s
 local RX, RZ, HEIGHT = 44, 56, 24
 
 local rig, player_name, t0
@@ -98,6 +108,10 @@ local function start(name)
 	local player = core.get_player_by_name(name)
 	if not player then
 		return
+	end
+	if AT_SPAWN then
+		CENTER = player:get_pos()
+		HEIGHT = CENTER.y + 24
 	end
 	local pos = path_pos(0)
 	rig = core.add_entity(pos, "lw_bench:rig")
@@ -141,7 +155,7 @@ end)
 """
 
 # --no-map-io: a world.mt written before the world is first opened.
-NO_MAP_IO_WORLD_MT = f"""gameid = {GAME}
+NO_MAP_IO_WORLD_MT = """gameid = %s
 backend = dummy
 player_backend = dummy
 mod_storage_backend = dummy
@@ -235,6 +249,32 @@ def git_revision(repo: Path) -> str:
 		return ""
 
 
+def store_package(page: Page, path: Path, game: str) -> None:
+	"""What installing it would store (client/web/content/library.js, inspect)."""
+	with zipfile.ZipFile(path) as archive:
+		names = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+		unpacked = sum(entry.file_size for entry in archive.infolist())
+	prefix = names[0].split("/")[0] + "/"
+	if not all(name.startswith(prefix) for name in names):
+		prefix = ""
+	page.evaluate("""() => {
+		const input = document.createElement("input");
+		input.type = "file";
+		input.id = "bench-package";
+		document.body.append(input);
+	}""")
+	page.set_input_files("#bench-package", path)
+	page.evaluate("""async ([game, prefix, unpacked]) => {
+		const input = document.getElementById("bench-package");
+		const zip = new Blob([await input.files[0].arrayBuffer()]);
+		input.remove();
+		const {content} = window.luantiShell;
+		await content.store.put([{id: "bench/" + game, author: "bench", name: game, title: game, gameId: game, release: 1,
+			license: "", warnings: [], page: "", insecure: false, installed: 0, size: zip.size, unpacked, prefix, mods: [], zip}]);
+		await content.refreshGames();
+	}""", [game, prefix, unpacked])
+
+
 def run(page: Page, url: str, console: list[str], args) -> dict:
 	page.goto(url, wait_until="domcontentloaded", timeout=120_000)
 	page.wait_for_function(
@@ -246,8 +286,16 @@ def run(page: Page, url: str, console: list[str], args) -> dict:
 
 	# Uncapped by default so the report measures what the build can do, not
 	# fps_max; the headless page also counts as unfocused. Later lines win.
-	settings = "".join(f"{s}\n" for s in DEFAULT_SETTINGS + args.setting)
-	world_mt = NO_MAP_IO_WORLD_MT if args.no_map_io else ""
+	at_spawn = args.game != GAME
+	settings = "".join(f"{s}\n" for s in DEFAULT_SETTINGS +
+		(["fixed_map_seed = 1"] if at_spawn else []) + args.setting)
+	world = f"{WORLDS}/{args.game}"
+	world_mt = NO_MAP_IO_WORLD_MT % args.game if args.no_map_io else ""
+	if args.package:
+		store_package(page, args.package, args.game)
+	if at_spawn:
+		page.wait_for_function("!document.getElementById('luanti-play-button').disabled", timeout=120_000)
+		page.select_option("#luanti-game", args.game)
 	page.evaluate("""([dir, lua, conf, configPath, settings, world, worldMt]) => {
 		FS.mkdirTree(dir);
 		FS.writeFile(dir + "/init.lua", lua);
@@ -256,12 +304,15 @@ def run(page: Page, url: str, console: list[str], args) -> dict:
 			FS.writeFile(configPath, "# written by bench_frame_time.py\\n" + settings);
 		if (worldMt)
 			FS.writeFile(world + "/world.mt", worldMt);
-	}""", [MOD_DIR, MOD_LUA % {"warmup": args.warmup, "duration": args.duration},
-		MOD_CONF, CONFIG, settings, WORLD, world_mt])
+	}""", [f"{world}/worldmods/lw_bench", MOD_LUA % {"warmup": args.warmup, "duration": args.duration,
+			"at_spawn": str(at_spawn).lower()},
+		MOD_CONF, CONFIG, settings, world, world_mt])
 
+	clicked = time.monotonic()
 	page.click("#luanti-play-button")
 	page.wait_for_function(
 		"Module.luantiLauncher?.getState().phase === 'playing'", timeout=300_000)
+	start_seconds = round(time.monotonic() - clicked, 1)
 	wait_for_marker(page, console, "[lw_bench] path start", 300 + args.warmup)
 	start = page.evaluate("Module.luantiPerf.cursor()")
 	compat_start = page.evaluate(COMPAT_STATS)
@@ -279,6 +330,7 @@ def run(page: Page, url: str, console: list[str], args) -> dict:
 	frames = samples["frames"]
 	assert frames, "no frames were recorded during the path"
 	return {
+		"startSeconds": start_seconds,
 		"summary": summary,
 		"timeline": timeline(frames),
 		"frameMs": [round(f["frameMs"], 2) for f in frames],
@@ -332,6 +384,9 @@ def main() -> int:
 	parser.add_argument("--setting", action="append", default=[],
 		metavar="KEY=VALUE", help="minetest.conf line for this run (repeatable)")
 	parser.add_argument("--screenshot", help="save a screenshot at path end")
+	parser.add_argument("--game", default=GAME, help="game to fly over (default: %(default)s)")
+	parser.add_argument("--package", type=Path,
+		help="zip of --game, as ContentDB serves it, for a game this build lacks")
 	parser.add_argument("--no-map-io", action="store_true",
 		help="keep the world in the dummy backends: no map, player or mod "
 		"storage file I/O, so the server cannot stall on it")
@@ -367,7 +422,7 @@ def main() -> int:
 				page.on("pageerror", lambda error: page_errors.append(
 					format_page_error(error)))
 				url = (f"http://127.0.0.1:{server.server_address[1]}/luanti.html"
-					f"?game={GAME}&view={args.view}{args.query}")
+					f"?game={GAME if args.package else args.game}&view={args.view}{args.query}")
 				try:
 					result = run(page, url, console, args)
 				except BaseException:
@@ -384,7 +439,7 @@ def main() -> int:
 		"revision": git_revision(repo),
 		"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
 		"host": platform.platform(),
-		"config": {"view": int(args.view), "duration": args.duration,
+		"config": {"game": args.game, "view": int(args.view), "duration": args.duration,
 			"warmup": args.warmup, "viewport": [args.width, args.height],
 			"gpu": args.gpu, "headed": args.headed, "query": args.query,
 			"settings": DEFAULT_SETTINGS + args.setting,

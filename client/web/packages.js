@@ -306,7 +306,8 @@
 		// one package at a time so it never competes with itself.
 		"loadBackground": function(game) {
 			return loadManifest().then(function(manifest) {
-				var names = gameEntry(manifest, game)["background"] || [];
+				// Nothing for a game installed from ContentDB.
+				var names = manifest["games"][game] && manifest["games"][game]["background"] || [];
 				return names.reduce(function(chain, name) {
 					return chain.then(function() { return loadPackage(name); });
 				}, Promise.resolve());

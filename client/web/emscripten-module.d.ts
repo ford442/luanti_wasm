@@ -258,9 +258,13 @@ interface LuantiWorldLibrary {
 	/** Downloads (HTTPS or same-origin only) and inspects; never imports. */
 	fetchShared(url: string, options?: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void }):
 		Promise<{ blob: Blob; url: string; host: string; fileName: string; plan: LuantiWorldArchivePlan }>;
+	/** Resolves once no other page has the world open; rejects ("in-use") if one keeps it open. */
+	whenIdle(name: string): Promise<void>;
 	storage(): Promise<{ usage: number | null; quota: number | null; persisted: boolean | null }>;
 	requestPersistence(): Promise<boolean>;
-	/** Filesystem, .conf and zip helpers, for client/web/workshop/mods.js alone. */
+	/** The games installed from ContentDB, for games() (launcher-content.js). */
+	_setInstalledGames(games: Array<{ id: string; title: string }>): void;
+	/** Filesystem, .conf and zip helpers, for the mod workshop and installed content alone. */
 	_files: LuantiLibraryFiles;
 	[key: string]: any;
 }
@@ -682,6 +686,13 @@ interface LuantiWebConfig {
 	 * it, instead of letting a join hang against a proxy nobody maintains.
 	 */
 	proxies: Array<{ id: string; label: string; url: string; expires?: string }>;
+	/**
+	 * Base URL (https:) of the relay that ContentDB downloads come through, ending
+	 * in "/". Without it the launcher asks the chosen (else the first) proxy.
+	 */
+	contentRelay?: string;
+	/** ContentDB itself; only tests set another. */
+	contentdbUrl?: string;
 }
 
 declare var Module: LuantiModule;

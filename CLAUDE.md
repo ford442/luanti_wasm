@@ -64,6 +64,8 @@ python3 util/wasm/test_demo_tools.py          # packaging/deploy tooling, size r
 npm run test:web                              # every util/wasm/test_*.mjs (no build needed; js.yml runs it)
 node --test util/wasm/test_worlds.mjs util/wasm/test_zip.mjs  # world library; its zip codec against other tools' archives
 node --test util/wasm/test_workshop.mjs       # mod workshop: mod store, import rules, Lua error parsing
+node --test util/wasm/test_content.mjs        # ContentDB installs: dependencies, hostile zips, quota, per-world mods
+python3 util/wasm/test_content_browser.py --browser "$(command -v google-chrome)"         # fake ContentDB + real relay: install, play, reload, offline, remove; --scenario install|refusals|norelay
 python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"        # mod workshop: write, Run, place, reload; --scenario node|error|shared|cold
 node --test util/wasm/test_startup.mjs        # SIMD + memory-ceiling probe logic
 python3 util/wasm/test_webgl_context.py --render proxy                                   # context loss/restore, WebGL1, resize, pointer lock; also --render offscreen
@@ -141,6 +143,7 @@ client/shaders/         – GLSL shaders (must be valid GLES2/WebGL)
 | `client/web/emscripten-module.d.ts`, `launcher-shell.d.ts` | The `Module` contract with C++ (declare every new `Module.luanti*` here), and the launcher-internal shared state |
 | `client/web/startup.js`, `build-info.js.in` | First `--pre-js`: SIMD check and shared-memory ceiling probe (hands the engine its `WebAssembly.Memory`); CMake generates the build-info half |
 | `client/web/workshop/`, `launcher-workshop.js`, `util/wasm/workshop/` | Mod workshop (ES modules, downloaded only when opened) and the build of its vendored CodeMirror bundle; never edit `codemirror.js` by hand |
+| `client/web/content/`, `launcher-content.js`, `util/wasm/proxy/contentdb.mjs` | "Get more games": ContentDB panel and library (downloaded only when opened); the launcher's game list, the IndexedDB store of zips and unpacking at start; the download relay |
 | `client/web/theater.js` / `videotexture.js` | Showcase theater: `<video>` overlay (Tier B) / video-to-texture spike (Tier C) |
 | `.github/workflows/wasm.yml` | WASM CI: build, browser smoke, first-playable gate, Cloudflare Pages deploy |
 | `util/wasm/package_demo.py` | Packages a versioned, cache-safe deploy directory |

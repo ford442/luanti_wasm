@@ -183,6 +183,12 @@ python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chro
 node --test util/wasm/test_workshop.mjs
 python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
 
+# Installing from ContentDB, against a stand-in for it and the real relay: install a
+# game, play, reload, play, play offline, remove; refusals leave nothing behind;
+# no relay. Needs npm ci --prefix util/wasm/proxy.
+node --test util/wasm/test_content.mjs
+python3 util/wasm/test_content_browser.py --browser "$(command -v google-chrome)"
+
 # Showcase expeditions: discover a map, complete objectives, reload, find the
 # journal intact (games/luanti_web/docs/expeditions.md).
 python3 util/wasm/test_expedition_browser.py --browser "$(command -v google-chrome)"
@@ -407,6 +413,47 @@ The forced-slow run substitutes slow controller statistics; it still renders
 and digs through the real engine.
 
 Baselines are recorded in `wasm_porting.md` ("Frame-time baseline").
+
+## ContentDB games
+
+Installed games and mods are kept as zips and unpacked when a world starts.
+Unpacking them once under `path_user` would be simpler, but IDBFS holds every
+file in memory from page load on and compares all of them on every save. Measured
+with the real client in Chrome on a 4-core Linux machine, in milliseconds:
+
+| | Minetest Game (3.2 MB zip, 1,434 files) | VoxeLibre (84 MB zip, 6,692 files) |
+|---|---:|---:|
+| Zip: unpack on Start world | 150 | 1,299 |
+| Zip: added to each save and page load | 0 | 0 |
+| IDBFS: first save after installing | 370 | 2,478 |
+| IDBFS: each later save, on the page's main thread | 31 to 88 | 128 to 246 |
+| IDBFS: page load (about 370 to 500 without it) | 531 to 650 | 1,029 to 1,150 |
+
+A zip may be 128 MB and unpack to 256 MB (`LIMITS` in
+`client/web/launcher-content.js`), which the largest games on ContentDB fit.
+
+How they play, from `bench_frame_time.py` (20 s path, view distance 60, 1280x720,
+Chrome 159, 4 cores, 2026-12-27):
+
+```bash
+python3 util/wasm/bench_frame_time.py --duration 20 --view 60 --game minetest --package minetest_game.zip
+```
+
+| Game | Start to world | fps | Frame ms p50 / p95 / p99 | Server steps/s, worst gap |
+|---|---:|---:|---|---|
+| Luanti Web Showcase (bundled) | 2.4 s | 19.5 | 50 / 70 / 76 | 54.8, 388 ms |
+| Minetest Game, release 38214 | 3.4 s | 21.2 | 48 / 59 / 70 | 54.4, 580 ms |
+| VoxeLibre, release 39534 | 24.7 s | 20.5 | 49 / 61 / 73 | 48.6, 869 ms |
+
+These are SwiftShader numbers: drawing in software sets the frame rate, and a GPU
+will differ. One run each. What they do show is the engine side: the server keeps
+its step rate with plain Lua 5.1 (this build has no LuaJIT), and a large game
+takes most of half a minute to load. Heavy Lua (many mobs, big machines) was not
+measured.
+
+Packages run in Luanti's ordinary Lua sandbox. `core.request_insecure_environment`
+always answers `nil` here; the launcher says so before it installs a package whose
+scripts mention it.
 
 ## Startup, heap and size
 
