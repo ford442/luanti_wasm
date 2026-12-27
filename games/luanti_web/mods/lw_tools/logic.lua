@@ -167,8 +167,23 @@ function lw_tools.paint_node(itemstack, pos)
 	return itemstack
 end
 
-function lw_tools.cycle_wool(itemstack, step)
+-- Extra colours for one visitor's Paint Tool: each provider is
+-- `fn(user) -> list of node names`, added after the wool palette.
+local paint_providers = {}
+
+function lw_tools.register_paint_provider(fn)
+	paint_providers[#paint_providers + 1] = fn
+end
+
+function lw_tools.cycle_wool(itemstack, step, user)
 	local names = lw_tools.wool_names()
+	if user then
+		for _, provider in ipairs(paint_providers) do
+			for _, name in ipairs(provider(user)) do
+				names[#names + 1] = name
+			end
+		end
+	end
 	local current = lw_tools.get_paint_node(itemstack)
 	local index = 1
 	for i, name in ipairs(names) do

@@ -182,6 +182,10 @@ python3 util/wasm/test_exceptions_browser.py --browser "$(command -v google-chro
 # mod, Run, place its node, reload; Lua errors at their line; ?mod= links).
 node --test util/wasm/test_workshop.mjs
 python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
+
+# Showcase expeditions: discover a map, complete objectives, reload, find the
+# journal intact (games/luanti_web/docs/expeditions.md).
+python3 util/wasm/test_expedition_browser.py --browser "$(command -v google-chrome)"
 ```
 
 The startup checks in `client/web/startup.js` (SIMD detection and the

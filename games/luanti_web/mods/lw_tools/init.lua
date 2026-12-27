@@ -102,13 +102,13 @@ register_kit_item("paint", {
 	end,
 	on_place = function(itemstack, user, pointed)
 		local stack, message = lw_tools.cycle_wool(itemstack,
-			lw_tools.player_sneaking(user) and -1 or 1)
+			lw_tools.player_sneaking(user) and -1 or 1, user)
 		chat(user, message)
 		return stack or itemstack
 	end,
 	on_secondary_use = function(itemstack, user)
 		local stack, message = lw_tools.cycle_wool(itemstack,
-			lw_tools.player_sneaking(user) and -1 or 1)
+			lw_tools.player_sneaking(user) and -1 or 1, user)
 		chat(user, message)
 		return stack or itemstack
 	end,

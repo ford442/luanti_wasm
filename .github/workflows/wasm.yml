@@ -396,6 +396,17 @@ jobs:
             title: Mod workshop
             run: python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
 
+          # Discover a map, complete objectives, reload, find the journal
+          # intact. games/luanti_web/docs/expeditions.md.
+          - test: expedition
+            title: Showcase expeditions
+            run: |
+              python3 util/wasm/test_expedition_browser.py \
+                --browser "$(command -v google-chrome)" \
+                --screenshot-dir wasm-expedition-screenshots
+            artifact: luanti-wasm-expedition
+            artifact-path: wasm-expedition-screenshots/
+
           # World databases on OPFS: the one-time move from IDBFS (backup and
           # verified copies), a node that survives a reload, two tabs on one
           # world refused without harm, and export/import on OPFS.

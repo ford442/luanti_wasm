@@ -110,6 +110,9 @@ local function palette_formspec(name)
 	local page = pages[name] or 1
 	fill_detached(name, page)
 	local list = "detached:" .. detached_name(name)
+	-- lw_expedition answers the button; it loads after this mod, if at all.
+	local journal = rawget(_G, "lw_expedition")
+		and "button[9.15,0.15;2.1,0.65;lw_journal;" .. F("Journal") .. "]" or ""
 	return table.concat({
 		"formspec_version[4]",
 		"size[11.75,12.2]",
@@ -119,6 +122,7 @@ local function palette_formspec(name)
 		"button[1.6,6.4;1,0.8;lw_next;>]",
 		"label[2.9,6.8;", F(("Page %d/%d"):format(page, max_page())), "]",
 		"button[9.15,6.4;2.1,0.8;lw_stuff;", F("Starter kit"), "]",
+		journal,
 		"list[current_player;main;0.5,7.8;8,1;]",
 		"list[current_player;main;0.5,9.0;8,3;8]",
 		"listring[", list, ";main]",
