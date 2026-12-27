@@ -1709,15 +1709,16 @@ which times each callback only where `core.slow_callback_us` is set (the web
 server's Lua, `l_server.cpp`):
 
 ```
-WARNING[Emerge-0]: Slow server callback: mod "lw_world", register_on_generated callback took 196.203 ms (budget 50 ms)
+WARNING[Emerge-0]: Slow server callback: mod "some_mod", register_on_generated callback took 196.203 ms (budget 50 ms)
 ```
 
 Logging only: nothing interrupts a callback (a `lua_sethook` that yields
 mid-callback would corrupt the sandbox).
 
-**What actually runs long, measured.** Native Debug build, `luanti_web` world,
-the stages of one `lw_world` `on_generated` call (one mapchunk, 80x80x80
-nodes, over nine chunks):
+**What ran long.** Every game here generated its chunks in a main-environment
+`core.register_on_generated` callback, under the env lock. Native Debug build,
+`luanti_web`, the stages of one `lw_world` call (one mapchunk, 80x80x80 nodes,
+over nine chunks):
 
 | Stage | ms |
 |-------|----|
@@ -1728,21 +1729,65 @@ nodes, over nine chunks):
 | `vm:write_to_map()` + `update_liquids()` | 16-21 |
 | **whole callback** | **195-270** |
 
-Every chunk of the atlas pays this, because the sea is stamped too. The part
-that depends on the maps is the Lua stamp: the heaviest map per chunk (the
-snowy mountain, 44,800 cells) costs about 3 ms of Lua 5.1 on a CI-class CPU,
-`util/content/test_luanti_web_maps.py` (`test_stamp_work_per_call`) holds the
-cells one chunk may stamp at 48,000. The rest is the engine moving 512,000
-nodes through Lua tables and lighting them, which no map can slice. So the
-premise that `lw_world` places a whole schematic in one step does not hold:
-it never calls `core.place_schematic`. Slicing the *place* does not shorten
-`on_generated`; what would is not using Lua tables for the whole chunk (for
-example the engine's `place_schematic_on_vmanip`, or one box fill in C++).
-These are Debug-native numbers; the wasm figures come from
-`test_first_playable.py`, which prints the record on every run and fails above
-a budget when given `--step-budget-ms 50`. The budget is not on in CI until
-the record has been read from a real wasm build: a native Debug run of the
-same world is over it on the callback alone.
+The Lua stamp is the small part (`util/content/test_luanti_web_maps.py`,
+`test_stamp_work_per_call`, holds it at 48,000 cells a chunk). The rest is the
+engine moving the nodes through Lua tables and lighting them.
+
+**Generation runs in the mapgen environment.** Each game's generator is now a
+`mapgen.lua` registered with `core.register_mapgen_script` (`doc/lua_api.md`,
+"Mapgen environment"). It stamps and lights the chunk's VoxelManip on the
+emerge thread, before the chunk is in the map, so it holds no lock the server
+waits for and writes the chunk once. `builtin/common/mapgen_box.lua` is the
+part the five games share; it reuses the node and `param2` buffers, and leaves
+`param2` alone where nothing in a chunk turns a node. What needs the live map
+stays in the main environment: liquid updates, and in `luanti_web`
+`on_construct`, node timers and infotexts. `lw_world` passes the build order to
+`mapgen.lua` with `core.ipc_set`, and the positions that need `on_construct`
+come back through `core.save_gen_notify`.
+
+`util/content/compare_worldgen.py --baseline <ref>` generates a world with each
+of two revisions on a native server and compares node, `param2`, light,
+metadata and node timers of every mapblock (for `luanti_web` also after
+`/lw_schem place`, the `/lw_export` file, and a world saved by the old games
+reopened with the new ones). The move changed none of them in any of the five
+games. It is a tool for refactors, not a CI step: an intended map edit fails it.
+
+**Measured, WASM Release** (`test_first_playable.py` and a probe mod timing the
+callbacks; headless Chromium on a CI-class x86 container, `luanti_web`, ranges
+over several runs):
+
+| | Main environment | Mapgen environment |
+|-|------------------|--------------------|
+| Worst `stallMs` | 134-163 | 22-35 |
+| Longest main-environment `on_generated`, ms | 132-161 | 8-11 |
+| All of them over the 23 startup chunks, ms | 1250-1477 | about 50 |
+| Slow server callback warnings from `lw_world` | 9-10 | 0 |
+| Join click to world ready, s | 1.98-2.27 | 2.02-2.32 |
+| Last startup chunk generated, s | 3.53-3.82 | 3.13-3.47 |
+| Longest `serverStepMs` | 160-281 | 152-208 |
+
+One run each of the other games, before and after:
+
+| Game | Worst `stallMs` | Longest main-environment callback, ms | World ready, s |
+|------|-----------------|---------------------------------------|----------------|
+| `flower_island` | 186.5 → 7.6 | 185.7 → 5.7 | 1.38 → 1.23 |
+| `rollercoaster` | 231 → 10.1 | 230 → 8.8 | 1.30 → 1.34 |
+| `log_ride` | 206 → 9.4 | 204 → 6.7 | 1.38 → 1.32 |
+| `spire_tunnel` | 205.5 → 7.4 | 205 → 5.4 | 1.29 → 1.25 |
+
+**What is still over budget.**
+
+* The longest server step is the periodic map save
+  (`server_map_save_interval`, 5.3 s), which writes the blocks generated since
+  the last one: 150-200 ms in the first interval, under 100 ms after. It did so
+  before this change too. `serverStepMs` therefore stays above 50 ms on a fresh
+  world, and `--step-budget-ms 50` is not on in CI.
+* The emerge thread still spends 80-250 ms on a chunk with content in it. It
+  delays that chunk's arrival, not the server step.
+
+`test_first_playable.py` prints the record on every run and fails above a
+budget when given `--step-budget-ms 50`. `stallMs` counts main-environment
+callbacks only, so it does not see the mapgen script.
 
 **Sliced place** (`src/mapgen/mg_schematic_sliced.h`). `core.place_schematic_sliced`
 (web build only, documented in `doc/lua_api.md`) places a schematic a few

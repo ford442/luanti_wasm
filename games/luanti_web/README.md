@@ -250,6 +250,11 @@ mapgen from two sources, both in git, the first time each chunk is generated:
   `schems/map_*.mts` (generated, not hand-authored) the same way. See
   [`docs/maps.md`](docs/maps.md).
 
+The stamping is done by `lw_world/mapgen.lua` with `stamp.lua`, in the mapgen
+environment on the emerge thread, so it cannot reach the live map: `init.lua`
+hands it the build order with `core.ipc_set` and gets back, through
+`core.save_gen_notify`, the nodes that need `on_construct`, timers or infotext.
+
 An edit to either changes the landing world on the next *fresh* world. An
 existing world keeps whatever was already generated — delete it, visit new
 chunks, or `/lw_schem place <name>` to see changes.

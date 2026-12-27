@@ -33,6 +33,7 @@ lw_world = {}
 local MODPATH = core.get_modpath("lw_world")
 local FONT = dofile(MODPATH .. DIR_DELIM .. "font.lua")
 local schems = dofile(MODPATH .. DIR_DELIM .. "schems.lua")
+local stamper = dofile(MODPATH .. DIR_DELIM .. "stamp.lua")
 
 -- load(name), save(p1, p2, name, skip, done), set_pos(player, "pos1", pos):
 -- see schems.lua. Public so a world mod or a test can write schematics without
@@ -722,103 +723,9 @@ build_atlas()
 -- Stamping the ops into generated chunks
 --------------------------------------------------------------------------
 
-local content_cache = {}
-
-local function content_id(name)
-	local id = content_cache[name]
-	if not id then
-		id = core.get_content_id(name)
-		content_cache[name] = id
-	end
-	return id
-end
-
-local function overlaps(minp, maxp)
-	return not (maxp.x < ATLAS.min.x or minp.x > ATLAS.max.x
-		or maxp.y < ATLAS.min.y or minp.y > ATLAS.max.y
-		or maxp.z < ATLAS.min.z or minp.z > ATLAS.max.z)
-end
-
 local function has_on_construct(name)
 	local def = core.registered_nodes[name]
 	return def and def.on_construct ~= nil
-end
-
--- Writes every op (or only the placements of piece `only`) that touches
--- minp..maxp into voxel data covering that box. Returns whether anything was
--- written, and the positions of nodes whose on_construct must still run.
-local row_nodes, row_param2 = {}, {}
-
-local function stamp(data, param2, area, minp, maxp, only)
-	local touched = false
-	local constructs = {}
-
-	for _, op in ipairs(ops) do
-		local x0 = math.max(op.x0, minp.x)
-		local x1 = math.min(op.x1, maxp.x)
-		local y0 = math.max(op.y0, minp.y)
-		local y1 = math.min(op.y1, maxp.y)
-		local z0 = math.max(op.z0, minp.z)
-		local z1 = math.min(op.z1, maxp.z)
-		local piece = op.piece
-		if x0 <= x1 and y0 <= y1 and z0 <= z1
-				and (not only or (piece and piece.name == only)) then
-			if piece then
-				local ids, construct = {}, {}
-				for n, name in ipairs(piece.names) do
-					ids[n] = content_id(name)
-					construct[n] = has_on_construct(name)
-				end
-				for z = z0, z1 do
-					for y = y0, y1 do
-						local index = area:index(x0, y, z)
-						local i = x0 - op.x0 + 1
-						schems.read_row(piece, y - op.y0, z - op.z0, x0 - op.x0, x1 - op.x0,
-							row_nodes, row_param2)
-						for x = x0, x1 do
-							local n = row_nodes[i]
-							if n ~= 0 then
-								data[index] = ids[n]
-								param2[index] = row_param2[i]
-								if construct[n] then
-									constructs[#constructs + 1] =
-										{pos = vector.new(x, y, z), name = piece.names[n]}
-								end
-							end
-							index = index + 1
-							i = i + 1
-						end
-					end
-				end
-			else
-				local id = content_id(op.name)
-				local p2 = op.param2 or 0
-				for z = z0, z1 do
-					for y = y0, y1 do
-						local index = area:index(x0, y, z)
-						for _ = x0, x1 do
-							data[index] = id
-							param2[index] = p2
-							index = index + 1
-						end
-					end
-				end
-				if has_on_construct(op.name) then
-					for z = z0, z1 do
-						for y = y0, y1 do
-							for x = x0, x1 do
-								constructs[#constructs + 1] =
-									{pos = vector.new(x, y, z), name = op.name}
-							end
-						end
-					end
-				end
-			end
-			touched = true
-		end
-	end
-
-	return touched, constructs
 end
 
 -- Everything a voxel manipulator cannot carry, applied once the nodes are on
@@ -827,7 +734,8 @@ end
 local function finish(minp, maxp, constructs)
 	for _, entry in ipairs(constructs) do
 		if core.get_node(entry.pos).name == entry.name then
-			core.registered_nodes[entry.name].on_construct(entry.pos)
+			-- A vector again: a position from the mapgen thread is a plain table.
+			core.registered_nodes[entry.name].on_construct(vector.new(entry.pos))
 		end
 	end
 	for _, entry in ipairs(labels) do
@@ -840,32 +748,33 @@ local function finish(minp, maxp, constructs)
 	end
 end
 
+--------------------------------------------------------------------------
+-- Generation
+--------------------------------------------------------------------------
+
+-- New chunks are stamped and lit in the mapgen environment (mapgen.lua), on
+-- the emerge thread. It gets the finished op list from here, so the two
+-- environments cannot lay the world out differently.
+core.ipc_set("lw_world:layout", {ops = ops, min = ATLAS.min, max = ATLAS.max})
+core.set_gen_notify({custom = true}, nil, {"lw_world:constructs"})
+core.register_mapgen_script(MODPATH .. DIR_DELIM .. "mapgen.lua")
+
+-- What is left needs the live map: liquids, on_construct and infotexts.
 core.register_on_generated(function(minp, maxp, _seed)
-	if not overlaps(minp, maxp) then
+	local notify = core.get_mapgen_object("gennotify")
+	local constructs = notify and notify.custom
+		and notify.custom["lw_world:constructs"]
+	if not constructs then
+		-- mapgen.lua wrote nothing here.
 		return
 	end
 
-	local vm, emin, emax = core.get_mapgen_object("voxelmanip")
-	local area = VoxelArea:new({MinEdge = emin, MaxEdge = emax})
-	local data = vm:get_data()
-	local param2 = vm:get_param2_data()
-
-	local touched, constructs = stamp(data, param2, area, minp, maxp)
-	if not touched then
-		return
-	end
-
-	vm:set_data(data)
-	vm:set_param2_data(param2)
-	vm:calc_lighting()
-	vm:write_to_map()
-	vm:update_liquids()
-
+	core.get_mapgen_object("voxelmanip"):update_liquids()
 	finish(minp, maxp, constructs)
 end)
 
 -- The nodes of one placement of `piece` whose on_construct has to run once they
--- are on the map. stamp() collects these as it writes; the engine's own place
+-- are on the map. The stamper collects these as it writes; the engine's own place
 -- writes the nodes without it, so they are listed from the piece instead.
 local function piece_constructs(piece, op)
 	local construct = {}
@@ -945,7 +854,7 @@ local function restamp(name, done)
 		local area = VoxelArea:new({MinEdge = emin, MaxEdge = emax})
 		local data = vm:get_data()
 		local param2 = vm:get_param2_data()
-		local _, constructs = stamp(data, param2, area, minp, maxp, name)
+		local _, constructs = stamper.stamp(ops, data, param2, area, minp, maxp, name)
 		vm:set_data(data)
 		vm:set_param2_data(param2)
 		vm:write_to_map(true)

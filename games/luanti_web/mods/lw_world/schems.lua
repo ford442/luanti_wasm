@@ -22,6 +22,8 @@
 local schems = {}
 
 local MODPATH = core.get_modpath("lw_world")
+-- The decoder is in stamp.lua, which the mapgen environment loads as well.
+schems.read_row = dofile(MODPATH .. DIR_DELIM .. "stamp.lua").read_row
 schems.dir = MODPATH .. DIR_DELIM .. "schems"
 
 local function world_dir()
@@ -128,29 +130,6 @@ function schems.load(name)
 	}
 	loaded[name] = piece
 	return piece
-end
-
--- Decodes cells x0..x1 (piece-local, 0-based, inclusive) of the row at (y, z)
--- into nodes[x + 1] and param2[x + 1]: the same `names` index or 0 that the
--- cell holds. The caller owns both tables and reuses them from row to row.
-function schems.read_row(piece, y, z, x0, x1, nodes, param2)
-	local runs = piece.runs
-	local row = z * piece.size.y + y
-	local a, b, c = string.byte(piece.row_offsets, row * 3 + 1, row * 3 + 3)
-	local at = a + b * 256 + c * 65536 + 1
-	local x = 0
-	while x <= x1 do
-		local node, p2, length = string.byte(runs, at, at + 2)
-		at = at + 3
-		local last = x + length - 1
-		if last >= x0 then
-			for i = (x < x0 and x0 or x), (last > x1 and x1 or last) do
-				nodes[i + 1] = node
-				param2[i + 1] = p2
-			end
-		end
-		x = last + 1
-	end
 end
 
 local scratch_nodes, scratch_param2 = {}, {}
