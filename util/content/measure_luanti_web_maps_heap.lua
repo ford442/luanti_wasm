@@ -152,7 +152,7 @@ do
 end
 
 -- How long lw_world's stamper spends writing one piece into a chunk's voxel
--- arrays: its per-cell loop (init.lua, stamp()) over the same rows, with the
+-- arrays: its per-cell loop (stamp.lua, stamp()) over the same rows, with the
 -- same decode, the same two array writes and the same on_construct test. The
 -- best of three, in milliseconds of this machine's CPU: a measure of the cost
 -- per cell, for the budget in test_luanti_web_maps.py, not a gate in itself.

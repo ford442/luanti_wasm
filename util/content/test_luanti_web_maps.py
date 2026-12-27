@@ -2527,7 +2527,7 @@ BASE_Y = 5
 # What loading a map costs one server step
 # --------------------------------------------------------------------------
 #
-# Maps reach the world through mapgen: lw_world's on_generated callback stamps
+# Maps reach the world through mapgen: lw_world's mapgen script stamps
 # whatever part of a map falls inside the chunk being generated, in one call,
 # so the Lua work in one call is that part's cells. (Not through
 # core.place_schematic: the one place that puts a whole map down at once is
@@ -2538,7 +2538,8 @@ CHUNK_SIZE = 80
 CHUNK_ORIGIN = -32
 
 # The longest a server step may take on the web build, and the most nodes one
-# on_generated call may stamp. The measured cost of lw_world's stamper is
+# on_generated call may stamp. The call is in the mapgen environment, on the
+# emerge thread, so it delays the chunk rather than the server step. The measured cost of lw_world's stamper is
 # about 0.08 microseconds a cell on Lua 5.1 (the whole snowy mountain, the
 # heaviest chunk, takes some 3 ms here); the wasm build runs Lua two to four
 # times slower, so 48,000 cells is at most some 15 ms of one call and leaves
@@ -2546,8 +2547,8 @@ CHUNK_ORIGIN = -32
 # milliseconds. It keeps a map from putting more Lua into one call than the
 # heaviest map does now (44,800 cells in one chunk). The Lua is not where a
 # chunk's time goes: the engine's per-chunk work (a voxel manipulator over
-# 80^3 nodes, lit and written back) is, and no map can slice that. The
-# measurements are in wasm_porting.md ("Server step budget").
+# the whole chunk, copied to Lua, lit and copied back) is, and no map can slice
+# that. The measurements are in wasm_porting.md ("Server step budget").
 SERVER_STEP_BUDGET_MS = 50
 STAMP_CELLS_PER_CALL_BUDGET = 48_000
 
@@ -2595,9 +2596,8 @@ def test_stamp_work_per_call() -> None:
 			worst_name, worst_cells = spec.id, heaviest
 		assert_true(heaviest <= STAMP_CELLS_PER_CALL_BUDGET,
 			f"{spec.id} puts {heaviest} cells into one mapchunk, so one on_generated "
-			f"call stamps that many; the budget is {STAMP_CELLS_PER_CALL_BUDGET} (a "
-			"server step is meant to stay under "
-			f"{SERVER_STEP_BUDGET_MS} ms). Move the map, split it across chunks, "
+			f"call stamps that many; the budget is {STAMP_CELLS_PER_CALL_BUDGET} (set "
+			f"so that the stamp stays well inside {SERVER_STEP_BUDGET_MS} ms). Move the map, split it across chunks, "
 			"or raise the budget on purpose with a new measurement in wasm_porting.md")
 	line = (f"  heaviest on_generated stamp: {worst_name}, {worst_cells} cells of "
 		f"{STAMP_CELLS_PER_CALL_BUDGET}")
