@@ -31,6 +31,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -98,6 +99,14 @@ def wasm_opt_features(wasm: Path, simd: bool) -> tuple[str, ...]:
 	if data[:8] == b"\0asm\x01\0\0\0" and TAG_SECTION in sections(data):
 		features += ("--enable-exception-handling",)
 	return features
+
+
+def declared_model(glue: str) -> str | None:
+	"""The exception model the build recorded in luanti.js
+	(client/web/build-info.js.in), "js" or "native"."""
+	# Quoted in a debug build, minified in a release one.
+	match = re.search(r"""\bexceptions["']?\s*:\s*["'](js|native)["']""", glue)
+	return match[1] if match else None
 
 
 def wasm_opt_trial(wasm: Path, tool: str, levels: tuple[str, ...], simd: bool,
@@ -173,7 +182,7 @@ def collect(release: Path, assets: Path, quality: int = 11, trial: bool = False,
 			report["wasmOpt"] = {"error": "luanti.wasm is not in the release"}
 		else:
 			glue = release / "luanti.js"
-			native = glue.is_file() and check_exception_model.declared_model(
+			native = glue.is_file() and declared_model(
 				glue.read_text(encoding="utf-8")) == "native"
 			report["wasmOpt"] = {"tool": tool,
 				"levels": wasm_opt_trial(wasm, tool, levels, simd, quality, native)}

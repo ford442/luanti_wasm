@@ -251,6 +251,12 @@ class DemoToolsTest(unittest.TestCase):
 		for name in ("core.register_node", "core.register_abm", "core.chat_send_player", "vector.new"):
 			self.assertIn(name, functions)
 
+	def test_size_report_reads_the_exception_model_from_the_glue(self) -> None:
+		self.assertEqual(size_report.declared_model('x={exceptions:"native",lto:false}'), "native")
+		self.assertEqual(size_report.declared_model('"exceptions": "js",'), "js")
+		# The startup check's object of the same name says nothing about it.
+		self.assertIsNone(size_report.declared_model('exceptions:{required:!!build}'))
+
 	def test_size_report_skips_only_large_optional_packages(self) -> None:
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
