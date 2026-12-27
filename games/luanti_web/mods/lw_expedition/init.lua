@@ -34,7 +34,11 @@ local runs = {}                 -- player name -> {objective id -> run}
 local run_huds = {}             -- player name -> HUD id
 local titles = {}               -- player name -> {ids, token}
 
-local TYPES = {reach = true, interact = true, collect = true, timed_run = true}
+local TYPES = {reach = true, interact = true, collect = true, timed_run = true,
+	photo = true}
+
+-- Photo mode (lw_photo), if the game has it.
+local photos = rawget(_G, "lw_photo")
 
 local function key(pos)
 	return math.floor(pos.x) .. "," .. math.floor(pos.y) .. "," .. math.floor(pos.z)
@@ -57,7 +61,7 @@ function lw_expedition.register(map_id, def)
 		objective.hint = objective.hint or ""
 		objective.radius = objective.radius or DEFAULT_RADIUS
 
-		if objective.type == "reach" then
+		if objective.type == "reach" or objective.type == "photo" then
 			objective.pos = lw_maps.to_world(map, assert(objective.at, id))
 		elseif objective.type == "interact" then
 			objective.pos = lw_maps.to_world(map, assert(objective.at, id))
@@ -132,6 +136,30 @@ function lw_expedition.count_done(data)
 		end
 	end
 	return count
+end
+
+-- A photo objective is only there for a client that can take photos (or once
+-- it is done); no reward needs one, so nobody misses out without.
+function lw_expedition.is_offered(name, data, objective)
+	return objective.type ~= "photo" or data.done[objective.id] == true
+		or (photos ~= nil and photos.has_camera(name))
+end
+
+-- The player's objectives, on one map or on all of them.
+function lw_expedition.offered(player, map_id)
+	local name = player:get_player_name()
+	local data = lw_expedition.progress(player)
+	local list = {}
+	local all = lw_expedition.list
+	if map_id then
+		all = lw_expedition.by_map[map_id] or {}
+	end
+	for _, objective in ipairs(all) do
+		if lw_expedition.is_offered(name, data, objective) then
+			list[#list + 1] = objective
+		end
+	end
+	return list
 end
 
 function lw_expedition.is_free(player)
@@ -232,7 +260,7 @@ local function discover(player, data, map)
 	lw_expedition.save(player)
 	show_title(player, map.title, "Discovered — added to your journal (/journal)")
 	chat(player, "Discovered " .. map.title .. ".")
-	for _, objective in ipairs(lw_expedition.by_map[map.id] or {}) do
+	for _, objective in ipairs(lw_expedition.offered(player, map.id)) do
 		if not data.done[objective.id] then
 			chat(player, "  Objective: " .. objective.title .. " — " .. objective.hint)
 		end
@@ -261,7 +289,7 @@ function lw_expedition.complete(player, objective)
 	lw_expedition.save(player)
 	show_title(player, "Objective complete", objective.title)
 	chat(player, ("Objective complete: %s (%d/%d)"):format(objective.title,
-		after, #lw_expedition.list))
+		after, #lw_expedition.offered(player)))
 	sparkle(player)
 	for _, reward in ipairs(earned) do
 		chat(player, "Reward unlocked: " .. reward.title ..
@@ -484,6 +512,22 @@ core.register_on_dignode(function(pos, node, digger)
 		end
 	end
 end)
+
+if photos then
+	photos.register_on_photo(function(player, map)
+		if not map or lw_expedition.is_free(player) then
+			return
+		end
+		local data = lw_expedition.progress(player)
+		local pos = player:get_pos()
+		for _, objective in ipairs(lw_expedition.by_map[map.id] or {}) do
+			if objective.type == "photo" and not data.done[objective.id]
+					and near(pos, objective.pos, objective.radius) then
+				lw_expedition.complete(player, objective)
+			end
+		end
+	end)
+end
 
 --------------------------------------------------------------------------
 -- Free roam, join and leave

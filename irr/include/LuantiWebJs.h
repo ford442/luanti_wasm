@@ -84,6 +84,8 @@ int luanti_js_network_send(int handle, const void *data, int size,
 		const char *address, int port);
 // src/client/game.cpp
 void luanti_js_perf_toggle();
+void luanti_js_photo(const void *png, int size, const char *caption);
+void luanti_js_clip_caption(const char *caption);
 // src/porting.cpp
 int luanti_js_open_url(const char *url);
 // src/database/sqlite_vfs_opfs.cpp

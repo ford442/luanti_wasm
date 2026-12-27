@@ -34,9 +34,9 @@ local function projection()
 	end, scale
 end
 
-local function map_progress(data, map)
+local function map_progress(player, data, map)
 	local done, total = 0, 0
-	for _, objective in ipairs(lw_expedition.by_map[map.id] or {}) do
+	for _, objective in ipairs(lw_expedition.offered(player, map.id)) do
 		total = total + 1
 		if data.done[objective.id] then
 			done = done + 1
@@ -45,7 +45,7 @@ local function map_progress(data, map)
 	return done, total
 end
 
-local function atlas(data, out)
+local function atlas(player, data, out)
 	local project, scale = projection()
 	out[#out + 1] = ("box[%.2f,%.2f;%.2f,%.2f;#16314aff]"):format(
 		ATLAS.x - 0.1, ATLAS.y - 0.1, ATLAS.w + 0.2, ATLAS.h + 0.2)
@@ -62,7 +62,7 @@ local function atlas(data, out)
 		if known then
 			color = map.sky and map.sky.sky_color.day_horizon or "#5a9a48"
 		end
-		local done, total = map_progress(data, map)
+		local done, total = map_progress(player, data, map)
 		local label = ""
 		if known and total > 0 and w >= 0.6 then
 			label = done .. "/" .. total
@@ -75,7 +75,7 @@ local function atlas(data, out)
 	end
 end
 
-local function details(data, map)
+local function details(player, data, map)
 	local known = data.discovered[map.id]
 	local lines = {map.title}
 	if not known then
@@ -83,7 +83,7 @@ local function details(data, map)
 	else
 		lines[#lines + 1] = map.blurb
 	end
-	for _, objective in ipairs(lw_expedition.by_map[map.id] or {}) do
+	for _, objective in ipairs(lw_expedition.offered(player, map.id)) do
 		local done = data.done[objective.id]
 		local text = (done and "[x] " or "[ ] ") .. objective.title
 		if not done and known then
@@ -157,12 +157,12 @@ function lw_expedition.journal_formspec(player)
 	out[#out + 1] = "size[17.6,11.4]"
 	out[#out + 1] = "label[0.4,0.55;" .. F(("Expedition journal — %d/%d maps " ..
 		"discovered, %d/%d objectives"):format(found, #lw_maps.maps,
-		lw_expedition.count_done(data), #lw_expedition.list)) .. "]"
-	atlas(data, out)
+		lw_expedition.count_done(data), #lw_expedition.offered(player))) .. "]"
+	atlas(player, data, out)
 
 	local rows, current = {}, 1
 	for index, each in ipairs(lw_maps.maps) do
-		local done, total = map_progress(data, each)
+		local done, total = map_progress(player, data, each)
 		local row
 		if not data.discovered[each.id] then
 			row = "#8a8a94" .. F(each.title)
@@ -177,7 +177,7 @@ function lw_expedition.journal_formspec(player)
 	end
 	out[#out + 1] = ("textlist[9.9,1;7.3,3.6;lwx_list;%s;%d]"):format(
 		table.concat(rows, ","), current)
-	out[#out + 1] = "textarea[9.9,4.8;7.3,3.8;;;" .. F(details(data, map)) .. "]"
+	out[#out + 1] = "textarea[9.9,4.8;7.3,3.8;;;" .. F(details(player, data, map)) .. "]"
 	if data.discovered[map.id] then
 		out[#out + 1] = "button[9.9,8.8;3.6,0.8;lwx_travel;" .. F("Travel there") .. "]"
 	end
@@ -299,7 +299,7 @@ local function summary(player)
 	end
 	return ("Discovered (%d/%d): %s\nCompleted (%d/%d): %s"):format(
 		#found, #lw_maps.maps, join(found),
-		#done, #lw_expedition.list, join(done))
+		#done, #lw_expedition.offered(player), join(done))
 end
 
 core.register_chatcommand("journal", {

@@ -44,6 +44,10 @@
 #include "translation.h"
 #include "util/basic_macros.h"
 #include "util/directiontables.h"
+#ifdef __EMSCRIPTEN__
+#include "util/png.h"
+#include <IImage.h>
+#endif
 #include "util/quicktune_shortcutter.h"
 #include "version.h"
 #include "script/scripting_client.h"
@@ -497,6 +501,9 @@ void Game::run()
 
 	draw_times.reset();
 
+#ifdef __EMSCRIPTEN__
+	porting::emscripten_reset_capture();
+#endif
 	porting::emscripten_report_status("Entering world…", 100, "playing");
 	actionstream << "World ready; entering game loop" << std::endl;
 
@@ -1575,7 +1582,13 @@ void Game::processKeyInput()
 	} else if (wasKeyDown(KeyType::CINEMATIC)) {
 		toggleCinematic();
 	} else if (wasKeyPressed(KeyType::SCREENSHOT)) {
+#ifdef __EMSCRIPTEN__
+		// A screenshot file in the virtual filesystem is out of reach, so
+		// the key takes a photo for the page instead.
+		porting::emscripten_request_photo();
+#else
 		client->requestScreenshot();
+#endif
 	} else if (wasKeyPressed(KeyType::TOGGLE_BLOCK_BOUNDS)) {
 		toggleBlockBounds();
 	} else if (wasKeyPressed(KeyType::TOGGLE_HUD)) {
@@ -2366,6 +2379,11 @@ void Game::handleClientEvent_HandleParticleEvent(ClientEvent *event,
 	client->getParticleManager()->handleParticleEvent(event, client, player);
 }
 
+#ifdef __EMSCRIPTEN__
+// See deliverPhoto.
+constexpr const char *PHOTO_CAPTION_HUD = "photo_caption";
+#endif
+
 void Game::handleClientEvent_HudAdd(ClientEvent *event, CameraOrientation *cam)
 {
 	LocalPlayer *player = client->getEnv().getLocalPlayer();
@@ -2377,6 +2395,13 @@ void Game::handleClientEvent_HudAdd(ClientEvent *event, CameraOrientation *cam)
 		delete event->hudadd;
 		return;
 	}
+
+#ifdef __EMSCRIPTEN__
+	// A game that captions photos also wants to know that this client takes
+	// them (see deliverPhoto below).
+	if (event->hudadd->name == PHOTO_CAPTION_HUD)
+		client->sendChatMessage(L"/photo_ready");
+#endif
 
 	auto e = std::make_unique<HudElement>();
 	e->type   = static_cast<HudElementType>(event->hudadd->type);
@@ -3692,6 +3717,47 @@ inline void Game::updateProfilerGraphs(ProfilerGraph *graph)
 	graph->put(values);
 }
 
+#ifdef __EMSCRIPTEN__
+// The frame just drawn, without its HUD, as a PNG for the page
+// (client/web/capture.js). A game says what is in it with the text2 of an
+// invisible HUD element, and learns with a chat command that it was taken.
+static const HudElement *photoCaption(Client *client)
+{
+	for (const auto &element : client->getEnv().getLocalPlayer()->hud.getElements()) {
+		if (element && element->name == PHOTO_CAPTION_HUD)
+			return element.get();
+	}
+	return nullptr;
+}
+
+static void deliverPhoto(video::IVideoDriver *driver, Client *client)
+{
+	const HudElement *caption = photoCaption(client);
+
+	std::string png;
+	if (video::IImage *image = driver->createScreenShot()) {
+		const core::dimension2du size = image->getDimension();
+		std::vector<u8> rgba(size.Width * size.Height * 4);
+		u8 *out = rgba.data();
+		for (u32 y = 0; y < size.Height; y++)
+		for (u32 x = 0; x < size.Width; x++) {
+			const video::SColor color = image->getPixel(x, y);
+			*out++ = color.getRed();
+			*out++ = color.getGreen();
+			*out++ = color.getBlue();
+			*out++ = 255; // the canvas is opaque, whatever was blended
+		}
+		png = encodePNG(rgba.data(), size.Width, size.Height, 4);
+		image->drop();
+	}
+
+	luanti_js_photo(png.data(), png.size(),
+			caption ? caption->text2.c_str() : "");
+	if (caption && !png.empty())
+		client->sendChatMessage(L"/photo_taken");
+}
+#endif
+
 /****************************************************************************
  * Shadows
  *****************************************************************************/
@@ -3767,7 +3833,26 @@ void Game::drawScene(ProfilerGraph *graph, RunStats *stats)
 	this->driver->beginScene(true, true, sky_color);
 
 	const LocalPlayer *player = this->client->getEnv().getLocalPlayer();
-	bool draw_wield_tool = (this->m_game_ui->m_flags.show_hud &&
+	bool photo = false; // only the web build takes them
+	bool show_hud = this->m_game_ui->m_flags.show_hud;
+#ifdef __EMSCRIPTEN__
+	// The GUI is left out of this frame's picture; it stays where it is for
+	// input, which is handled between frames.
+	bool hide_gui = false;
+	// A photo has nothing on it but the world. A clip is played while it is
+	// recorded, so an open menu stays visible.
+	photo = porting::emscripten_take_photo_request();
+	const bool recording = porting::emscripten_is_recording();
+	if (photo || recording) {
+		show_hud = false;
+		hide_gui = photo || g_menumgr.menuCount() == 0;
+	}
+	if (porting::emscripten_take_recording_start()) {
+		const HudElement *caption = photoCaption(client);
+		luanti_js_clip_caption(caption ? caption->text2.c_str() : "");
+	}
+#endif
+	bool draw_wield_tool = (show_hud &&
 			(player->hud_flags & HUD_FLAG_WIELDITEM_VISIBLE) &&
 			(this->camera->getCameraMode() == CAMERA_MODE_FIRST));
 	bool draw_crosshair = (
@@ -3777,15 +3862,26 @@ void Game::drawScene(ProfilerGraph *graph, RunStats *stats)
 	if (isTouchShootlineUsed())
 		draw_crosshair = false;
 
-	this->m_rendering_engine->draw_scene(sky_color, this->m_game_ui->m_flags.show_hud,
+#ifdef __EMSCRIPTEN__
+	gui::IGUIElement *gui_root = guienv->getRootGUIElement();
+	const bool gui_was_visible = gui_root->isVisible();
+	if (hide_gui)
+		gui_root->setVisible(false);
+#endif
+
+	this->m_rendering_engine->draw_scene(sky_color, show_hud,
 			draw_wield_tool, draw_crosshair);
+
+#ifdef __EMSCRIPTEN__
+	gui_root->setVisible(gui_was_visible);
+#endif
 
 	/*
 		Profiler graph
 	*/
 	v2u32 screensize = this->driver->getScreenSize();
 
-	if (this->m_game_ui->m_flags.show_profiler_graph) {
+	if (this->m_game_ui->m_flags.show_profiler_graph && !photo) {
 		auto font = g_fontengine->getFont(
 			g_fontengine->getDefaultFontSize() * 0.9f, FM_Mono);
 		graph->draw(10, screensize.Y - 10, driver, font);
@@ -3794,7 +3890,7 @@ void Game::drawScene(ProfilerGraph *graph, RunStats *stats)
 	/*
 		Damage flash
 	*/
-	if (this->runData.damage_flash > 0.0f) {
+	if (this->runData.damage_flash > 0.0f && !photo) {
 		video::SColor color(this->runData.damage_flash, 180, 0, 0);
 		this->driver->draw2DRectangle(color,
 					core::rect<s32>(0, 0, screensize.X, screensize.Y),
@@ -3803,6 +3899,10 @@ void Game::drawScene(ProfilerGraph *graph, RunStats *stats)
 
 #ifdef __EMSCRIPTEN__
 	this->driver->setRenderTargetEx(nullptr, video::ECBF_NONE);
+	// Read the pixels before the frame is presented: the canvas need not keep
+	// them afterwards, and this works the same in both render modes.
+	if (photo)
+		deliverPhoto(this->driver, this->client);
 #endif
 
 	// Must be called immediately before endScene() to capture the rendered frame

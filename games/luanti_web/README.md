@@ -129,6 +129,7 @@ plaza's south-west corner), so none of them crosses the tour.
 | `lw_cascade` | the waterfall cascade's bike racks and bikes (which break down, and are never saved), its geodes, the gems they give and fusing them, gems on the ground you can push, `/bike`, `/gems` |
 | `lw_tools` | visitor authoring tools: Param2, paint, clone, light wand, schematic stamp, Laser Wand, Ember Tool |
 | `lw_expedition` | discovery titles, objectives on the maps, the journal with its atlas and fast travel, cosmetic rewards (see [`docs/expeditions.md`](docs/expeditions.md)) |
+| `lw_photo` | captions the web client's photos with the map they show (see [`docs/expeditions.md`](docs/expeditions.md#photo-mode)) |
 | `lw_world` | the authored world and its schematics, stamped onto a singlenode mapgen; `/lw_schem` authoring tools |
 
 ## Controls worth knowing

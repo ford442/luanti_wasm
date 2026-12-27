@@ -191,6 +191,12 @@ launcher-workshop.js
 launcher-start.js
 ```
 
+`capture.js` (photo mode, not one of the `launcher` scripts) loads between
+`launcher-workshop.js` and `launcher-start.js`: it shows the **Photo** and
+**Record clip** buttons while a world is open. The engine hands a photo to
+`Module.luantiPhoto(png, caption)`; an embedder with its own shell can set that
+hook and call `Module._luanti_request_photo()`.
+
 `worlds.js` is a `--pre-js` that owns storage (its zip codec is `zip.js`, a
 `--pre-js` before it that knows nothing about `Module`); `launcher-library.js`
 only renders what `Module.luantiWorlds` returns.
