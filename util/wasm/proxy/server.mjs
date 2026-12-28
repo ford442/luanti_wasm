@@ -9,6 +9,7 @@ import http from "node:http";
 import net from "node:net";
 import {pathToFileURL} from "node:url";
 import {WebSocket, WebSocketServer} from "ws";
+import {CONTENTDB_ORIGINS, CONTENTDB_URL, ContentRelay} from "./contentdb.mjs";
 import {ConnectionTracker, RateLimiter} from "./limits.mjs";
 import {Metrics} from "./metrics.mjs";
 import {
@@ -160,6 +161,15 @@ export function defaultConfig(env = process.env) {
 		maxMappingsPerSession: number("LUANTI_PROXY_MAX_MAPPINGS_PER_SESSION", 256, 1, 65536),
 		idleTimeoutMs: number("LUANTI_PROXY_IDLE_TIMEOUT_SECONDS", 120, 1, 86400) * 1000,
 		handshakeTimeoutMs: number("LUANTI_PROXY_HANDSHAKE_TIMEOUT_SECONDS", 10, 1, 600) * 1000,
+		// The ContentDB relay (contentdb.mjs) is off until its operator asks for it.
+		contentdb: env.LUANTI_PROXY_CONTENTDB === "1",
+		contentdbUrl: CONTENTDB_URL,
+		contentdbOrigins: CONTENTDB_ORIGINS,
+		contentdbMaxBytes: number("LUANTI_PROXY_CONTENTDB_MAX_BYTES", 134217728, 1024, 1073741824),
+		contentdbRequestsPerMinute: number("LUANTI_PROXY_CONTENTDB_REQUESTS_PER_MINUTE", 60, 1, 10000),
+		contentdbMaxDownloads: number("LUANTI_PROXY_CONTENTDB_MAX_DOWNLOADS", 16, 1, 1000),
+		contentdbMaxDownloadsPerIp: number("LUANTI_PROXY_CONTENTDB_MAX_DOWNLOADS_PER_IP", 3, 1, 100),
+		contentdbIdleMs: 30000,
 		sweepIntervalMs: 5000,
 		trustProxy: env.LUANTI_PROXY_TRUST_PROXY === "1",
 		metricsToken: env.LUANTI_PROXY_METRICS_TOKEN || "",
@@ -528,6 +538,8 @@ export function createProxyServer(userOptions = {}) {
 	if (registry)
 		metrics.gauge("luanti_proxy_registry_targets", () => registry.size);
 
+	const content = options.contentdb ? new ContentRelay({options, metrics, log}) : null;
+
 	const httpServer = http.createServer((request, response) => {
 		const path = (request.url || "").split("?")[0];
 		/**
@@ -548,6 +560,8 @@ export function createProxyServer(userOptions = {}) {
 				reply(options.metricsToken ? 401 : 404, "text/plain", "not available\n");
 			else
 				reply(200, "text/plain; version=0.0.4", metrics.render());
+		} else if (content && path.startsWith("/contentdb/")) {
+			content.handle(request, response, path, clientAddress(request, options.trustProxy));
 		} else {
 			reply(404, "text/plain", "Luanti WebSocket UDP proxy\n");
 		}
@@ -669,6 +683,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 				options.allowedOrigins.any ? "any" : "restricted",
 			maxConnections: options.maxConnections,
 			maxConnectionsPerIp: options.maxConnectionsPerIp,
+			contentdb: options.contentdb,
 			rooms: options.rooms ? {maxGuests: options.maxRoomGuests} : false,
 		});
 	});

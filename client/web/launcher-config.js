@@ -16,6 +16,8 @@
 //                    as passed), instead of letting a join hang against a proxy
 //                    nobody maintains
 //   defaultProxy     the url of the region preselected for the player
+//   contentRelay     optional https:// url of the relay for ContentDB downloads, when
+//                    it is not the player's proxy (util/wasm/proxy/README.md)
 //
 // With no usable region the launcher says so and disables the server fields;
 // the player can still enter a self-hosted proxy, or play singleplayer.

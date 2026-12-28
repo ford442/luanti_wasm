@@ -41,15 +41,11 @@ Copyright (C) 2026 The Luanti Contributors
 
 			<form id="luanti-launch-form" novalidate>
 				<div id="luanti-local-panel" role="tabpanel" aria-labelledby="luanti-local-tab">
-					<label for="luanti-game">Game</label>
-					<select id="luanti-game" name="game">
-						<option value="luanti_web" selected>Luanti Web Showcase</option>
-						<option value="flower_island">Flower Island</option>
-						<option value="rollercoaster">Rollercoaster Park</option>
-						<option value="log_ride">Log Ride Flume</option>
-						<option value="spire_tunnel">Spire Tunnel</option>
-						<option value="devtest">Development Test</option>
-					</select>
+					<div class="world-heading">
+						<label for="luanti-game" class="field-label">Game</label>
+						<button id="luanti-more-games" class="text-button" type="button">Get more games</button>
+					</div>
+					<select id="luanti-game" name="game"></select>
 					<div class="world-heading">
 						<span id="luanti-world-heading" class="field-label">World</span>
 						<span class="world-heading-actions">
@@ -216,6 +212,7 @@ Copyright (C) 2026 The Luanti Contributors
 	<script src="launcher-glloss.js"></script>
 	<script src="launcher-update.js"></script>
 	<script src="launcher-workshop.js"></script>
+	<script src="launcher-content.js"></script>
 	<script src="capture.js"></script>
 	<script src="launcher-start.js"></script>
 	{{{ SCRIPT }}}

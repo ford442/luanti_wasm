@@ -196,7 +196,7 @@ def run(page: Page, base: str, console: list[str], scratch: Path, engine: str,
 		zf.writestr("../../evil.lua", "print('escaped')\n")
 	import_file(page, evil)
 	page.wait_for_selector("#luanti-launch-error:not([hidden])")
-	assert "points outside the world folder" in page.inner_text("#luanti-launch-error")
+	assert "points outside its folder" in page.inner_text("#luanti-launch-error")
 	broken = scratch / "broken.luantiworld"
 	broken.write_bytes(b"this is not a zip archive" * 10)
 	import_file(page, broken)

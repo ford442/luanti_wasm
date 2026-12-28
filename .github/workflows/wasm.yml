@@ -396,6 +396,19 @@ jobs:
             title: Mod workshop
             run: python3 util/wasm/test_workshop_browser.py --browser "$(command -v google-chrome)"
 
+          # Install a game and a mod from a stand-in for ContentDB through the
+          # real relay: play, reload, play, play offline, remove; hostile and
+          # broken packages; no relay. doc/compiling/wasm.md, "ContentDB games".
+          - test: content
+            title: ContentDB games and mods
+            proxy: true
+            run: |
+              python3 util/wasm/test_content_browser.py \
+                --browser "$(command -v google-chrome)" \
+                --artifacts wasm-content-screenshots
+            artifact: luanti-wasm-content
+            artifact-path: wasm-content-screenshots/
+
           # Discover a map, complete objectives, reload, find the journal
           # intact. games/luanti_web/docs/expeditions.md.
           - test: expedition

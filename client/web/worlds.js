@@ -608,7 +608,7 @@
 		return {
 			"name": name,
 			"path": path,
-			"game": conf["gameid"] || "",
+			"game": gameIdOf(conf["gameid"]),
 			"creative": conf["creative_mode"] === "true",
 			"damage": conf["enable_damage"] === "true",
 			"size": size,
@@ -737,6 +737,21 @@
 
 	// ----------------------------------------------------------- games
 
+	// Installed from ContentDB (launcher-content.js); not in the filesystem
+	// until they are played.
+	/** @type {Array<{id: string, title: string}>} */
+	var installedGames = [];
+
+	/**
+	 * The engine takes `minetest_game` and `minetest` for the same game
+	 * (src/content/subgames.cpp).
+	 * @param {string} [id]
+	 * @returns {string}
+	 */
+	function gameIdOf(id) {
+		return String(id || "").replace(/(.)_game$/, "$1");
+	}
+
 	/** @returns {Promise<WorldGame[]>} */
 	function availableGames() {
 		var bundled = Module["luantiPackages"] && Module["luantiPackages"]["manifest"] ?
@@ -752,6 +767,10 @@
 					games[id] = {"id": id, "title": info && info["label"] || id, "source": "bundled"};
 				});
 			}
+			installedGames.forEach(function(game) {
+				if (!games[game.id])
+					games[game.id] = {"id": game.id, "title": game.title, "source": "installed"};
+			});
 			[ROOT + "/games", "/games"].forEach(function(dir) {
 				if (!isDir(dir))
 					return;
@@ -866,7 +885,7 @@
 			warnings.push(ignored + " file(s) outside the world folder will be skipped.");
 
 		var conf = parseConf(await LuantiZip.entryText(blob, byPath[prefix + "world.mt"], MAX_CONF_BYTES));
-		var game = conf["gameid"] || "";
+		var game = gameIdOf(conf["gameid"]);
 		if (!/^[a-z0-9_-]+$/.test(game))
 			throw readError("world.mt does not name a valid game.");
 		if (manifest && manifest["game"] && manifest["game"] !== game)
@@ -1465,6 +1484,8 @@
 			});
 		},
 		"games": availableGames,
+		/** @param {Array<{id: string, title: string}>} games */
+		"_setInstalledGames": function(games) { installedGames = games; },
 		"validateName": validateName,
 		/** @param {string} base */
 		"suggestName": function(base) {
@@ -1477,6 +1498,14 @@
 				requireWorld(name);
 				var store = opfs();
 				return store ? store["inUse"](name) : false;
+			});
+		},
+		// Waits out a previous page's locks; rejects while another tab has the world open.
+		/** @param {string} name */
+		"whenIdle": function(name) {
+			return whenReady().then(function() {
+				requireWorld(name);
+				return requireIdle(name);
 			});
 		},
 		// "opfs" or "idbfs": where world databases are kept in this page.
@@ -1694,7 +1723,8 @@
 		"fetchShared": fetchShared,
 		"_prepareStorage": prepareStorage,
 		// The filesystem, .conf and zip helpers above, for the mod workshop
-		// (client/web/workshop/mods.js), which is loaded only when it opens.
+		// (client/web/workshop/mods.js) and for installed games and mods
+		// (launcher-content.js, client/web/content/library.js).
 		"_files": {
 			"root": ROOT,
 			"zip": LuantiZip,

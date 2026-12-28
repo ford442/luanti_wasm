@@ -42,6 +42,11 @@ Configuration is through environment variables:
 | `LUANTI_PROXY_TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy that overwrites `X-Forwarded-For` (Caddy does): the last entry becomes the client address for the caps and the rate limit. Without it every client behind Caddy would share Caddy's address |
 | `LUANTI_PROXY_ROOMS` | `1` on loopback, else `0` | Offer rooms ("Play with a friend", see "Rooms"). Turn it on for a public proxy only behind TLS (`wss://`) |
 | `LUANTI_PROXY_MAX_ROOM_GUESTS` | `8` | Guests per room (`room_full` beyond it). Every guest is also one connection for the connection caps |
+| `LUANTI_PROXY_CONTENTDB` | `0` | Set to `1` to relay ContentDB downloads to the allowed pages (see "ContentDB relay") |
+| `LUANTI_PROXY_CONTENTDB_MAX_BYTES` | `134217728` | Largest package relayed (`too_large` beyond it) |
+| `LUANTI_PROXY_CONTENTDB_REQUESTS_PER_MINUTE` | `60` | Downloads one address may start per minute |
+| `LUANTI_PROXY_CONTENTDB_MAX_DOWNLOADS` | `16` | Downloads at the same time, all addresses |
+| `LUANTI_PROXY_CONTENTDB_MAX_DOWNLOADS_PER_IP` | `3` | Downloads at the same time from one address |
 | `LUANTI_PROXY_METRICS_TOKEN` | unset | Bearer token for `/metrics`. Unset: only a direct loopback request (not via a reverse proxy) is served |
 
 Private, loopback, link-local, multicast, and reserved targets remain denied by
@@ -60,7 +65,9 @@ the public-target mode unless an exact endpoint is explicitly allowlisted.
   `..._sessions_closed_total{reason}`, `..._datagrams_forwarded_total`,
   `..._bytes_forwarded_total`, `..._datagrams_received_total`,
   `..._bytes_received_total`, `..._rate_limited_total`,
-  `..._targets_denied_total`, `..._registry_targets`.
+  `..._targets_denied_total`, `..._registry_targets`,
+  `..._contentdb_requests_total{result}`, `..._contentdb_bytes_total`,
+  `..._contentdb_active`.
 * **Docker + TLS:** `Dockerfile` builds the proxy; `deploy/docker-compose.yml`
   runs it behind Caddy, which gets the certificate, upgrades WebSockets and
   hides `/metrics`. Copy `deploy/.env.example` to `deploy/.env`, edit it, then
@@ -232,6 +239,43 @@ that it refused the page. Reasons are limited to 123 bytes. After any close
 other than an idle timeout or a clean close, the page waits 1 s, then 2 s, doubling
 to 30 s, before dialling again, so an engine that resends its handshake several
 times a second does not become a connection flood.
+
+## ContentDB relay
+
+The launcher's "Get more games" reads ContentDB's API itself, but ContentDB
+redirects downloads to a CDN that sends no CORS header, so a page cannot fetch
+them. With `LUANTI_PROXY_CONTENTDB=1` this process fetches them for the page:
+
+* `GET /contentdb/<author>/<name>/<release>` answers with that release's zip.
+  The three parts are checked against a fixed pattern and the relay builds the
+  URL. A request cannot name a URL or a host.
+* `GET /contentdb/` answers `{"relay":1,"maxBytes":N}`: the relay is on and
+  allows this page.
+
+Redirects are followed one at a time and only to `https://content.luanti.org`
+and `https://cdn.content.luanti.org`. There is no setting to add a host. The
+`Origin` rules are those of the WebSocket. Nothing is cached or written to disk.
+
+A refusal is JSON, `{"error": tag, "message": sentence}`, which any page may
+read. The launcher shows the sentence:
+
+| Tag | Status | Meaning |
+|---|---:|---|
+| `origin` | 403 | The page's `Origin` is not allowed |
+| `request` | 400 | Not `<author>/<name>/<release>` |
+| `method` | 405 | Not a `GET` |
+| `not_found` | 404 | ContentDB has no such release |
+| `too_large` | 413 | Over `LUANTI_PROXY_CONTENTDB_MAX_BYTES` |
+| `rate_limited`, `per_ip_limit` | 429 | Too many downloads from this address |
+| `global_limit` | 503 | Too many downloads in all |
+| `redirect` | 502 | ContentDB redirected to another host, or too often |
+| `upstream` | 502 | ContentDB failed or could not be reached |
+
+A download that fails or outgrows the limit half way is cut off, never ended, so
+the page can tell it from a whole one. The traffic is the operator's: a large
+game is 90 MB. The relay would not be needed at all if ContentDB's CDN sent
+`Access-Control-Allow-Origin`; asking its maintainers comes before running one
+for a big audience.
 
 ## Protocol
 

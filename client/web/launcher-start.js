@@ -5,11 +5,11 @@
 // @ts-check
 
 // The launch form: fills it from the query string and local storage,
-// validates it into a session, downloads the chosen game's asset package, and
+// validates it into a session, has the chosen game put in place, and
 // calls the engine's `main` once (`Module.callMain`). It is the last launcher
 // script because it is the one that needs the others: the proxy
-// (launcher-connect.js), the selected world (launcher-library.js), and the
-// audio unlock, canvas size and pointer probe (launcher-input.js).
+// (launcher-connect.js), the selected world (launcher-library.js), the game's
+// files (launcher-content.js), and the audio unlock, canvas size and pointer probe (launcher-input.js).
 
 (function() {
 	"use strict";
@@ -17,13 +17,15 @@
 	var found = window.luantiShell;
 	if (!found)
 		throw new Error("launcher-start.js must load after launcher.js");
-	if (!found.connect || !found.library || !found.input)
-		throw new Error("launcher-start.js must load after launcher-connect.js, launcher-library.js and launcher-input.js");
+	if (!found.connect || !found.library || !found.input || !found.content)
+		throw new Error("launcher-start.js must load after launcher-connect.js, launcher-library.js, " +
+			"launcher-input.js and launcher-content.js");
 	// Typed without undefined, so that the functions below need no check.
 	var shell = found;
 	var connect = found.connect;
 	var library = found.library;
 	var input = found.input;
+	var content = found.content;
 	var ui = shell.ui;
 	var state = shell.state;
 	var query = shell.query;
@@ -40,7 +42,6 @@
 	ui.address.value = valueFromQuery("address", "");
 	ui.port.value = valueFromQuery("port", "30000");
 	ui.name.value = valueFromQuery("name", shell.safeStorageGet("luanti.playerName"));
-	ui.game.value = valueFromQuery("game", "luanti_web");
 	ui.language.value = valueFromQuery("language", shell.safeStorageGet("luanti.language"));
 	var queryView = query.get("view") || "";
 	if (["60", "100", "160"].indexOf(queryView) !== -1)
@@ -311,7 +312,7 @@
 	 */
 	function reportDownload(label, loaded, total) {
 		var percent = total > 0 ? loaded / total * 100 : null;
-		shell.reportStatus("Downloading " + label + " (" + megabytes(loaded) + " / " + megabytes(total) + " MB)",
+		shell.reportStatus(label + " (" + megabytes(loaded) + " / " + megabytes(total) + " MB)",
 			percent, "assets");
 	}
 
@@ -335,13 +336,8 @@
 			var gameReady = session.mode === "local" ?
 				library.prepareWorld(session).then(function() {
 					launchArgs = argumentsForSession(session);
-					shell.reportStatus("Downloading " + label + "…", 0, "assets");
-					var packages = Module["luantiPackages"];
-					if (!packages)
-						throw new Error("the asset loader is not available");
-					return packages["loadGame"](session.game, function(loaded, total) {
-						reportDownload(label, loaded, total);
-					});
+					shell.reportStatus("Preparing " + label + "…", 0, "assets");
+					return content.prepare(session, reportDownload);
 				}) :
 				Promise.resolve();
 			gameReady.then(function() {

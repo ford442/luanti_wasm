@@ -22,6 +22,7 @@
 //   launcher-glloss.js    WebGL context-loss overlay
 //   launcher-update.js    service worker and "new version" toast
 //   launcher-workshop.js  loads the mod workshop (workshop/) when it is wanted
+//   launcher-content.js   the game list, and installed games and mods (content/)
 //   launcher-start.js     the launch form (needs all of the above)
 //
 // These are classic scripts, not modules: the engine's --pre-js files share
@@ -128,6 +129,7 @@
 		newWorld: element("luanti-new-world"),
 		importWorld: element("luanti-import-world"),
 		importFile: element("luanti-import-file"),
+		moreGames: element("luanti-more-games"),
 		workshopButton: element("luanti-workshop-button"),
 		workshopGameButton: element("luanti-workshop-game-button"),
 		libraryStatus: element("luanti-library-status"),
@@ -479,6 +481,8 @@
 			return;
 		}
 		packages["core"].then(function() {
+			return shell.content && shell.content.ready();
+		}).then(function() {
 			state.coreReady = true;
 			enablePlayIfReady();
 		}, function(/** @type {any} */ error) {

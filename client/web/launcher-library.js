@@ -249,6 +249,7 @@
 					make("summary", {"aria-label": "Actions for " + world.name, "title": "World actions"}, "•••"),
 					make("div", {"className": "world-menu-items"}, [
 						make("button", {"type": "button", "data-action": "host", "data-world": world.name}, "Play with a friend"),
+						make("button", {"type": "button", "data-action": "mods", "data-world": world.name}, "Mods…"),
 						make("button", {"type": "button", "data-action": "rename", "data-world": world.name}, "Rename"),
 						make("button", {"type": "button", "data-action": "duplicate", "data-world": world.name}, "Duplicate"),
 						make("button", {"type": "button", "data-action": "export", "data-world": world.name}, "Export"),
@@ -300,7 +301,9 @@
 		if (action === "host" && shell.playWithFriend) {
 			selectWorld(name);
 			shell.playWithFriend(name);
-		} else if (action === "rename")
+		} else if (action === "mods" && shell.content)
+			shell.content.chooseMods(name);
+		else if (action === "rename")
 			renameWorld(name);
 		else if (action === "duplicate")
 			duplicateWorld(name);
@@ -736,7 +739,9 @@
 		if (!state.started && !detail.fatal && detail.state !== "loading") {
 			if (!libraryLoaded) {
 				libraryLoaded = true;
-				refreshWorlds().then(openSharedWorldFromQuery);
+				// The list shows the chosen game's worlds, so it needs the games.
+				Promise.resolve(shell.content && shell.content.ready()).catch(function() {})
+					.then(refreshWorlds).then(openSharedWorldFromQuery);
 			} else if (detail.library) {
 				refreshWorlds();
 			}
@@ -880,6 +885,8 @@
 			if (!world)
 				throw new Error("There is no world called " + name + ".");
 			ui.game.value = world.game;
+			if (ui.game.value !== world.game)
+				throw new Error("The game of " + name + " (" + world.game + ") is not installed.");
 			selectedWorld = name;
 			renderWorlds();
 		});

@@ -1,0 +1,30 @@
+/* Luanti
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * Copyright (C) 2026 The Luanti Contributors
+ */
+
+/* "Get more games" (panel.js). Colours and buttons come from launcher.css. */
+.content-panel { width: min(46rem, calc(100% - 24px)); height: min(46rem, calc(100% - 24px)); padding: 0; overflow: hidden; }
+.content-panel[open] { display: flex; flex-direction: column; }
+.content-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.3rem .4rem; }
+.content-head h2 { margin: 0; }
+.content-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .8rem; align-items: center; padding: .4rem 1.3rem .8rem; }
+.content-bar .tabs { grid-template-columns: repeat(3, auto); margin: 0; }
+.content-bar .tab { padding: .55rem .9rem; font-size: .84rem; }
+.content-panel .content-notice { margin: 0 1.3rem .8rem; }
+.content-list { flex: 1; min-height: 0; overflow: auto; padding: 0 1.3rem 1.3rem; }
+.content-list:focus-visible { outline: 0; }
+.content-entry { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.content-entry > div:first-child { min-width: 0; }
+.content-entry strong { font-size: .92rem; }
+.content-entry small { margin-left: .5rem; color: var(--muted); font-size: .75rem; }
+.content-entry p { margin: .2rem 0 0; font-size: .8rem; overflow-wrap: anywhere; }
+.content-actions { display: flex; flex: none; gap: .5rem; }
+.content-actions button { min-height: 36px; padding: 0 .8rem; font-size: .8rem; }
+.content-panel .content-foot { margin: 0; padding: .6rem 1.3rem; border-top: 1px solid var(--line); }
+.content-panel a, .dialog a { color: var(--leaf); }
+
+@media (max-width: 560px) {
+	.content-bar { grid-template-columns: minmax(0, 1fr); }
+	.content-entry { align-items: flex-start; }
+}

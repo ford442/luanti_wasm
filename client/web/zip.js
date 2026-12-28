@@ -348,7 +348,7 @@ var LuantiZip = (function() {
 	 * @returns {WorldError}
 	 */
 	function readError(message) {
-		return archiveError("This file is not a usable world archive: " + message, "invalid");
+		return archiveError("This file is not a usable archive: " + message, "invalid");
 	}
 
 	// Returns the central directory as [{name, method, flags, crc, compressed,
@@ -525,7 +525,7 @@ var LuantiZip = (function() {
 			throw unsafe("is nested too deeply");
 		parts.forEach(function(part) {
 			if (part === "" || part === "." || part === "..")
-				throw unsafe("points outside the world folder");
+				throw unsafe("points outside its folder");
 			if (encoder.encode(part).length > limits["nameBytes"])
 				throw unsafe("has a file name that is too long");
 		});

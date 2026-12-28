@@ -86,6 +86,7 @@ interface LuantiLauncherUi {
 	newWorld: HTMLButtonElement;
 	importWorld: HTMLButtonElement;
 	importFile: HTMLInputElement;
+	moreGames: HTMLButtonElement;
 	workshopButton: HTMLButtonElement;
 	workshopGameButton: HTMLButtonElement;
 	photo: HTMLButtonElement;
@@ -161,6 +162,71 @@ interface LuantiLauncherConnect {
 	preflight(): Promise<LuantiNetworkProbeResult | null>;
 	/** Why joining a server is not possible with the current choices, or "". */
 	blocker(): string;
+	/** The chosen proxy, else the deployment's first one, or "". */
+	proxyUrl(): string;
+}
+
+/** A game or mod from ContentDB as launcher-content.js stores it. */
+interface LuantiContentPackage {
+	/** "author/name" on ContentDB. */
+	id: string;
+	author: string;
+	name: string;
+	title: string;
+	/** The engine's id of a game; null for a mod or mod pack. */
+	gameId: string | null;
+	/** ContentDB's release number. */
+	release: number;
+	license: string;
+	/** ContentDB's content warnings. */
+	warnings: string[];
+	page: string;
+	/** Its scripts mention core.request_insecure_environment, which is never granted. */
+	insecure: boolean;
+	installed: number;
+	/** Bytes of `zip`, and of the files in it. */
+	size: number;
+	unpacked: number;
+	/** The folder of the zip that is the game or mod: "" or "name/". */
+	prefix: string;
+	/** The mods in it, each with the mods it cannot do without. */
+	mods: Array<{ name: string; depends: string[] }>;
+	zip: Blob;
+}
+
+/** Installed packages in IndexedDB. put() stores all of its records or none. */
+interface LuantiContentStore {
+	list(): Promise<LuantiContentPackage[]>;
+	put(records: LuantiContentPackage[]): Promise<unknown>;
+	remove(id: string): Promise<unknown>;
+}
+
+/** Installed games and mods (launcher-content.js); also what content/library.js builds on. */
+interface LuantiLauncherContent {
+	store: LuantiContentStore;
+	/** What a package may be. */
+	limits: { archiveBytes: number; uncompressedBytes: number; entries: number; pathDepth: number; nameBytes: number };
+	/** Resolves once the launcher's game list is filled. */
+	ready(): Promise<void>;
+	refreshGames(): Promise<void>;
+	/** The games of this build: id -> title. */
+	bundledGames(): Promise<Record<string, string>>;
+	/** The names of the mods a game brings along. */
+	gameMods(id: string): Promise<string[]>;
+	/** What a world.mt asks for; `others`: mods it has that no installed package brings. */
+	worldMods(world: string): { isEnabled(name: string): boolean; others: string[] };
+	/** The mods made in the workshop. */
+	userMods(): string[];
+	/** Put the session's game and its world's installed mods into the filesystem. */
+	prepare(session: LuantiSession, onProgress: (label: string, done: number, total: number) => void): Promise<void>;
+	/** Bytes as something zip.js can read like a Blob. */
+	inMemory(bytes: Uint8Array<ArrayBuffer>): any;
+	inParallel<T>(items: T[], act: (item: T) => Promise<unknown>): Promise<unknown>;
+	/** An archive's files, each path checked. */
+	entriesOf(blob: any): Promise<Array<{ path: string; entry: any }>>;
+	readEntry(blob: any, entry: any): Promise<Uint8Array>;
+	/** Open the world's Mods… dialog. */
+	chooseMods(world: string): void;
 }
 
 /** Pointer, touch, audio and canvas-size handling (launcher-input.js). */
@@ -223,6 +289,7 @@ interface LuantiLauncherShell {
 	/** Host the named library world for guests (launcher-start.js). */
 	playWithFriend?: (world: string) => void;
 	input?: LuantiLauncherInput;
+	content?: LuantiLauncherContent;
 }
 
 interface Window {

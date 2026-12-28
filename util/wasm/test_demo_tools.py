@@ -208,7 +208,7 @@ class DemoToolsTest(unittest.TestCase):
 			self.assertIn("first visit", table)
 			json.dumps(report)  # the CI artifact is this, serialised
 
-	def test_the_workshop_ships_but_is_no_part_of_a_first_visit(self) -> None:
+	def test_on_demand_files_ship_but_are_no_part_of_a_first_visit(self) -> None:
 		web = web_files_of_the_build()
 		self.assertTrue(web.on_demand)
 		self.assertFalse(set(web.on_demand) & set(web.shell), "the service worker precaches the shell")
@@ -224,21 +224,23 @@ class DemoToolsTest(unittest.TestCase):
 				site = root / f"site{scale}"
 				package_demo(source, site, "abc123")
 				report = size_report.collect(site / "releases/abc123", site / "assets", quality=1)
-				self.assertEqual(report["workshop"]["raw"], scale * len(web.on_demand))
+				self.assertEqual({name.split("/")[0] for name in web.on_demand}, set(size_report.ON_DEMAND))
+				self.assertEqual(sum(report[name]["raw"] for name in size_report.ON_DEMAND), scale * len(web.on_demand))
 				sizes.append(report["firstVisit"])
-			self.assertEqual(sizes[0], sizes[1], "the workshop's size changed the first visit")
+			self.assertEqual(sizes[0], sizes[1], "the size of on-demand files changed the first visit")
 			self.assertIn("mod workshop (when opened)", size_report.render(report))
+			self.assertIn("get more games (when opened)", size_report.render(report))
 			headers = (site / "_headers").read_text()
 			for name in web.on_demand:
 				self.assertTrue((site / "releases/abc123" / name).is_file(), name)
 				self.assertIn(f"/releases/:version/{name}\n  Cache-Control: public, max-age=31536000, immutable", headers)
-		# Every file a workshop module imports is on the list.
+		# Every file one of their modules imports is on the list.
 		for name in web.on_demand:
 			path = REPO / "client/web" / name
 			if name.endswith(".js") and not name.endswith("codemirror.js"):
 				text = path.read_text()
 				for used in re.findall(r'(?:from |new URL\()"(?:\./)?([\w.-]+)"', text):
-					self.assertIn("workshop/" + used, web.on_demand, f"{name} needs {used}")
+					self.assertIn(name.split("/")[0] + "/" + used, web.on_demand, f"{name} needs {used}")
 
 	def test_lua_api_index_covers_the_core_functions(self) -> None:
 		with tempfile.TemporaryDirectory() as temporary:
@@ -422,12 +424,10 @@ class DemoToolsTest(unittest.TestCase):
 
 	def test_package_config_covers_every_game_and_shell_file(self) -> None:
 		config = load_config(REPO / "util/wasm/packages.json")
-		# Every game offered by the launcher has a package.
-		shell = (REPO / "client/web/shell.html").read_text()
-		import re
-		offered = set(re.findall(r'<option value="([a-z_]+)"[^>]*>', shell.split('id="luanti-game"')[1]
-			.split("</select>")[0]))
-		self.assertEqual(offered, set(config["games"]), "launcher games vs packages.json")
+		# The launcher's game list is made from this file, by its labels.
+		for game, spec in config["games"].items():
+			self.assertTrue(config["packages"][spec["packages"][0]]["label"], game)
+		self.assertIn("luanti_web", config["games"], "the launcher's default")
 		# Songs are in no package at all: they are runtime media, fetched when
 		# a listener first needs them (client/web/runtime_media.js).
 		for name, spec in config["packages"].items():

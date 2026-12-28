@@ -22,6 +22,7 @@ set(WASM_LAUNCHER_SCRIPT_NAMES
 	launcher-glloss.js
 	launcher-update.js
 	launcher-workshop.js
+	launcher-content.js
 	launcher-start.js
 )
 
@@ -58,6 +59,12 @@ set(WASM_WORKSHOP_STATIC_NAMES
 	workshop/codemirror.js
 )
 set(WASM_WORKSHOP_API_NAME workshop/lua-api.json)
+# "Get more games" (ContentDB), downloaded on the same terms.
+set(WASM_CONTENT_NAMES
+	content/library.js
+	content/panel.js
+	content/content.css
+)
 # Present on some builds only.
 set(WASM_SHELL_OPTIONAL_NAMES luanti.worker.js)
 # Stamped with the build id by build_packages.py; the page's service worker.
@@ -78,7 +85,8 @@ function(wasm_web_files_json out)
 	_wasm_json_array(launcher ${WASM_LAUNCHER_SCRIPT_NAMES})
 	_wasm_json_array(shell ${WASM_SHELL_FILE_NAMES})
 	_wasm_json_array(optional ${WASM_SHELL_OPTIONAL_NAMES})
-	_wasm_json_array(on_demand ${WASM_WORKSHOP_STATIC_NAMES} ${WASM_WORKSHOP_API_NAME})
+	_wasm_json_array(on_demand ${WASM_WORKSHOP_STATIC_NAMES} ${WASM_WORKSHOP_API_NAME}
+		${WASM_CONTENT_NAMES})
 	set(${out} "{
 	\"schema\": 1,
 	\"launcherScripts\": ${launcher},
